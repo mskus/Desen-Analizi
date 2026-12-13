@@ -25,6 +25,7 @@ import {
   parseMachineGauge,
   getMachineTotalNeedles,
   planTargetYarnCount,
+  planProportionalTargetSuggestions,
   adaptThreadingPreservingPattern,
   planJointNonOverlappingThreadings,
   evaluateDynamicBarCollisions,
@@ -150,7 +151,7 @@ const GAUGE_OPTIONS = ['E14', 'E16', 'E18', 'E20', 'E22', 'E24', 'E28', 'E32', '
 const QUICK_WIDTHS_CM = [330, 410, 472, 533];
 
 type MachineSubTab = 'machine' | 'planner' | 'bars';
-type PlannerMode = 'preserve' | 'alternate' | 'width';
+type PlannerMode = 'proportional' | 'preserve' | 'alternate' | 'width';
 
 interface PlannerUndoSnapshot {
   prevBars: Partial<Record<GuideBarId, GuideBarConfig>>;
@@ -180,8 +181,8 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     const activeIds = ALL_GB_IDS.filter((id) => guideBars[id]?.active);
     return activeIds.length > 0 ? activeIds : [...ALL_GB_IDS];
   });
-  const [plannerMode, setPlannerMode] = useState<PlannerMode>('preserve');
-  const [plannerAdaptMode, setPlannerAdaptMode] = useState<ThreadingAdaptMode>('grouped');
+  const [plannerMode, setPlannerMode] = useState<PlannerMode>('proportional');
+  const [plannerAdaptMode, setPlannerAdaptMode] = useState<ThreadingAdaptMode>('trim_ends');
   const [plannerMaxRepeat, setPlannerMaxRepeat] = useState<number>(96);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [undoSnapshot, setUndoSnapshot] = useState<PlannerUndoSnapshot | null>(null);
@@ -580,22 +581,6 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     ]
   );
 
-  const activeSuggestions =
-    plannerMode === 'preserve'
-      ? targetYarnPlan.sameRepeatSuggestions
-      : targetYarnPlan.suggestions;
-
-  const previewedSuggestion = useMemo(() => {
-    if (activeSuggestions.length === 0) return null;
-    if (previewedRowKey) {
-      const matched = activeSuggestions.find(
-        (s) => `${s.repeatWidth}-${s.filledCount}` === previewedRowKey
-      );
-      if (matched) return matched;
-    }
-    return activeSuggestions.find((s) => s.isClosest) || activeSuggestions[0];
-  }, [activeSuggestions, previewedRowKey]);
-
   // Seçili olmayan aktif kısmi desen tarakları (%100 full zemin tarakları hariç) sabit engel olarak alınır
   const getFixedPartialBars = useMemo(() => {
     return (repeatWidth: number) => {
@@ -628,10 +613,67 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     return map;
   }, [guideBars]);
 
+  // 1. ÖNCELİK: Tarak dizimlerindeki oranı ve desen şeklini koruyan öneriler
+  const proportionalSuggestions = useMemo(() => {
+    if (plannerMode !== 'proportional') return [];
+    return planProportionalTargetSuggestions({
+      targetYarnCount: targetYarnInput,
+      usableNeedles: targetYarnPlan.usableNeedles,
+      beamSections,
+      currentRepeatWidth,
+      minSafeRepeatWidth,
+      maxRepeatWidth: Math.max(plannerMaxRepeat, currentRepeatWidth),
+      targetBarIds: effectiveSelectedGbs,
+      referenceGbId,
+      existingThreadings: existingThreadingsMap,
+      fixedBarThreadingsForRepeat: getFixedPartialBars,
+      rows,
+      preventCourseOverlap,
+      extraMargin: overlapMargin,
+      adaptMode: plannerAdaptMode,
+      sortDirection,
+    });
+  }, [
+    plannerMode,
+    targetYarnInput,
+    targetYarnPlan.usableNeedles,
+    beamSections,
+    currentRepeatWidth,
+    minSafeRepeatWidth,
+    plannerMaxRepeat,
+    effectiveSelectedGbs,
+    referenceGbId,
+    existingThreadingsMap,
+    getFixedPartialBars,
+    rows,
+    preventCourseOverlap,
+    overlapMargin,
+    plannerAdaptMode,
+    sortDirection,
+  ]);
+
+  const activeSuggestions =
+    plannerMode === 'proportional'
+      ? proportionalSuggestions
+      : plannerMode === 'preserve'
+      ? targetYarnPlan.sameRepeatSuggestions
+      : targetYarnPlan.suggestions;
+
+  const previewedSuggestion = useMemo(() => {
+    if (activeSuggestions.length === 0) return null;
+    if (previewedRowKey) {
+      const matched = activeSuggestions.find(
+        (s) => `${s.repeatWidth}-${s.filledCount}` === previewedRowKey
+      );
+      if (matched) return matched;
+    }
+    return activeSuggestions.find((s) => s.isClosest) || activeSuggestions[0];
+  }, [activeSuggestions, previewedRowKey]);
+
   // Her öneri satırı için tüm kurs atlamalarını hesaba katan çakışmasız ortak taar planı
   const jointPlansByRowKey = useMemo(() => {
     const map = new Map<string, JointNonOverlappingPlanResult>();
-    if (!preventCourseOverlap) return map;
+    if (!preventCourseOverlap || plannerMode === 'proportional') return map;
 
     for (const sug of activeSuggestions) {
       const key = `${sug.repeatWidth}-${sug.filledCount}`;
@@ -652,6 +694,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     return map;
   }, [
     preventCourseOverlap,
+    plannerMode,
     activeSuggestions,
     getFixedPartialBars,
     effectiveSelectedGbs,
@@ -671,8 +714,15 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
         ? previewedSuggestion.repeatWidth
         : currentRepeatWidth;
 
+    const hasPrecomputedPerBar = Boolean(
+      diagramCompareMode === 'planned' && previewedSuggestion?.perBarThreadings
+    );
+
     const previewJointPlan =
-      diagramCompareMode === 'planned' && preventCourseOverlap && previewedSuggestion
+      diagramCompareMode === 'planned' &&
+      !hasPrecomputedPerBar &&
+      preventCourseOverlap &&
+      previewedSuggestion
         ? jointPlansByRowKey.get(
             `${previewedSuggestion.repeatWidth}-${previewedSuggestion.filledCount}`
           ) ||
@@ -698,7 +748,9 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
 
       let threadingArray: boolean[];
       if (willUpdate && previewedSuggestion) {
-        if (previewJointPlan && previewJointPlan.threadings[gbId]) {
+        if (previewedSuggestion.perBarThreadings?.[gbId]) {
+          threadingArray = previewedSuggestion.perBarThreadings[gbId]!;
+        } else if (previewJointPlan && previewJointPlan.threadings[gbId]) {
           threadingArray = previewJointPlan.threadings[gbId]!;
         } else {
           threadingArray = adaptThreadingPreservingPattern(
@@ -818,39 +870,42 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     }
 
     const rowKey = `${sug.repeatWidth}-${sug.filledCount}`;
-    const jointPlan = preventCourseOverlap
-      ? jointPlansByRowKey.get(rowKey) ||
-        planJointNonOverlappingThreadings({
-          targetBarIds: effectiveSelectedGbs,
-          fixedBarThreadings: getFixedPartialBars(sug.repeatWidth),
-          existingThreadings: existingThreadingsMap,
-          rows,
-          repeatWidth: sug.repeatWidth,
-          targetFilledCount: sug.filledCount,
-          adaptMode: plannerAdaptMode,
-          extraMargin: overlapMargin,
-        })
-      : null;
+    const hasPrecomputed = Boolean(sug.perBarThreadings);
+    const jointPlan =
+      !hasPrecomputed && preventCourseOverlap
+        ? jointPlansByRowKey.get(rowKey) ||
+          planJointNonOverlappingThreadings({
+            targetBarIds: effectiveSelectedGbs,
+            fixedBarThreadings: getFixedPartialBars(sug.repeatWidth),
+            existingThreadings: existingThreadingsMap,
+            rows,
+            repeatWidth: sug.repeatWidth,
+            targetFilledCount: sug.filledCount,
+            adaptMode: plannerAdaptMode,
+            extraMargin: overlapMargin,
+          })
+        : null;
 
     let appliedTel = sug.actualYarnCount;
     let appliedSummary = sug.runSummary;
 
-    effectiveSelectedGbs.forEach((gbId, idx) => {
+    effectiveSelectedGbs.forEach((gbId) => {
       const gb = guideBars[gbId];
       if (!gb) return;
-      const nextThreading =
-        jointPlan && jointPlan.threadings[gbId]
-          ? [...jointPlan.threadings[gbId]!]
-          : [
-              ...adaptThreadingPreservingPattern(
-                gb.threadingArray,
-                sug.repeatWidth,
-                sug.filledCount,
-                plannerAdaptMode
-              ).threadingArray,
-            ];
+      const nextThreading = sug.perBarThreadings?.[gbId]
+        ? [...sug.perBarThreadings[gbId]!]
+        : jointPlan && jointPlan.threadings[gbId]
+        ? [...jointPlan.threadings[gbId]!]
+        : [
+            ...adaptThreadingPreservingPattern(
+              gb.threadingArray,
+              sug.repeatWidth,
+              sug.filledCount,
+              plannerAdaptMode
+            ).threadingArray,
+          ];
       const runText = formatThreadingRuns(nextThreading);
-      if (idx === 0) {
+      if (gbId === referenceGbId || gbId === effectiveSelectedGbs[0]) {
         appliedSummary = runText;
         appliedTel = countExactYarnsForThreading(
           nextThreading,
@@ -869,13 +924,16 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       effectiveSelectedGbs.length === 1
         ? effectiveSelectedGbs[0]
         : `${effectiveSelectedGbs.length} tarak (${effectiveSelectedGbs.join(', ')})`;
-    const overlapNote = jointPlan
-      ? jointPlan.collisionReport.totalCollisions === 0
-        ? ' · Tüm kurslarda çakışmasız'
-        : ''
-      : '';
+    const ratioNote =
+      sug.ratioPreservationPercent !== undefined
+        ? ` · Oran %${sug.ratioPreservationPercent}`
+        : '';
+    const isCollisionFree = hasPrecomputed
+      ? (sug.dynamicCollisions ?? 0) === 0
+      : Boolean(jointPlan && jointPlan.collisionReport.totalCollisions === 0);
+    const overlapNote = isCollisionFree ? ' · Çakışmasız' : '';
     showToast(
-      `${targetLabel} güncellendi (${appliedSummary}) → ~${appliedTel.toLocaleString('tr-TR')} Tel/tarak${overlapNote}.`
+      `${targetLabel} güncellendi (${sug.repeatWidth}İ · ${appliedSummary}) → ~${appliedTel.toLocaleString('tr-TR')} Tel${ratioNote}${overlapNote}.`
     );
   };
 
@@ -1668,15 +1726,34 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
               </div>
 
               {/* Planlama Modu */}
-              <div className="md:col-span-5">
+              <div className="md:col-span-6">
                 <label className="block text-xs font-medium text-slate-300 mb-1.5">
                   Planlama Yöntemi
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex p-1 bg-[#0B0F17] border border-slate-800 rounded-md gap-1">
+                  <div className="inline-flex flex-wrap p-1 bg-[#0B0F17] border border-slate-800 rounded-md gap-1">
                     <button
                       type="button"
-                      onClick={() => setPlannerMode('preserve')}
+                      onClick={() => {
+                        setPlannerMode('proportional');
+                        setPreviewedRowKey(null);
+                        setDiagramCompareMode('planned');
+                      }}
+                      title="1. Öncelik: Taraklar arasındaki dizim oranını ve şekli korur, iğne raporunu artırıp azaltarak hedef tele yaklaştırır"
+                      className={`px-2.5 py-1.5 rounded text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        plannerMode === 'proportional'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Oranı Koru
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlannerMode('preserve');
+                        setPreviewedRowKey(null);
+                      }}
                       className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                         plannerMode === 'preserve'
                           ? 'bg-blue-600 text-white'
@@ -1687,7 +1764,10 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setPlannerMode('alternate')}
+                      onClick={() => {
+                        setPlannerMode('alternate');
+                        setPreviewedRowKey(null);
+                      }}
                       className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                         plannerMode === 'alternate'
                           ? 'bg-blue-600 text-white'
@@ -1709,7 +1789,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                     </button>
                   </div>
 
-                  {plannerMode === 'alternate' && (
+                  {(plannerMode === 'proportional' || plannerMode === 'alternate') && (
                     <select
                       value={plannerMaxRepeat}
                       onChange={(e) => setPlannerMaxRepeat(parseInt(e.target.value, 10))}
@@ -1727,32 +1807,38 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
 
               {/* Blok / Kısma Stili */}
               {plannerMode !== 'width' && (
-                <div className="md:col-span-4">
+                <div className="md:col-span-3">
                   <label className="block text-xs font-medium text-slate-300 mb-1.5">
                     Taar Blok Şekli
                   </label>
                   <div className="inline-flex p-1 bg-[#0B0F17] border border-slate-800 rounded-md gap-1">
                     <button
                       type="button"
-                      onClick={() => setPlannerAdaptMode('grouped')}
-                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                        plannerAdaptMode === 'grouped'
-                          ? 'bg-emerald-600 text-white'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      Büyük Bloklar (10–15D)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPlannerAdaptMode('trim_ends')}
+                      onClick={() => {
+                        setPlannerAdaptMode('trim_ends');
+                        setDiagramCompareMode('planned');
+                      }}
                       className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                         plannerAdaptMode === 'trim_ends'
                           ? 'bg-emerald-600 text-white'
                           : 'text-slate-300 hover:text-white'
                       }`}
                     >
-                      Baştan / Sondan Kıs
+                      Tek Blok / Orantılı
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlannerAdaptMode('grouped');
+                        setDiagramCompareMode('planned');
+                      }}
+                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        plannerAdaptMode === 'grouped'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Çoklu Blok (8–15D)
                     </button>
                   </div>
                 </div>
@@ -1881,9 +1967,20 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
               </span>
             </div>
 
-            {plannerMode === 'alternate' && (
+            {(plannerMode === 'alternate' || plannerMode === 'proportional') && (
               <span className="font-sans text-slate-400">
-                Desen hareketi için min. güvenli rapor: <strong className="text-slate-200 font-mono">{targetYarnPlan.minSafeRepeatWidth} İğne</strong>
+                {plannerMode === 'proportional' && effectiveSelectedGbs.length >= 2 ? (
+                  <>
+                    Mevcut Oran:{' '}
+                    <strong className="text-emerald-300 font-mono">
+                      {effectiveSelectedGbs
+                        .map((id) => `${id} ${gbMetricsMap[id]?.threadingInCount ?? 0}D`)
+                        .join(' : ')}
+                    </strong>
+                    <span className="mx-1.5" aria-hidden="true">·</span>
+                  </>
+                ) : null}
+                Min. rapor: <strong className="text-slate-200 font-mono">{targetYarnPlan.minSafeRepeatWidth}İ</strong>
               </span>
             )}
           </div>
@@ -1936,37 +2033,66 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                 <tbody className="divide-y divide-slate-800/70 font-mono tabular-nums">
                   {activeSuggestions.map((sug, idx) => {
                     const rowKey = `${sug.repeatWidth}-${sug.filledCount}`;
-                    const jointPlan = preventCourseOverlap ? jointPlansByRowKey.get(rowKey) : undefined;
-                    const primaryBarId = effectiveSelectedGbs[0] || referenceGbId;
+                    const hasPrecomputed = Boolean(sug.perBarThreadings);
+                    const jointPlan =
+                      !hasPrecomputed && preventCourseOverlap
+                        ? jointPlansByRowKey.get(rowKey)
+                        : undefined;
+                    const primaryBarId = hasPrecomputed
+                      ? referenceGbId
+                      : effectiveSelectedGbs[0] || referenceGbId;
                     const primaryArr =
-                      (jointPlan && jointPlan.threadings[primaryBarId]) || sug.threadingArray;
-                    const displayFilled = jointPlan ? jointPlan.effectiveFilledPerBar : sug.filledCount;
+                      sug.perBarThreadings?.[primaryBarId] ||
+                      (jointPlan && jointPlan.threadings[primaryBarId]) ||
+                      sug.threadingArray;
+                    const displayFilled = hasPrecomputed
+                      ? sug.filledCount
+                      : jointPlan
+                      ? jointPlan.effectiveFilledPerBar
+                      : sug.filledCount;
                     const displayEmpty = Math.max(0, sug.repeatWidth - displayFilled);
                     const displayFillPercent =
                       Math.round((displayFilled / Math.max(1, sug.repeatWidth)) * 1000) / 10;
-                    const displayTel = jointPlan
+                    const displayTel = hasPrecomputed
+                      ? sug.actualYarnCount
+                      : jointPlan
                       ? countExactYarnsForThreading(primaryArr, targetYarnPlan.usableNeedles)
                           .exactYarnCount
                       : sug.actualYarnCount;
                     const displayDiff = displayTel - targetYarnPlan.targetYarnCount;
                     const displayAbsDiff = Math.abs(displayDiff);
                     const displayBeamYarns = Math.round((displayTel / beamSections) * 10) / 10;
-                    const displayRunSummary = jointPlan
-                      ? formatThreadingRuns(primaryArr)
-                      : sug.runSummary;
+                    const displayRunSummary =
+                      hasPrecomputed || jointPlan
+                        ? formatThreadingRuns(primaryArr)
+                        : sug.runSummary;
                     const isExact = displayDiff === 0;
-                    const isCappedForOverlap = Boolean(jointPlan && !jointPlan.allHitTarget);
+                    const isCappedForOverlap = hasPrecomputed
+                      ? Boolean(sug.wasCappedForOverlap)
+                      : Boolean(jointPlan && !jointPlan.allHitTarget);
                     const isPreviewed =
                       previewedSuggestion &&
                       previewedSuggestion.repeatWidth === sug.repeatWidth &&
                       previewedSuggestion.filledCount === sug.filledCount;
 
+                    const perBarRatioText =
+                      hasPrecomputed &&
+                      sug.perBarFilledCounts &&
+                      effectiveSelectedGbs.length >= 2
+                        ? effectiveSelectedGbs
+                            .map((id) => `${id}:${sug.perBarFilledCounts?.[id] ?? 0}D`)
+                            .join(' · ')
+                        : null;
+
                     const previewBarsForRow =
-                      jointPlan && effectiveSelectedGbs.length > 1
+                      (hasPrecomputed || jointPlan) && effectiveSelectedGbs.length > 1
                         ? effectiveSelectedGbs.slice(0, 4).map((gbId) => ({
                             gbId,
                             color: guideBars[gbId]?.color || '#34d399',
-                            arr: jointPlan.threadings[gbId] || primaryArr,
+                            arr:
+                              sug.perBarThreadings?.[gbId] ||
+                              jointPlan?.threadings[gbId] ||
+                              primaryArr,
                           }))
                         : [
                             {
@@ -2000,7 +2126,21 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                             >
                               %{displayFillPercent.toFixed(1)}
                             </span>
-                            {sug.isClosest && !isCappedForOverlap && (
+                            {sug.ratioPreservationPercent !== undefined && (
+                              <span
+                                className={`text-[11px] font-sans font-semibold ${
+                                  sug.ratioPreservationPercent >= 98
+                                    ? 'text-emerald-400'
+                                    : sug.ratioPreservationPercent >= 92
+                                    ? 'text-blue-300'
+                                    : 'text-amber-300'
+                                }`}
+                                title="Tarak dizimleri arası şekil ve oran uyumu"
+                              >
+                                Oran %{sug.ratioPreservationPercent}
+                              </span>
+                            )}
+                            {sug.isClosest && !isCappedForOverlap && sug.ratioPreservationPercent === undefined && (
                               <span className="text-[11px] font-sans font-semibold text-emerald-400">
                                 {isExact ? 'Tam İsabet' : 'En Yakın'}
                               </span>
@@ -2008,7 +2148,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                             {isCappedForOverlap && (
                               <span
                                 className="text-[11px] font-sans font-medium text-amber-300"
-                                title={`Bu raporda ${effectiveSelectedGbs.length} tarak atlamalarla birlikte en fazla ${displayFilled}D çakışmasız sığıyor`}
+                                title={`Bu raporda ${effectiveSelectedGbs.length} tarak atlamalarla birlikte çakışmasız sığacak şekilde orantılı daraltıldı`}
                               >
                                 Çakışmasız Sınır
                               </span>
@@ -2017,9 +2157,16 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                         </td>
 
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className="text-emerald-400 font-semibold">{displayFilled}D</span>
-                          <span className="text-slate-500"> / </span>
-                          <span className="text-slate-300">{displayEmpty}B</span>
+                          <div>
+                            <span className="text-emerald-400 font-semibold">{displayFilled}D</span>
+                            <span className="text-slate-500"> / </span>
+                            <span className="text-slate-300">{displayEmpty}B</span>
+                          </div>
+                          {perBarRatioText && (
+                            <div className="text-[10px] text-slate-400 mt-0.5">
+                              {perBarRatioText}
+                            </div>
+                          )}
                         </td>
 
                         <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">

@@ -50,6 +50,16 @@ export interface TargetYarnSuggestion {
   preservedPercent: number;
   isSameRepeat: boolean;
   isClosest: boolean;
+  /** Oranı Koru modu: iki/çok tarak arası dizim oran uyumu (%) */
+  ratioPreservationPercent?: number;
+  /** Oranı Koru modu: her tarak için orantılı hesaplanan dolu iğne sayısı */
+  perBarFilledCounts?: Partial<Record<GuideBarId, number>>;
+  /** Oranı Koru modu: her tarak için hazır çakışmasız/orantılı taar dizilimi */
+  perBarThreadings?: Partial<Record<GuideBarId, boolean[]>>;
+  /** Oranı Koru modu: tüm kurslardaki çakışma sayısı */
+  dynamicCollisions?: number;
+  /** Oranı Koru modu: kapasite nedeniyle orantılı daraltma yapıldı mı */
+  wasCappedForOverlap?: boolean;
 }
 
 export interface TargetYarnWidthSuggestion {
@@ -177,7 +187,7 @@ export function generateTargetThreadingArray(
   if (safeFilled === 0) return Array.from({ length: safeWidth }, () => false);
   if (safeFilled === safeWidth) return Array.from({ length: safeWidth }, () => true);
 
-  if (style === 'block' || safeFilled < 18 || emptyCount < 4) {
+  if (style === 'block' || safeFilled < 8 || emptyCount < 4) {
     // Tek birleşik blok — baştan ve sondan simetrik kırpılmış
     const trimStart = Math.floor(emptyCount / 2);
     return Array.from(
@@ -186,11 +196,12 @@ export function generateTargetThreadingArray(
     );
   }
 
-  // Büyük birleşik bloklar (her blokta yaklaşık 10–15 dolu iğne hedeflenir)
-  const targetBlockSize = 12;
-  const maxGroupsByEmpty = Math.max(1, Math.floor(emptyCount / 3));
-  const idealGroups = Math.max(1, Math.round(safeFilled / targetBlockSize));
-  const numGroups = Math.max(1, Math.min(idealGroups, maxGroupsByEmpty, Math.floor(safeFilled / 8)));
+  // Büyük birleşik bloklar: en az 2 blok oluşturarak dengeli 8–15D gruplar üretir (1-0-1-0 parçalamaz)
+  const targetBlockSize = safeFilled >= 20 ? 12 : Math.max(4, Math.ceil(safeFilled / 2));
+  const maxGroupsByEmpty = Math.max(1, Math.floor(emptyCount / 2));
+  const maxGroupsByFilled = Math.max(1, Math.floor(safeFilled / 4));
+  const idealGroups = Math.max(2, Math.round(safeFilled / targetBlockSize));
+  const numGroups = Math.max(1, Math.min(idealGroups, maxGroupsByEmpty, maxGroupsByFilled));
 
   if (numGroups <= 1) {
     const trimStart = Math.floor(emptyCount / 2);
@@ -216,8 +227,160 @@ export function generateTargetThreadingArray(
 }
 
 /**
- * Mevcut iğne dizilimini (deseni) bozmadan, blokları baştan ve sondan kısarak / genişleterek
- * hedef dolu iğne sayısına uyarlar. Parçalı 1-0-1-0 dizilimi yerine büyük birleşik bloklar üretir.
+ * Mevcut iğne dizilimindeki tüm dolu blokların konumunu ve göreceli genişliğini
+ * kaynak rapordan (sourceRepeatWidth) hedef rapora (targetRepeatWidth) orantılı olarak ölçekler.
+ * İğne sayısı artarken veya azalırken iki tarak arasındaki şekil/dizim oranını korur.
+ */
+export function scaleThreadingProportionally(
+  existingThreading: boolean[] | undefined,
+  sourceRepeatWidth: number,
+  targetRepeatWidth: number,
+  targetFilled: number,
+  adaptMode: ThreadingAdaptMode = 'trim_ends'
+): boolean[] {
+  const R = Math.max(1, Math.round(targetRepeatWidth));
+  const safeTarget = Math.max(0, Math.min(R, Math.round(targetFilled)));
+
+  if (safeTarget === 0) return Array.from({ length: R }, () => false);
+  if (safeTarget === R) return Array.from({ length: R }, () => true);
+
+  if (adaptMode === 'grouped') {
+    // Büyük Bloklar modunda hedef doluluğu 2+ dengeli blok halinde dağıt ve faz başlangıcını koru
+    const grouped = generateTargetThreadingArray(R, safeTarget, 'balanced');
+    if (Array.isArray(existingThreading) && existingThreading.length > 0) {
+      const srcLen = Math.max(1, Math.round(sourceRepeatWidth || existingThreading.length));
+      const firstIdx = existingThreading.slice(0, srcLen).findIndex(Boolean);
+      if (firstIdx > 0) {
+        const scaledShift = Math.round((firstIdx / srcLen) * R) % R;
+        const shifted = new Array<boolean>(R);
+        for (let i = 0; i < R; i++) shifted[(i + scaledShift) % R] = grouped[i];
+        return shifted;
+      }
+    }
+    return grouped;
+  }
+
+  if (!Array.isArray(existingThreading) || existingThreading.length === 0) {
+    return generateTargetThreadingArray(R, safeTarget, 'block');
+  }
+
+  const R0 = Math.max(1, Math.round(sourceRepeatWidth || existingThreading.length));
+  const src: boolean[] = Array.from({ length: R0 }, (_, i) =>
+    typeof existingThreading[i] === 'boolean'
+      ? existingThreading[i]
+      : Boolean(existingThreading[i % existingThreading.length])
+  );
+  const srcFilled = src.filter(Boolean).length;
+
+  // Full veya Boş dizilim ise tek blok olarak üret
+  if (srcFilled === 0 || srcFilled === R0) {
+    return generateTargetThreadingArray(R, safeTarget, 'block');
+  }
+
+  // Kaynak rapordaki bitişik dolu blokları bul
+  const runs: Array<{ start: number; end: number; len: number; centerFrac: number }> = [];
+  let inRun = false;
+  let runStart = 0;
+  for (let i = 0; i < R0; i++) {
+    if (src[i] && !inRun) {
+      inRun = true;
+      runStart = i;
+    } else if (!src[i] && inRun) {
+      const len = i - runStart;
+      runs.push({
+        start: runStart,
+        end: i - 1,
+        len,
+        centerFrac: (runStart + len / 2) / R0,
+      });
+      inRun = false;
+    }
+  }
+  if (inRun) {
+    const len = R0 - runStart;
+    runs.push({
+      start: runStart,
+      end: R0 - 1,
+      len,
+      centerFrac: (runStart + len / 2) / R0,
+    });
+  }
+
+  const maxRunLen = runs.reduce((m, r) => Math.max(m, r.len), 0);
+  if (runs.length === 0 || maxRunLen <= 1) {
+    return generateTargetThreadingArray(R, safeTarget, 'block');
+  }
+
+  // Her bloğa orantılı yeni dolu iğne sayısı dağıt (toplam = safeTarget)
+  const rawShares = runs.map((r) => (r.len / srcFilled) * safeTarget);
+  const allocs = rawShares.map((v) => Math.floor(v));
+  let rem = safeTarget - allocs.reduce((s, v) => s + v, 0);
+
+  // En büyük kesir artığına sahip bloklara kalanı ekle
+  const order = rawShares
+    .map((v, idx) => ({ idx, frac: v - Math.floor(v), len: runs[idx].len }))
+    .sort((a, b) => (b.frac !== a.frac ? b.frac - a.frac : b.len - a.len));
+  for (let i = 0; i < order.length && rem > 0; i++) {
+    allocs[order[i].idx]++;
+    rem--;
+  }
+
+  // Her bloğu orantılı merkezine yerleştir (çakışma olursa sağ/sol boşluğa kaydır)
+  const out = new Array<boolean>(R).fill(false);
+  let placedTotal = 0;
+
+  for (let rIdx = 0; rIdx < runs.length; rIdx++) {
+    const count = allocs[rIdx];
+    if (count <= 0) continue;
+    const center = runs[rIdx].centerFrac * R;
+    let start = Math.round(center - count / 2);
+    start = Math.max(0, Math.min(R - count, start));
+
+    let placedForRun = 0;
+    for (let k = 0; k < count; k++) {
+      const pos = start + k;
+      if (pos >= 0 && pos < R && !out[pos]) {
+        out[pos] = true;
+        placedForRun++;
+        placedTotal++;
+      }
+    }
+
+    // Eğer komşu blokla örtüşme nedeniyle eksik kaldıysa en yakın boş iğnelere bitişik tamamla
+    let radius = 1;
+    while (placedForRun < count && radius < R) {
+      const right = start + count - 1 + radius;
+      if (right >= 0 && right < R && !out[right]) {
+        out[right] = true;
+        placedForRun++;
+        placedTotal++;
+        if (placedForRun >= count) break;
+      }
+      const left = start - radius;
+      if (left >= 0 && left < R && !out[left]) {
+        out[left] = true;
+        placedForRun++;
+        placedTotal++;
+      }
+      radius++;
+    }
+  }
+
+  // Güvenlik: tam safeTarget doluluğu garanti et
+  for (let i = 0; i < R && placedTotal < safeTarget; i++) {
+    if (!out[i]) {
+      out[i] = true;
+      placedTotal++;
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Mevcut iğne dizilimini (deseni) hedef dolu iğne sayısına uyarlar:
+ * - 'grouped' (Büyük Bloklar 10–15D): Dengeli çoklu büyük bloklar (en az 2 blok) oluşturur.
+ * - 'trim_ends' (Baştan / Sondan Kıs): Mevcut blokları yerinde koruyarak sadece başından ve sonundan kısar/genişletir.
  */
 export function adaptThreadingPreservingPattern(
   existingThreading: boolean[] | undefined,
@@ -281,30 +444,60 @@ export function adaptThreadingPreservingPattern(
   const curFilled = base.filter(Boolean).length;
   const maxRunLen = filledRuns.reduce((m, r) => Math.max(m, r.end - r.start + 1), 0);
 
-  // Eğer mevcut dizilim zaten hedef doluluktaysa hiç bozma
+  // 'grouped' (Büyük Bloklar 10–15D): Dengeli çoklu bloklar oluştur (mevcut tek bloğu veya full/boş dizilimi böl)
+  if (adaptMode === 'grouped') {
+    const emptyCount = safeWidth - safeTarget;
+    const canSplitMultiple = safeTarget >= 8 && emptyCount >= 4;
+
+    // Mevcut dizilim zaten 2+ sağlıklı büyük bloğa sahipse ve aynı doluluktaysa koru
+    if (
+      curFilled === safeTarget &&
+      filledRuns.length >= 2 &&
+      maxRunLen >= 4 &&
+      maxRunLen <= 16
+    ) {
+      return computeStats([...base]);
+    }
+
+    // Tek bloklu, full, boş veya 1D-1B dizilimleri dengeli büyük bloklara dönüştür ve başlangıç fazını koru
+    if (canSplitMultiple && (filledRuns.length <= 1 || curFilled === safeWidth || curFilled === 0 || maxRunLen <= 1)) {
+      const grouped = generateTargetThreadingArray(safeWidth, safeTarget, 'balanced');
+      const firstTrue = filledRuns.length === 1 ? filledRuns[0].start : 0;
+      if (firstTrue > 0) {
+        const shifted = new Array<boolean>(safeWidth);
+        for (let i = 0; i < safeWidth; i++) {
+          shifted[(i + firstTrue) % safeWidth] = grouped[i];
+        }
+        return computeStats(shifted);
+      }
+      return computeStats(grouped);
+    }
+
+    // Mevcut dizilim zaten 2+ büyük bloğa sahipse her bloğu orantılı ölçekleyerek çoklu blok ritmini koru
+    if (filledRuns.length >= 2 && maxRunLen >= 3) {
+      const scaled = scaleThreadingProportionally(base, safeWidth, safeWidth, safeTarget, 'trim_ends');
+      return computeStats(scaled);
+    }
+
+    const groupedFallback = generateTargetThreadingArray(safeWidth, safeTarget, 'balanced');
+    return computeStats(groupedFallback);
+  }
+
+  // 'trim_ends' (Baştan / Sondan Kıs): Mevcut blok yapısını koruyarak sadece baş ve son uçlardan kırp / genişlet
   if (curFilled === safeTarget) {
     return computeStats([...base]);
   }
 
-  // Tek Blok (baştan/sondan kıs) modu VEYA mevcut dizilim Full / Boş / 1D-1B ise büyük birleşik bloklar oluştur
-  if (adaptMode === 'trim_ends') {
-    if (curFilled === safeWidth || curFilled === 0 || maxRunLen <= 1) {
-      const singleBlock = generateTargetThreadingArray(safeWidth, safeTarget, 'block');
-      return computeStats(singleBlock);
-    }
-  } else {
-    if (curFilled === safeWidth || curFilled === 0 || maxRunLen <= 1) {
-      const groupedBlocks = generateTargetThreadingArray(safeWidth, safeTarget, 'balanced');
-      return computeStats(groupedBlocks);
-    }
+  if (curFilled === safeWidth || curFilled === 0 || maxRunLen <= 1) {
+    const singleBlock = generateTargetThreadingArray(safeWidth, safeTarget, 'block');
+    return computeStats(singleBlock);
   }
 
-  // Mevcut çok-iğneli bloklar var: Her bloğu BAŞTAN ve SONDAN kısarak veya genişleterek koru!
+  // Mevcut çok-iğneli bloklar var: Her bloğu BAŞTAN ve SONDAN kısarak veya genişleterek koru
   const result = [...base];
 
   if (curFilled > safeTarget) {
     let toRemove = curFilled - safeTarget;
-    // Blokları kopyala
     const runs = filledRuns.map((r) => ({ start: r.start, end: r.end, trimFromEndNext: true }));
 
     // Eğer tüm blokları koruduğumuzda blok başına < 3 iğneye düşecekse, önce baştaki/sondaki uç blokları eksilt
@@ -324,7 +517,7 @@ export function adaptThreadingPreservingPattern(
       if (runLen <= toRemove) {
         for (let i = run.start; i <= run.end; i++) result[i] = false;
         toRemove -= runLen;
-        run.start = run.end + 1; // boşaltıldı
+        run.start = run.end + 1;
         if (dropRightNext) activeRight--;
         else activeLeft++;
         dropRightNext = !dropRightNext;
@@ -389,7 +582,6 @@ export function adaptThreadingPreservingPattern(
         if (did) progressed = true;
       }
       if (!progressed) {
-        // Kalan boşluklara sondan/baştan ekle
         for (let i = 0; i < safeWidth && toAdd > 0; i++) {
           if (!result[i]) {
             result[i] = true;
@@ -667,6 +859,12 @@ export function planJointNonOverlappingThreadings(params: {
   rows: PatternRow[];
   repeatWidth: number;
   targetFilledCount: number;
+  /** Her tarak için ayrı orantılı dolu iğne hedefi (Oranı Koru modunda kullanılır) */
+  targetFilledByBar?: Partial<Record<GuideBarId, number>>;
+  /** Kaynak rapor genişliği (orantılı ölçekleme için) */
+  sourceRepeatWidth?: number;
+  /** Blokları mevcut konum ve oranlarıyla yeni rapora ölçekle */
+  preserveProportions?: boolean;
   adaptMode: ThreadingAdaptMode;
   extraMargin?: number;
 }): JointNonOverlappingPlanResult {
@@ -677,6 +875,9 @@ export function planJointNonOverlappingThreadings(params: {
     rows,
     repeatWidth,
     targetFilledCount,
+    targetFilledByBar,
+    sourceRepeatWidth,
+    preserveProportions = false,
     adaptMode,
     extraMargin = 0,
   } = params;
@@ -684,6 +885,15 @@ export function planJointNonOverlappingThreadings(params: {
   const R = Math.max(4, Math.round(repeatWidth));
   const safeTarget = Math.max(0, Math.min(R, Math.round(targetFilledCount)));
   const margin = Math.max(0, Math.min(2, Math.round(extraMargin)));
+
+  const baseTargetsByBar: Record<string, number> = {};
+  for (const barId of targetBarIds) {
+    const raw = targetFilledByBar?.[barId];
+    baseTargetsByBar[barId] =
+      typeof raw === 'number' && Number.isFinite(raw)
+        ? Math.max(0, Math.min(R, Math.round(raw)))
+        : safeTarget;
+  }
 
   // Çiftler arası bağıl kayma offsetlerini önbellekle
   const offsetCache = new Map<string, number[]>();
@@ -748,19 +958,26 @@ export function planJointNonOverlappingThreadings(params: {
     return minDist;
   };
 
-  // Verilen perBarFill için tüm seçili tarakları 0 çakışmayla yerleştirmeyi dene
-  const tryPlaceAllBars = (perBarFill: number) => {
+  // Verilen ölçek çarpanı (scale ∈ (0..1]) ile her tarağı orantılı hedefinde 0 çakışmayla yerleştirmeyi dene
+  const tryPlaceAllBars = (perBarTargets: Record<string, number>) => {
     const preferredMap = new Map<GuideBarId, boolean[]>();
     for (const barId of targetBarIds) {
-      preferredMap.set(
-        barId,
-        adaptThreadingPreservingPattern(
-          existingThreadings[barId],
-          R,
-          perBarFill,
-          adaptMode
-        ).threadingArray
-      );
+      const barFill = Math.max(0, Math.min(R, Math.round(perBarTargets[barId] ?? safeTarget)));
+      const arr = preserveProportions
+        ? scaleThreadingProportionally(
+            existingThreadings[barId],
+            sourceRepeatWidth || existingThreadings[barId]?.length || R,
+            R,
+            barFill,
+            adaptMode
+          )
+        : adaptThreadingPreservingPattern(
+            existingThreadings[barId],
+            R,
+            barFill,
+            adaptMode
+          ).threadingArray;
+      preferredMap.set(barId, arr);
     }
 
     // Hızlı yol: mevcut/tercih edilen dizilimler zaten margin dahil 0 çakışmalıysa hiç kaydırma
@@ -810,6 +1027,7 @@ export function planJointNonOverlappingThreadings(params: {
 
     for (let barIdx = 0; barIdx < targetBarIds.length; barIdx++) {
       const barId = targetBarIds[barIdx];
+      const barFill = Math.max(0, Math.min(R, Math.round(perBarTargets[barId] ?? safeTarget)));
       const preferred = preferredMap.get(barId)!;
       const blocked = buildBlockedMask(placed, barId);
       const remainingAfter = targetBarIds.length - 1 - barIdx;
@@ -830,14 +1048,12 @@ export function planJointNonOverlappingThreadings(params: {
 
         const disp = Math.min(s, R - s);
         if (s === 0) {
-          // Orijinal konum zaten 0 çakışmalıysa doğrudan koru
           bestShift = 0;
           break;
         }
 
         const shifted = circularShiftArray(preferred, s);
         const clearance = computeMinClearance(shifted, blocked);
-        // Son taraksa boşluğa simetrik ortala; arkada bekleyen tarak varsa en az kayma ile sıkı yerleştir
         const score =
           remainingAfter === 0
             ? clearance * 100 - disp
@@ -854,9 +1070,9 @@ export function planJointNonOverlappingThreadings(params: {
         chosen = circularShiftArray(preferred, bestShift);
       } else {
         // 2) Saf kaydırma sığmıyorsa serbest bölgelere büyük birleşik bloklar olarak yerleştir
-        const filled = fillContiguousFreeZones(blocked, perBarFill);
+        const filled = fillContiguousFreeZones(blocked, barFill);
         chosen = filled.arr;
-        if (filled.placedCount < perBarFill) {
+        if (filled.placedCount < barFill) {
           exactFit = false;
         }
       }
@@ -874,23 +1090,34 @@ export function planJointNonOverlappingThreadings(params: {
     };
   };
 
-  // Önce istenen tam dolulukla dene
-  let bestAttempt = tryPlaceAllBars(safeTarget);
-  let effectiveFilledPerBar = safeTarget;
+  // Önce istenen tam doluluklarla dene
+  let bestAttempt = tryPlaceAllBars(baseTargetsByBar);
+  const firstBarId = targetBarIds[0];
+  let effectiveFilledPerBar = firstBarId
+    ? bestAttempt.achievedFills[firstBarId] ?? safeTarget
+    : safeTarget;
 
   // Eğer rapor darlığı + atlamalar nedeniyle tüm taraklar hedef dolulukta çakışmasız sığmadıysa,
-  // tüm seçili taraklar arasında dengeli en yüksek çakışmasız doluluğu ikili arama ile bul
-  if (!bestAttempt.exactFit && safeTarget > 1 && targetBarIds.length > 0) {
+  // taraklar arasındaki ORANI KORUYARAK ortak ölçekle en yüksek çakışmasız kapasiteyi bul
+  const maxRequested = Math.max(
+    safeTarget,
+    ...targetBarIds.map((id) => baseTargetsByBar[id] ?? 0)
+  );
+  if (!bestAttempt.exactFit && maxRequested > 1 && targetBarIds.length > 0) {
     let low = 1;
-    let high = safeTarget - 1;
-    let bestSafeCap = 0;
+    let high = maxRequested - 1;
     let bestSafeAttempt: ReturnType<typeof tryPlaceAllBars> | null = null;
 
     while (low <= high) {
       const mid = Math.floor((low + high) / 2);
-      const candidate = tryPlaceAllBars(mid);
+      const scale = mid / maxRequested;
+      const scaledTargets: Record<string, number> = {};
+      for (const barId of targetBarIds) {
+        const orig = baseTargetsByBar[barId] ?? safeTarget;
+        scaledTargets[barId] = orig > 0 ? Math.max(1, Math.round(orig * scale)) : 0;
+      }
+      const candidate = tryPlaceAllBars(scaledTargets);
       if (candidate.exactFit) {
-        bestSafeCap = mid;
         bestSafeAttempt = candidate;
         low = mid + 1;
       } else {
@@ -898,9 +1125,11 @@ export function planJointNonOverlappingThreadings(params: {
       }
     }
 
-    if (bestSafeAttempt && bestSafeCap > 0) {
+    if (bestSafeAttempt) {
       bestAttempt = bestSafeAttempt;
-      effectiveFilledPerBar = bestSafeCap;
+      effectiveFilledPerBar = firstBarId
+        ? bestAttempt.achievedFills[firstBarId] ?? 0
+        : 0;
     } else {
       effectiveFilledPerBar = Math.min(
         ...targetBarIds.map((id) => bestAttempt.achievedFills[id] ?? 0)
@@ -914,15 +1143,274 @@ export function planJointNonOverlappingThreadings(params: {
   ];
   const collisionReport = evaluateDynamicBarCollisions(allBarsForReport, rows, R);
 
+  const allHitTarget =
+    bestAttempt.exactFit &&
+    targetBarIds.every((id) => (bestAttempt.achievedFills[id] ?? 0) === (baseTargetsByBar[id] ?? safeTarget));
+
   return {
     threadings: bestAttempt.threadings,
     achievedFills: bestAttempt.achievedFills,
     requestedFilledPerBar: safeTarget,
     effectiveFilledPerBar,
-    allHitTarget: bestAttempt.exactFit && effectiveFilledPerBar === safeTarget,
+    allHitTarget,
     wasAdjustedForOverlap: bestAttempt.wasAdjusted,
     collisionReport,
   };
+}
+
+/**
+ * 1. ÖNCELİK: Tarak dizimlerindeki oranı ve desen şeklini koruyan planlayıcı.
+ * İğne rapor sayısı azalabilir veya artabilir; iki/çok tarak arasındaki dizim oranını
+ * (örn. GB3 12D : GB4 20D => 3:5) koruyarak hedef tele en yakın çakışmasız seçenekleri üretir.
+ */
+export function planProportionalTargetSuggestions(params: {
+  targetYarnCount: number;
+  usableNeedles: number;
+  beamSections: number;
+  currentRepeatWidth: number;
+  minSafeRepeatWidth: number;
+  maxRepeatWidth: number;
+  targetBarIds: GuideBarId[];
+  referenceGbId: GuideBarId;
+  existingThreadings: Partial<Record<GuideBarId, boolean[] | undefined>>;
+  fixedBarThreadingsForRepeat: (repeatWidth: number) => Array<{ id: GuideBarId; threadingArray: boolean[] }>;
+  rows: PatternRow[];
+  preventCourseOverlap: boolean;
+  extraMargin?: number;
+  adaptMode: ThreadingAdaptMode;
+  sortDirection?: 'asc' | 'desc';
+}): TargetYarnSuggestion[] {
+  const {
+    targetYarnCount,
+    usableNeedles,
+    beamSections,
+    currentRepeatWidth,
+    minSafeRepeatWidth,
+    maxRepeatWidth,
+    targetBarIds,
+    referenceGbId,
+    existingThreadings,
+    fixedBarThreadingsForRepeat,
+    rows,
+    preventCourseOverlap,
+    extraMargin = 0,
+    adaptMode,
+    sortDirection = 'asc',
+  } = params;
+
+  if (targetBarIds.length === 0) return [];
+
+  const R0 = Math.max(4, Math.min(300, Math.round(currentRepeatWidth || 16)));
+  const safeTarget = Math.max(1, Math.round(targetYarnCount || 1));
+  const safeUsable = Math.max(1, Math.round(usableNeedles || 1));
+  const safeBeams = Math.max(1, Math.round(beamSections || 4));
+  const effectiveMinR = Math.max(4, Math.min(R0, Math.round(minSafeRepeatWidth || 4)));
+  const effectiveMaxR = Math.max(R0, Math.min(200, Math.round(maxRepeatWidth || 96)));
+  const refId = targetBarIds.includes(referenceGbId) ? referenceGbId : targetBarIds[0];
+
+  // Her seçili tarağın mevcut R0 raporundaki gerçek dolu sayısını ölç
+  const origFillByBar: Record<string, number> = {};
+  for (const id of targetBarIds) {
+    const raw = existingThreadings[id];
+    const norm = Array.from({ length: R0 }, (_, i) => {
+      if (Array.isArray(raw) && typeof raw[i] === 'boolean') return raw[i];
+      if (Array.isArray(raw) && raw.length > 0) return Boolean(raw[i % raw.length]);
+      return i % 2 === 0;
+    });
+    origFillByBar[id] = norm.filter(Boolean).length;
+  }
+
+  const origRefFill = Math.max(1, origFillByBar[refId] || Math.round(R0 / 2));
+  const targetRatioByBar: Record<string, number> = {};
+  for (const id of targetBarIds) {
+    const f = origFillByBar[id];
+    targetRatioByBar[id] = f > 0 ? f / origRefFill : 1;
+  }
+
+  const origRefFrac = origRefFill / R0;
+
+  interface ScoredCandidate {
+    suggestion: TargetYarnSuggestion;
+    score: number;
+    ratioSignature: string;
+  }
+
+  const scored: ScoredCandidate[] = [];
+
+  for (let r = effectiveMinR; r <= effectiveMaxR; r++) {
+    const exactRefFill = (safeTarget / safeUsable) * r;
+    const fCandidates = Array.from(
+      new Set([
+        Math.max(1, Math.min(r, Math.floor(exactRefFill))),
+        Math.max(1, Math.min(r, Math.ceil(exactRefFill))),
+      ])
+    );
+
+    let bestForR: ScoredCandidate | null = null;
+
+    for (const fRef of fCandidates) {
+      const targetFilledByBar: Partial<Record<GuideBarId, number>> = {};
+      for (const id of targetBarIds) {
+        const idealBarF = Math.max(1, Math.min(r, Math.round(fRef * targetRatioByBar[id])));
+        targetFilledByBar[id] = idealBarF;
+      }
+
+      let perBarThreadings: Partial<Record<GuideBarId, boolean[]>> = {};
+      let perBarFilledCounts: Partial<Record<GuideBarId, number>> = {};
+      let dynamicCollisions = 0;
+      let wasCappedForOverlap = false;
+
+      if (preventCourseOverlap) {
+        const plan = planJointNonOverlappingThreadings({
+          targetBarIds,
+          fixedBarThreadings: fixedBarThreadingsForRepeat(r),
+          existingThreadings,
+          rows,
+          repeatWidth: r,
+          targetFilledCount: fRef,
+          targetFilledByBar,
+          sourceRepeatWidth: R0,
+          preserveProportions: true,
+          adaptMode,
+          extraMargin,
+        });
+        perBarThreadings = plan.threadings;
+        perBarFilledCounts = plan.achievedFills;
+        dynamicCollisions = plan.collisionReport.totalCollisions;
+        wasCappedForOverlap = !plan.allHitTarget;
+      } else {
+        for (const id of targetBarIds) {
+          const arr = scaleThreadingProportionally(
+            existingThreadings[id],
+            R0,
+            r,
+            targetFilledByBar[id] ?? fRef,
+            adaptMode
+          );
+          perBarThreadings[id] = arr;
+          perBarFilledCounts[id] = arr.filter(Boolean).length;
+        }
+        const evalBars = targetBarIds
+          .map((id) => ({ id, threadingArray: perBarThreadings[id] || [] }))
+          .filter((b) => {
+            const f = b.threadingArray.filter(Boolean).length;
+            return f > 0 && f < r;
+          });
+        dynamicCollisions = evaluateDynamicBarCollisions(evalBars, rows, r).totalCollisions;
+      }
+
+      const refArr = perBarThreadings[refId] || [];
+      const refAchieved = perBarFilledCounts[refId] ?? refArr.filter(Boolean).length;
+      if (refAchieved <= 0) continue;
+
+      // İki/çok tarak arasındaki gerçek oran uyumunu ölç (1. öncelik!)
+      let avgRatioError = 0;
+      if (targetBarIds.length >= 2) {
+        let sumErr = 0;
+        let pairCount = 0;
+        for (const id of targetBarIds) {
+          if (id === refId) continue;
+          const achievedF = perBarFilledCounts[id] ?? 0;
+          const actualRatio = achievedF / Math.max(1, refAchieved);
+          const expectedRatio = targetRatioByBar[id];
+          sumErr += Math.abs(actualRatio - expectedRatio) / Math.max(0.01, expectedRatio);
+          pairCount++;
+        }
+        avgRatioError = pairCount > 0 ? sumErr / pairCount : 0;
+      } else {
+        // Tek tarak seçiliyse orijinal rapor doluluk oranına ve tam katlı ölçeklemeye göre ölç
+        const scaleFactor = r / R0;
+        const fracErr = Math.abs(refAchieved / r - origRefFrac);
+        const scaleSmoothness = Math.abs(origRefFill * scaleFactor - refAchieved) / Math.max(1, refAchieved);
+        avgRatioError = Math.min(1, scaleSmoothness * 0.6 + fracErr * 0.4);
+      }
+
+      const ratioPreservationPercent = Math.round(Math.max(0, 1 - avgRatioError) * 1000) / 10;
+      const counted = countExactYarnsForThreading(refArr, safeUsable);
+      const diff = counted.exactYarnCount - safeTarget;
+      const absDiff = Math.abs(diff);
+      const telErrorPct = (absDiff / safeTarget) * 100;
+      const ratioErrorPct = avgRatioError * 100;
+
+      // 1. Öncelik: Oran koruması + 0 çakışma; 2. Öncelik: Hedef Tele yakınlık
+      const score =
+        ratioErrorPct * 24 +
+        telErrorPct * 1.4 +
+        (dynamicCollisions > 0 ? 500 : 0) +
+        (wasCappedForOverlap ? 45 : 0) +
+        Math.abs(r - R0) * 0.02;
+
+      const runSummary = formatThreadingRuns(refArr);
+      const suggestion: TargetYarnSuggestion = {
+        repeatWidth: r,
+        filledCount: refAchieved,
+        emptyCount: Math.max(0, r - refAchieved),
+        actualYarnCount: counted.exactYarnCount,
+        diff,
+        absDiff,
+        fillPercent: Math.round((refAchieved / r) * 1000) / 10,
+        fullRepeats: counted.fullRepeats,
+        remainingNeedles: counted.remainingNeedles,
+        yarnsPerBeamSection: Math.round((counted.exactYarnCount / safeBeams) * 10) / 10,
+        threadingArray: refArr,
+        label: runSummary,
+        runSummary,
+        changedNeedles: 0,
+        preservedPercent: Math.round(ratioPreservationPercent),
+        isSameRepeat: r === R0,
+        isClosest: false,
+        ratioPreservationPercent,
+        perBarFilledCounts,
+        perBarThreadings,
+        dynamicCollisions,
+        wasCappedForOverlap,
+      };
+
+      const sig = targetBarIds.map((id) => perBarFilledCounts[id] ?? 0).join(':');
+      const cand: ScoredCandidate = {
+        suggestion,
+        score,
+        ratioSignature: `${sig}@${r}@${counted.exactYarnCount}`,
+      };
+
+      if (!bestForR || cand.score < bestForR.score) {
+        bestForR = cand;
+      }
+    }
+
+    if (bestForR) {
+      scored.push(bestForR);
+    }
+  }
+
+  // En yüksek oran uyumu + en yakın hedef tel sırasına göre en iyi 10 benzersiz raporu seç
+  scored.sort((a, b) => a.score - b.score);
+
+  const seenTelAndFill = new Set<string>();
+  const top: TargetYarnSuggestion[] = [];
+  for (const item of scored) {
+    const s = item.suggestion;
+    const dedupKey = `${s.fillPercent.toFixed(1)}-${s.actualYarnCount}-${targetBarIds
+      .map((id) => s.perBarFilledCounts?.[id] ?? 0)
+      .join(':')}`;
+    if (seenTelAndFill.has(dedupKey)) continue;
+    seenTelAndFill.add(dedupKey);
+    top.push(s);
+    if (top.length >= 10) break;
+  }
+
+  if (top.length > 0) {
+    top[0].isClosest = true;
+  }
+
+  const factor = sortDirection === 'desc' ? -1 : 1;
+  return top.sort((a, b) => {
+    if (a.fillPercent !== b.fillPercent) return (a.fillPercent - b.fillPercent) * factor;
+    if ((b.ratioPreservationPercent ?? 0) !== (a.ratioPreservationPercent ?? 0)) {
+      return (b.ratioPreservationPercent ?? 0) - (a.ratioPreservationPercent ?? 0);
+    }
+    return a.absDiff - b.absDiff;
+  });
 }
 
 /**
