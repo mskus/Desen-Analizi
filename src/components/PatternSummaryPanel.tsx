@@ -469,11 +469,11 @@ export const PatternSummaryPanel: React.FC<PatternSummaryPanelProps> = ({
               {/* Risk Reasons List */}
               <div className="space-y-1 pt-2 border-t border-slate-800/80 text-[11px] text-slate-300">
                 <div className="flex justify-between items-center text-slate-400">
-                  <span>Maks Travers Atlama ($\Delta N$):</span>
+                  <span>Maks Travers Atlama (ΔN):</span>
                   <strong className="text-white font-mono">{knittingDifficultyMetrics.maxShogJump} İğne</strong>
                 </div>
                 <div className="flex justify-between items-center text-slate-400">
-                  <span>Maks Tarak Açıklığı ($\Delta GB$):</span>
+                  <span>Maks Tarak Açıklığı (ΔGB):</span>
                   <strong className="text-white font-mono">{knittingDifficultyMetrics.maxGbGap} İğne</strong>
                 </div>
               </div>

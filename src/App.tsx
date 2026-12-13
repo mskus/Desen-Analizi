@@ -105,8 +105,8 @@ export default function App() {
   const [fabricWidthCm, setFabricWidthCm] = useState<number>(() => {
     const saved = localStorage.getItem('warpknitt_fabric_width_cm');
     if (saved) {
-      const val = parseInt(saved, 10);
-      if (!isNaN(val) && val > 0) return val;
+      const val = parseFloat(saved);
+      if (!isNaN(val) && val > 0) return Math.round(val * 10) / 10;
     }
     return 410; // Default: 410 cm
   });
@@ -288,7 +288,28 @@ export default function App() {
     }));
   };
 
+  const handleChangeFabricWidth = (widthCm: number) => {
+    const safeCm = Math.max(10, Math.min(2000, Math.round(widthCm * 10) / 10));
+    setFabricWidthCm(safeCm);
+    setCurrentPattern((prev) => ({
+      ...prev,
+      machine: {
+        ...prev.machine,
+        workingWidthMm: Math.round(safeCm * 10),
+        workingWidthInch: Math.round((safeCm / 2.54) * 10) / 10,
+      },
+    }));
+  };
+
   const handleUpdateMachine = (updatedMachine: MachineProfile) => {
+    if (
+      updatedMachine.workingWidthMm &&
+      updatedMachine.workingWidthMm > 0 &&
+      updatedMachine.workingWidthMm !== currentPattern.machine.workingWidthMm
+    ) {
+      const nextCm = Math.round((updatedMachine.workingWidthMm / 10) * 10) / 10;
+      setFabricWidthCm(nextCm);
+    }
     setCurrentPattern((prev) => ({
       ...prev,
       machine: updatedMachine,
@@ -373,7 +394,7 @@ export default function App() {
         onToggleFullscreen={toggleAppFullscreen}
         isFullscreen={isFullscreen}
         fabricWidthCm={fabricWidthCm}
-        onChangeFabricWidth={setFabricWidthCm}
+        onChangeFabricWidth={handleChangeFabricWidth}
         isSyncing={isSyncing}
       />
 
@@ -390,7 +411,7 @@ export default function App() {
               rows={currentPattern.rows}
               onChangeRows={handleUpdateRows}
               fabricWidthCm={fabricWidthCm}
-              onChangeFabricWidth={setFabricWidthCm}
+              onChangeFabricWidth={handleChangeFabricWidth}
               onNavigateToLogs={() => setActiveTab('logs')}
             />
           )}
@@ -409,7 +430,7 @@ export default function App() {
               onToggleFullscreen={toggleAppFullscreen}
               isFullscreen={isFullscreen}
               fabricWidthCm={fabricWidthCm}
-              onChangeFabricWidth={setFabricWidthCm}
+              onChangeFabricWidth={handleChangeFabricWidth}
             />
           )}
 
@@ -426,7 +447,7 @@ export default function App() {
               onToggleFullscreen={toggleAppFullscreen}
               isFullscreen={isFullscreen}
               fabricWidthCm={fabricWidthCm}
-              onChangeFabricWidth={setFabricWidthCm}
+              onChangeFabricWidth={handleChangeFabricWidth}
             />
           )}
 

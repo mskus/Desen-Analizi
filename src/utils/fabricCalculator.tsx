@@ -1,26 +1,68 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { GuideBarId, GuideBarConfig, PatternRow, MachineProfile, SafetyConfig } from '../types';
-import { AlertTriangle, Info, HelpCircle, X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 
 export interface GuideBarCalculationResult {
   gbId: GuideBarId;
   fabricWidthCm: number;
   fabricWidthInch: number;
   gaugeNumber: number;
-  needleLimit: number; // N_limit
-  movementSpan: number; // 0'dan desende o tarağın ulaştığı en büyük iğneye kadar olan mesafe (Maks İğne)
-  threadingInCount: number; // Dolu İğne
-  threadingOutCount: number; // Boş İğne
-  threadingRepeat: number; // Taar Genişliği (Dolu + Boş)
-  patternRepeatNeedles: number; // Rapor İğne Genişliği = Hareket + Taar
-  repeatCount: number; // Taar Tekrar Sayısı (küsuratlı)
-  fullRepeats: number; // Tam Tekrar
-  remainingNeedles: number; // Artan İğne
-  requiredYarnCount: number; // Bu tarak için toplam gerekli iplik (bobin/çözgü teli) sayısı = Dolu İğne * Tekrar Sayısı
+  machineTotalNeedles: number; // Toplam makine iğnesi = round(En(cm) / 2.54 * Fayn)
+  selvageNeedles: number; // Düşülen kenar / hareket payı
+  needleLimit: number; // Etkin çalışma iğne limiti
+  minNeedle: number; // Tarağın desendeki en düşük iğne konumu
+  maxNeedle: number; // Tarağın desendeki en yüksek iğne konumu
+  movementSpan: number; // Gerçek yanal hareket aralığı = maxNeedle - minNeedle
+  threadingInCount: number; // Rapordaki dolu iğne sayısı
+  threadingOutCount: number; // Rapordaki boş iğne sayısı
+  threadingRepeat: number; // Taar / Rapor genişliği (Dolu + Boş = aktif iğne sayısı)
+  patternRepeatNeedles: number; // Rapor iğne genişliği (= threadingRepeat)
+  fillRatioPercent: number; // Doluluk oranı %
+  repeatCount: number; // Makine eni boyunca rapor tekrar sayısı (küsuratlı)
+  fullRepeats: number; // Tam tekrar sayısı
+  remainingNeedles: number; // Artan iğne sayısı
+  remainingFilledNeedles: number; // Artan iğnelerdeki dolu tel sayısı
+  requiredYarnCount: number; // Kesin tel sayısı = Tam Tekrar * Dolu + Artan Dolu
   isExceedingLimit: boolean;
   isExceedingSafety: boolean;
   hasWarning: boolean;
   warningMessage?: string;
+}
+
+export type ThreadingDistributionStyle = 'balanced' | 'block';
+
+export interface TargetYarnSuggestion {
+  repeatWidth: number;
+  filledCount: number;
+  emptyCount: number;
+  actualYarnCount: number;
+  diff: number;
+  absDiff: number;
+  fillPercent: number;
+  fullRepeats: number;
+  remainingNeedles: number;
+  yarnsPerBeamSection: number;
+  threadingArray: boolean[];
+  label: string;
+}
+
+export interface TargetYarnPlanResult {
+  targetYarnCount: number;
+  usableNeedles: number;
+  machineTotalNeedles: number;
+  gaugeNumber: number;
+  fabricWidthCm: number;
+  requiredFillPercent: number;
+  isExceedingMachine: boolean;
+  currentRepeatSuggestion: TargetYarnSuggestion | null;
+  suggestions: TargetYarnSuggestion[];
+  widthSuggestions: Array<{
+    label: string;
+    fillRatioText: string;
+    requiredWidthCm: number;
+    requiredWidthInch: number;
+    neededNeedles: number;
+  }>;
 }
 
 /**
@@ -28,16 +70,83 @@ export interface GuideBarCalculationResult {
  */
 export function parseMachineGauge(gaugeStr?: string): number {
   if (!gaugeStr) return 22;
-  const match = gaugeStr.match(/\d+/);
+  const match = gaugeStr.match(/\d+(\.\d+)?/);
   if (match) {
-    const val = parseInt(match[0], 10);
+    const val = parseFloat(match[0]);
     if (!isNaN(val) && val > 0) return val;
   }
   return 22;
 }
 
 /**
- * Bir tarak için Kumaş Eni, İğne Limiti, Taar Genişliği ve Tekrar Sayısı hesaplar
+ * Verilen rapor genişliği ve dolu iğne sayısına göre 1/0 iğne dizilimi üretir.
+ * - 'balanced': Dolu iğneleri rapor boyunca en dengeli şekilde dağıtır (0. iğneden başlar).
+ * - 'block': İlk `filledCount` iğneyi dolu, kalanını boş yapar.
+ */
+export function generateTargetThreadingArray(
+  repeatWidth: number,
+  filledCount: number,
+  style: ThreadingDistributionStyle = 'balanced'
+): boolean[] {
+  const safeWidth = Math.max(1, Math.round(repeatWidth));
+  const safeFilled = Math.max(0, Math.min(safeWidth, Math.round(filledCount)));
+
+  if (safeFilled === 0) return Array.from({ length: safeWidth }, () => false);
+  if (safeFilled === safeWidth) return Array.from({ length: safeWidth }, () => true);
+
+  if (style === 'block') {
+    return Array.from({ length: safeWidth }, (_, i) => i < safeFilled);
+  }
+
+  // Bresenham / Euclidean even distribution starting with true at index 0
+  const arr: boolean[] = new Array(safeWidth);
+  let prevBucket = -1;
+  for (let i = 0; i < safeWidth; i++) {
+    const currBucket = Math.floor((i * safeFilled) / safeWidth);
+    arr[i] = currBucket > prevBucket;
+    prevBucket = currBucket;
+  }
+  return arr;
+}
+
+/**
+ * Verilen dizilim (threadingArray) ve etkin makine iğnesi için kesin tel sayısını hesaplar.
+ */
+export function countExactYarnsForThreading(
+  threadingArray: boolean[],
+  usableNeedles: number
+): {
+  fullRepeats: number;
+  remainingNeedles: number;
+  remainingFilled: number;
+  exactYarnCount: number;
+} {
+  const repeatWidth = Math.max(1, threadingArray.length);
+  const safeUsable = Math.max(0, Math.round(usableNeedles));
+  const filledPerRepeat = threadingArray.filter(Boolean).length;
+  const fullRepeats = Math.floor(safeUsable / repeatWidth);
+  const remainingNeedles = safeUsable - fullRepeats * repeatWidth;
+  let remainingFilled = 0;
+  for (let i = 0; i < remainingNeedles; i++) {
+    if (threadingArray[i]) remainingFilled++;
+  }
+  return {
+    fullRepeats,
+    remainingNeedles,
+    remainingFilled,
+    exactYarnCount: fullRepeats * filledPerRepeat + remainingFilled,
+  };
+}
+
+/**
+ * Bir tarak için Makine Eni, Toplam İğne, Aktif Taar Raporu, Tekrar ve Kesin Tel Sayısını hesaplar.
+ *
+ * Çözgülü örme (Warp Knitting) gerçek fizik formülü:
+ * 1. Toplam Makine İğnesi = round((Kumaş Eni cm / 2.54) * Makine Faynı E)
+ * 2. Etkin İğne = Toplam Makine İğnesi - Kenar Payı (- Opsiyonel Tarak Hareket Payı)
+ * 3. Aktif Taar Raporu = Seçili Rapor İğne Sayısı (needleCols) içindeki Dolu / Boş dizilimi
+ * 4. Tam Tekrar = floor(Etkin İğne / Rapor Genişliği), Artan İğne = Etkin İğne mod Rapor Genişliği
+ * 5. Kesin Tel Sayısı = (Tam Tekrar * Rapordaki Dolu İğne) + Artan İğnelerdeki Dolu Sayısı
  */
 export function calculateGuideBarMetrics(
   gbId: GuideBarId,
@@ -47,80 +156,82 @@ export function calculateGuideBarMetrics(
   safety: SafetyConfig,
   fabricWidthCm: number
 ): GuideBarCalculationResult {
-  const safeWidthCm = Math.max(1, fabricWidthCm || 410);
+  const fallbackWidthCm =
+    machine?.workingWidthMm && machine.workingWidthMm > 0
+      ? machine.workingWidthMm / 10
+      : 410;
+  const safeWidthCm = Math.max(1, fabricWidthCm || fallbackWidthCm);
   const gaugeNumber = parseMachineGauge(machine?.gauge);
-  
-  // 1. İğne Limiti Hesabı:
-  // Kumaş Eni (İnç) = Kumaş Eni (cm) / 2.54
-  // İğne Limiti (N_limit) = Kumaş Eni (İnç) * Makine Faynı (E)
-  const fabricWidthInch = safeWidthCm / 2.54;
-  const needleLimit = Math.round((fabricWidthInch * gaugeNumber) * 100) / 100;
 
-  // 2. Tarak Bazlı Hareket Mesafesi (Dinamik):
-  // 0 noktasından desende o tarağın ulaştığı en büyük (en son) iğne numarasına kadar olan mesafe (Maks İğne)
+  // 1. Makine Toplam İğne Hesabı: En (cm) / 2.54 * Fayn (E)
+  const fabricWidthInch = safeWidthCm / 2.54;
+  const machineTotalNeedles = Math.max(1, Math.round(fabricWidthInch * gaugeNumber));
+
+  // 2. Tarak Bazlı Gerçek Hareket Mesafesi: minNeedle -> maxNeedle
+  let minNeedle = Infinity;
   let maxNeedle = 0;
   if (rows && rows.length > 0) {
     for (const r of rows) {
       const val = r[gbId] ?? 0;
-      if (val > maxNeedle) {
-        maxNeedle = val;
-      }
+      if (val < minNeedle) minNeedle = val;
+      if (val > maxNeedle) maxNeedle = val;
     }
   }
-  const movementSpan = maxNeedle;
+  if (!Number.isFinite(minNeedle)) minNeedle = 0;
+  const movementSpan = Math.max(0, maxNeedle - minNeedle);
 
-  // 3. Taar Genişliği (Threading Repeat):
-  // Tarağın iğne dizilimindeki bir periyotluk toplam iğne sayısı (Dolu İğne Sayısı + Boş İğne Sayısı)
-  // Threading diziliminden tespit et (dizilim veya threadingArray bazlı)
-  let threadingIn = 0;
-  let threadingOut = 0;
+  // Kenar / Hareket payı düşümü (varsayılan 0)
+  const configuredSelvage = Math.max(0, Math.round(machine?.selvageNeedles || 0));
+  const movementDeduction = machine?.deductMovementSpan ? movementSpan : 0;
+  const selvageNeedles = configuredSelvage + movementDeduction;
+  const needleLimit = Math.max(1, machineTotalNeedles - selvageNeedles);
 
-  if (gbConfig?.threadingArray && gbConfig.threadingArray.length > 0) {
-    // Tüm dizilimdeki dolu/boş dağılımı
-    threadingIn = gbConfig.threadingArray.filter(Boolean).length;
-    threadingOut = gbConfig.threadingArray.length - threadingIn;
-  } else {
-    // Varsayılan
-    threadingIn = 16;
-    threadingOut = 0;
-  }
+  // 3. Aktif Rapor Genişliği (SimulationTab ile birebir uyumlu: maxAllowedNeedleNumber + 1)
+  const activeCols =
+    safety?.maxAllowedNeedleNumber !== undefined && safety.maxAllowedNeedleNumber >= 3
+      ? Math.max(4, Math.min(300, Math.round(safety.maxAllowedNeedleNumber) + 1))
+      : gbConfig?.threadingArray && gbConfig.threadingArray.length > 0
+      ? gbConfig.threadingArray.length
+      : 16;
 
-  // Taar genişliği = Dolu + Boş
-  const threadingRepeat = Math.max(1, threadingIn + threadingOut);
+  const rawArr = gbConfig?.threadingArray;
+  const effectiveThreading: boolean[] = Array.from({ length: activeCols }, (_, i) => {
+    if (Array.isArray(rawArr) && typeof rawArr[i] === 'boolean') {
+      return rawArr[i];
+    }
+    if (Array.isArray(rawArr) && rawArr.length > 0) {
+      return Boolean(rawArr[i % rawArr.length]);
+    }
+    return i % 2 === 0;
+  });
 
-  // 4. Tek Rapor Genişliği:
-  // Rapor İğne Genişliği = Desenin Hareket Mesafesi + Taar Genişliği
-  const patternRepeatNeedles = movementSpan + threadingRepeat;
+  const threadingIn = effectiveThreading.filter(Boolean).length;
+  const threadingOut = activeCols - threadingIn;
+  const threadingRepeat = Math.max(1, activeCols);
+  const fillRatioPercent = Math.round((threadingIn / threadingRepeat) * 1000) / 10;
 
-  // 5. Taar Tekrar Sayısı (Olduğu gibi küsuratlı):
-  // Tekrar Sayısı = İğne Limiti / Rapor İğne Genişliği
-  const repeatCount =
-    patternRepeatNeedles > 0
-      ? Math.round((needleLimit / patternRepeatNeedles) * 100) / 100
-      : 0;
+  // 4. Tek Rapor Genişliği = Taar Raporu (hareket aralığı her tekrarın arasına eklenmez!)
+  const patternRepeatNeedles = threadingRepeat;
 
-  const fullRepeats = Math.floor(repeatCount);
-  const remainingNeedles = Math.max(
-    0,
-    Math.round(needleLimit - fullRepeats * patternRepeatNeedles)
-  );
+  // 5. Kesin Tekrar ve Tel Hesabı
+  const repeatCount = Math.round((needleLimit / patternRepeatNeedles) * 100) / 100;
+  const { fullRepeats, remainingNeedles, remainingFilled, exactYarnCount } =
+    countExactYarnsForThreading(effectiveThreading, needleLimit);
 
-  // Toplam gerekli iplik sayısı: Her rapordaki dolu iğne sayısı * Tekrar sayısı
-  const requiredYarnCount = Math.round(threadingIn * repeatCount);
+  const requiredYarnCount = exactYarnCount;
 
-  // 6. Uyarı kontrolleri:
-  // Tek bir rapor genişliği toplam iğne limitini aşıyorsa veya hareket mesafesi makine güvenlik sınırını aşıyorsa
+  // 6. Uyarı Kontrolleri
   const isExceedingLimit = patternRepeatNeedles > needleLimit;
   const isExceedingSafety =
     safety?.maxAllowedNeedleNumber !== undefined &&
-    movementSpan > safety.maxAllowedNeedleNumber;
+    maxNeedle > safety.maxAllowedNeedleNumber;
 
   const hasWarning = isExceedingLimit || isExceedingSafety;
   let warningMessage: string | undefined;
   if (isExceedingLimit) {
-    warningMessage = `Rapor genişliği (${patternRepeatNeedles}İ) kumaş iğne limitini (${needleLimit.toFixed(1)}İ) aşıyor!`;
+    warningMessage = `Rapor genişliği (${patternRepeatNeedles}İ) makine etkin iğne limitini (${needleLimit}İ) aşıyor!`;
   } else if (isExceedingSafety) {
-    warningMessage = `Tarak hareketi (${movementSpan}İ) makine sınırını (${safety.maxAllowedNeedleNumber}İ) aşıyor!`;
+    warningMessage = `Tarak konumu (Maks ${maxNeedle}İ) makine rapor sınırını (${safety.maxAllowedNeedleNumber}İ) aşıyor!`;
   }
 
   return {
@@ -128,20 +239,175 @@ export function calculateGuideBarMetrics(
     fabricWidthCm: safeWidthCm,
     fabricWidthInch: Math.round(fabricWidthInch * 100) / 100,
     gaugeNumber,
+    machineTotalNeedles,
+    selvageNeedles,
     needleLimit,
+    minNeedle,
+    maxNeedle,
     movementSpan,
     threadingInCount: threadingIn,
     threadingOutCount: threadingOut,
     threadingRepeat,
     patternRepeatNeedles,
+    fillRatioPercent,
     repeatCount,
     fullRepeats,
     remainingNeedles,
+    remainingFilledNeedles: remainingFilled,
     requiredYarnCount,
     isExceedingLimit,
     isExceedingSafety,
     hasWarning,
     warningMessage,
+  };
+}
+
+/**
+ * Hedef tel sayısına (örn. 815 tel) göre en uygun rapor genişliği ve dolu/boş iğne dizilimlerini planlar.
+ */
+export function planTargetYarnCount(params: {
+  targetYarnCount: number;
+  fabricWidthCm: number;
+  gaugeStr?: string;
+  selvageNeedles?: number;
+  currentRepeatWidth: number;
+  currentBarFillRatio?: number;
+  maxRepeatWidth?: number;
+  distributionStyle?: ThreadingDistributionStyle;
+  beamSections?: number;
+}): TargetYarnPlanResult {
+  const {
+    targetYarnCount,
+    fabricWidthCm,
+    gaugeStr,
+    selvageNeedles = 0,
+    currentRepeatWidth,
+    currentBarFillRatio,
+    maxRepeatWidth = 96,
+    distributionStyle = 'balanced',
+    beamSections = 4,
+  } = params;
+
+  const safeTarget = Math.max(1, Math.round(targetYarnCount || 1));
+  const safeWidthCm = Math.max(1, fabricWidthCm || 410);
+  const gaugeNumber = parseMachineGauge(gaugeStr);
+  const machineTotalNeedles = Math.max(1, Math.round((safeWidthCm / 2.54) * gaugeNumber));
+  const usableNeedles = Math.max(1, machineTotalNeedles - Math.max(0, Math.round(selvageNeedles)));
+  const safeBeams = Math.max(1, Math.round(beamSections || 4));
+
+  const requiredFillPercent = Math.round((safeTarget / usableNeedles) * 10000) / 100;
+  const isExceedingMachine = safeTarget > usableNeedles;
+
+  const buildSuggestion = (repeatWidth: number, filledCount: number): TargetYarnSuggestion => {
+    const safeF = Math.max(0, Math.min(repeatWidth, filledCount));
+    const arr = generateTargetThreadingArray(repeatWidth, safeF, distributionStyle);
+    const counted = countExactYarnsForThreading(arr, usableNeedles);
+    const diff = counted.exactYarnCount - safeTarget;
+    return {
+      repeatWidth,
+      filledCount: safeF,
+      emptyCount: repeatWidth - safeF,
+      actualYarnCount: counted.exactYarnCount,
+      diff,
+      absDiff: Math.abs(diff),
+      fillPercent: Math.round((safeF / repeatWidth) * 1000) / 10,
+      fullRepeats: counted.fullRepeats,
+      remainingNeedles: counted.remainingNeedles,
+      yarnsPerBeamSection: Math.round((counted.exactYarnCount / safeBeams) * 10) / 10,
+      threadingArray: arr,
+      label:
+        safeF === repeatWidth
+          ? 'Full'
+          : safeF === 0
+          ? 'Boş'
+          : `${safeF} Dolu / ${repeatWidth - safeF} Boş (${repeatWidth}İ)`,
+    };
+  };
+
+  // 1. Mevcut rapor genişliğini değiştirmeden en yakın çözüm
+  const safeCurWidth = Math.max(4, Math.min(300, Math.round(currentRepeatWidth || 16)));
+  const idealCurFill = (safeTarget / usableNeedles) * safeCurWidth;
+  const curCandA = buildSuggestion(safeCurWidth, Math.floor(idealCurFill));
+  const curCandB = buildSuggestion(safeCurWidth, Math.ceil(idealCurFill));
+  const currentRepeatSuggestion = curCandA.absDiff <= curCandB.absDiff ? curCandA : curCandB;
+
+  // 2. Tüm rapor genişlikleri (4..maxRepeatWidth) arasında en isabetli öneriler
+  const safeMaxRepeat = Math.max(8, Math.min(200, Math.round(maxRepeatWidth)));
+  const allCandidates: TargetYarnSuggestion[] = [];
+
+  for (let r = 4; r <= safeMaxRepeat; r++) {
+    const exactFill = (safeTarget / usableNeedles) * r;
+    const fLow = Math.max(1, Math.min(r, Math.floor(exactFill)));
+    const fHigh = Math.max(1, Math.min(r, Math.ceil(exactFill)));
+
+    const cLow = buildSuggestion(r, fLow);
+    const cHigh = fHigh !== fLow ? buildSuggestion(r, fHigh) : null;
+    const bestForR = cHigh && cHigh.absDiff < cLow.absDiff ? cHigh : cLow;
+    allCandidates.push(bestForR);
+  }
+
+  // Sıralama: Önce hedefe en yakın (absDiff), eşitse daha pratik/küçük rapor genişliği
+  allCandidates.sort((a, b) => {
+    if (a.absDiff !== b.absDiff) return a.absDiff - b.absDiff;
+    return a.repeatWidth - b.repeatWidth;
+  });
+
+  // Aynı indirgenmiş oranı tekrarlayan kaba katları filtrele (ancak daha iyi absDiff varsa tut)
+  const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y));
+  const seenSignatures = new Set<string>();
+  const suggestions: TargetYarnSuggestion[] = [];
+
+  for (const cand of allCandidates) {
+    const g = gcd(cand.filledCount, cand.repeatWidth);
+    const ratioSig = `${cand.filledCount / g}/${cand.repeatWidth / g}`;
+    const key = `${ratioSig}@${cand.actualYarnCount}`;
+    if (seenSignatures.has(key)) continue;
+    seenSignatures.add(key);
+    suggestions.push(cand);
+    if (suggestions.length >= 8) break;
+  }
+
+  // 3. Alternatif: Standart dizilimlerle tam hedef tel için gereken çalışma eni (cm)
+  const widthPresets: Array<{ label: string; ratio: number; ratioText: string }> = [];
+  if (currentBarFillRatio && currentBarFillRatio > 0 && currentBarFillRatio <= 1) {
+    widthPresets.push({
+      label: 'Seçili Tarak Mevcut Dizilimi',
+      ratio: currentBarFillRatio,
+      ratioText: `%${(currentBarFillRatio * 100).toFixed(1)} Dolu`,
+    });
+  }
+  widthPresets.push(
+    { label: 'Full (Tam Dolu)', ratio: 1, ratioText: '%100 (1D/0B)' },
+    { label: '1 Dolu / 1 Boş', ratio: 0.5, ratioText: '%50 (1D/1B)' },
+    { label: '1 Dolu / 2 Boş', ratio: 1 / 3, ratioText: '%33.3 (1D/2B)' },
+    { label: '1 Dolu / 3 Boş', ratio: 0.25, ratioText: '%25 (1D/3B)' },
+    { label: '1 Dolu / 4 Boş', ratio: 0.2, ratioText: '%20 (1D/4B)' }
+  );
+
+  const widthSuggestions = widthPresets.map((preset) => {
+    const neededNeedles = Math.round(safeTarget / preset.ratio) + Math.max(0, Math.round(selvageNeedles));
+    const requiredWidthInch = neededNeedles / gaugeNumber;
+    const requiredWidthCm = requiredWidthInch * 2.54;
+    return {
+      label: preset.label,
+      fillRatioText: preset.ratioText,
+      requiredWidthCm: Math.round(requiredWidthCm * 10) / 10,
+      requiredWidthInch: Math.round(requiredWidthInch * 10) / 10,
+      neededNeedles,
+    };
+  });
+
+  return {
+    targetYarnCount: safeTarget,
+    usableNeedles,
+    machineTotalNeedles,
+    gaugeNumber,
+    fabricWidthCm: safeWidthCm,
+    requiredFillPercent,
+    isExceedingMachine,
+    currentRepeatSuggestion,
+    suggestions,
+    widthSuggestions,
   };
 }
 
@@ -311,16 +577,16 @@ export const GuideBarCalcBadge: React.FC<GuideBarCalcBadgeProps> = ({
         />
       )}
 
-      {/* Tooltip Popup / Popover (Drops downward and stays within mobile viewport bounds) */}
+      {/* Tooltip Popup / Popover */}
       {showTooltip && (
         <div
           role="tooltip"
-          className="fixed sm:absolute left-2.5 right-2.5 sm:left-0 sm:right-auto sm:top-full mt-1.5 z-50 sm:w-76 p-2.5 bg-[#0F172A] border border-slate-700 rounded-lg shadow-2xl text-xs font-sans text-slate-200 pointer-events-auto"
+          className="fixed sm:absolute left-2.5 right-2.5 sm:left-0 sm:right-auto sm:top-full mt-1.5 z-50 sm:w-80 p-2.5 bg-[#0F172A] border border-slate-700 rounded-lg shadow-2xl text-xs font-sans text-slate-200 pointer-events-auto"
         >
           <div className="flex items-center justify-between pb-1.5 border-b border-slate-700/80 mb-2">
             <span className="font-bold text-white flex items-center gap-1">
               <span className="text-blue-400">{metrics.gbId}</span>
-              <span>Taar & Rapor Analizi</span>
+              <span>Taar & Tel Analizi</span>
             </span>
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-mono px-1.5 py-0.2 bg-blue-950/60 border border-blue-800 text-blue-300 rounded">
@@ -350,52 +616,57 @@ export const GuideBarCalcBadge: React.FC<GuideBarCalcBadgeProps> = ({
 
           <div className="space-y-1 font-mono text-[11px]">
             <div className="flex justify-between items-center py-0.5 border-b border-slate-800/60">
-              <span className="text-slate-400 font-sans">Kumaş İğne Limiti:</span>
+              <span className="text-slate-400 font-sans">Etkin Makine İğnesi:</span>
               <span className="text-emerald-400 font-bold">
-                {metrics.needleLimit} İğne ({metrics.fabricWidthCm} cm)
+                {metrics.needleLimit.toLocaleString('tr-TR')} İğne ({metrics.fabricWidthInch}")
               </span>
             </div>
+
+            {metrics.selvageNeedles > 0 && (
+              <div className="flex justify-between items-center py-0.5 border-b border-slate-800/60">
+                <span className="text-slate-400 font-sans">Toplam / Kenar Payı:</span>
+                <span className="text-slate-300 font-bold">
+                  {metrics.machineTotalNeedles.toLocaleString('tr-TR')}İ − {metrics.selvageNeedles}İ
+                </span>
+              </div>
+            )}
 
             <div className="flex justify-between items-center py-0.5 border-b border-slate-800/60">
               <span className="text-slate-400 font-sans">Tarak Hareket Aralığı:</span>
               <span className="text-blue-400 font-bold">
-                0 → {metrics.movementSpan} ({metrics.movementSpan} İğne)
+                {metrics.minNeedle} → {metrics.maxNeedle} ({metrics.movementSpan} İğne)
               </span>
             </div>
 
             <div className="flex justify-between items-center py-0.5 border-b border-slate-800/60">
-              <span className="text-slate-400 font-sans">Taar Yapısı:</span>
+              <span className="text-slate-400 font-sans">Taar Raporu:</span>
               <span className="font-bold">
-                <span className="text-emerald-400">{metrics.threadingInCount}</span>
+                <span className="text-emerald-400">{metrics.threadingInCount}D</span>
                 <span className="text-slate-500 font-normal"> + </span>
-                <span className="text-rose-400">{metrics.threadingOutCount}</span>
-                <span className="text-slate-400 font-normal"> ({metrics.threadingRepeat} İğne)</span>
+                <span className="text-rose-400">{metrics.threadingOutCount}B</span>
+                <span className="text-slate-400 font-normal">
+                  {' '}({metrics.threadingRepeat}İ · %{metrics.fillRatioPercent})
+                </span>
               </span>
             </div>
 
             <div className="flex justify-between items-center py-0.5 border-b border-slate-800/60">
-              <span className="text-slate-400 font-sans">Birim Rapor:</span>
-              <span className="text-amber-300 font-bold">
-                {metrics.patternRepeatNeedles} İğne
-              </span>
-            </div>
-
-            <div className="flex justify-between items-center py-0.5 border-b border-slate-800/60">
-              <span className="text-slate-400 font-sans">Gerekli İplik (Tel):</span>
+              <span className="text-slate-400 font-sans">Kesin İplik (Tel):</span>
               <span className="text-cyan-300 font-bold">
-                {metrics.requiredYarnCount} Tel (<span className="text-emerald-400">{metrics.threadingInCount}</span> × {metrics.repeatCount})
+                {metrics.requiredYarnCount.toLocaleString('tr-TR')} Tel
               </span>
             </div>
 
-            <div className="flex justify-between items-center pt-1 text-white">
+            <div className="text-[10px] text-slate-400 pt-0.5 flex justify-between">
+              <span>Formül: {metrics.fullRepeats}×{metrics.threadingInCount} + {metrics.remainingFilledNeedles}</span>
+              <span>Artan: {metrics.remainingNeedles}İ</span>
+            </div>
+
+            <div className="flex justify-between items-center pt-1 text-white border-t border-slate-800/60">
               <span className="text-slate-300 font-sans">Net Tekrar:</span>
               <span className="font-bold text-emerald-300">
                 {metrics.repeatCount} Tekrar
               </span>
-            </div>
-
-            <div className="text-[10px] text-slate-400 pt-0.5 flex justify-end">
-              <span>(Tam: {metrics.fullRepeats}, Artan: {metrics.remainingNeedles} İğne)</span>
             </div>
           </div>
         </div>

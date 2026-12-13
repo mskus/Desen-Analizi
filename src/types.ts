@@ -48,6 +48,9 @@ export interface MachineProfile {
   walesPerCm: number;
   rpm: number;
   efficiency: number; // %
+  selvageNeedles?: number; // Kenar / emniyet payı (iğne)
+  beamSections?: number; // Levent / seksiyon sayısı (çözgü tel bölümü için)
+  deductMovementSpan?: boolean; // Tarak hareket payını etkin iğneden düş
 }
 
 export interface PatternRow {
