@@ -608,7 +608,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   }, [machine.gauge, machine.brandModel, effectiveWidthCm]);
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-3 sm:px-4 py-3 space-y-4">
+    <div className="w-full max-w-6xl mx-auto px-2 sm:px-4 py-2.5 sm:py-3 space-y-3 sm:space-y-4">
       {/* Bildirim Bandı */}
       {toastMsg && (
         <div className="bg-emerald-950/95 border border-emerald-700 text-emerald-100 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 sticky top-12 z-40">
@@ -618,44 +618,44 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       )}
 
       {/* Üst Sekme Çubuğu & Sade Özet */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2.5 border-b border-slate-800">
         <div
           role="tablist"
           aria-label="Makine Bölümleri"
-          className="inline-flex items-center p-1 bg-[#111827] border border-slate-800 rounded-lg gap-1"
+          className="flex sm:inline-flex w-full sm:w-auto items-center p-1 bg-[#111827] border border-slate-800 rounded-lg gap-1 overflow-x-auto no-scrollbar"
         >
           <button
             type="button"
             role="tab"
             aria-selected={subTab === 'machine'}
             onClick={() => setSubTab('machine')}
-            className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex-1 sm:flex-initial min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'machine'
                 ? 'bg-blue-600 text-white'
                 : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
             }`}
           >
-            Makine Ayarları
+            Makine
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={subTab === 'planner'}
             onClick={() => setSubTab('planner')}
-            className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex-1 sm:flex-initial min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'planner'
                 ? 'bg-blue-600 text-white'
                 : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
             }`}
           >
-            Hedef Tel Planlayıcı
+            Tel Planlayıcı
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={subTab === 'bars'}
             onClick={() => setSubTab('bars')}
-            className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex-1 sm:flex-initial min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'bars'
                 ? 'bg-blue-600 text-white'
                 : 'text-slate-300 hover:text-white hover:bg-slate-800/70'

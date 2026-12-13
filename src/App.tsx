@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy, useRef } from 'react';
+import React, { useState, useEffect, Suspense, lazy, useRef, useMemo, useCallback } from 'react';
 import { ActiveTab, PatternData, PatternRow, GuideBarConfig, GuideBarId, MachineProfile, SafetyConfig, RackTensionRow, PatternTableExtrasData } from './types';
 import { patternLibrary, defaultSafetyConfig } from './data/patternLibrary';
 import { Navbar } from './components/Navbar';
@@ -46,25 +46,35 @@ const SavePatternModal = lazy(() =>
 );
 
 const TabLoadingFallback = () => (
-  <div className="w-full py-12 flex items-center justify-center text-xs font-semibold text-slate-400">
-    <div className="flex items-center gap-2 bg-[#111827] border border-slate-800 px-4 py-2 rounded-lg">
-      <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping" />
+  <div className="w-full py-12 flex items-center justify-center text-xs font-medium text-slate-400">
+    <div className="flex items-center gap-2.5 bg-[#111827] border border-slate-800 px-4 py-2 rounded-lg">
+      <span className="w-3.5 h-3.5 rounded-full border-2 border-slate-700 border-t-blue-500 animate-spin" />
       <span>Yükleniyor...</span>
     </div>
   </div>
 );
 
+const MAX_UNDO_HISTORY = 60;
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
-    const saved = localStorage.getItem('warpknitt_active_tab');
-    if (saved && ['simulation', 'editor', 'machine', 'library', 'analysis', 'table', 'logs'].includes(saved)) {
-      return saved as ActiveTab;
+    try {
+      const saved = localStorage.getItem('warpknitt_active_tab');
+      if (saved && ['simulation', 'editor', 'machine', 'library', 'analysis', 'table', 'logs'].includes(saved)) {
+        return saved as ActiveTab;
+      }
+    } catch {
+      // Ignore storage access errors
     }
     return 'simulation';
   });
 
   useEffect(() => {
-    localStorage.setItem('warpknitt_active_tab', activeTab);
+    try {
+      localStorage.setItem('warpknitt_active_tab', activeTab);
+    } catch {
+      // Ignore quota/private mode errors
+    }
   }, [activeTab]);
 
   const [customPatterns, setCustomPatterns] = useState<PatternData[]>(() => {
@@ -112,21 +122,41 @@ export default function App() {
   });
 
   useEffect(() => {
-    localStorage.setItem('warpknitt_fabric_width_cm', fabricWidthCm.toString());
+    try {
+      localStorage.setItem('warpknitt_fabric_width_cm', fabricWidthCm.toString());
+    } catch {
+      // Ignore storage errors
+    }
   }, [fabricWidthCm]);
 
+  // Debounced persistence prevents synchronous JSON.stringify lag during rapid edits
   useEffect(() => {
-    localStorage.setItem('warpknitt_current_pattern', JSON.stringify(currentPattern));
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem('warpknitt_current_pattern', JSON.stringify(currentPattern));
+      } catch {
+        // Ignore quota errors
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
   }, [currentPattern]);
 
   const [currentAuthorId] = useState<string>(() => getClientAuthorId());
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
   useEffect(() => {
-    localStorage.setItem('warpknitt_custom_patterns', JSON.stringify(customPatterns));
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem('warpknitt_custom_patterns', JSON.stringify(customPatterns));
+      } catch {
+        // Ignore quota errors
+      }
+    }, 450);
+    return () => window.clearTimeout(timer);
   }, [customPatterns]);
 
   const hasCheckedSeedRef = useRef(false);
+  const handledShareIdRef = useRef<string | null>(null);
 
   // Log site visit after initial render & start presence heartbeat on boot
   useEffect(() => {
@@ -171,47 +201,57 @@ export default function App() {
     };
   }, []);
 
-  // Universal shared patterns: All non-deleted cloud patterns + non-deleted defaults, always sorted newest save first
-  const deletedIdSet = new Set(deletedPatternIds);
-  const cloudIds = new Set(customPatterns.map((p) => p.id));
-  const missingDefaults = patternLibrary.filter(
-    (p) => !cloudIds.has(p.id) && !deletedIdSet.has(p.id)
-  );
-  const allPatterns = sortPatternsBySaveTime([...customPatterns, ...missingDefaults]);
+  // Memoized merged pattern list: cloud patterns + non-deleted defaults, newest save first
+  const allPatterns = useMemo(() => {
+    const deletedIdSet = new Set(deletedPatternIds);
+    const cloudIds = new Set(customPatterns.map((p) => p.id));
+    const missingDefaults = patternLibrary.filter(
+      (p) => !cloudIds.has(p.id) && !deletedIdSet.has(p.id)
+    );
+    return sortPatternsBySaveTime([...customPatterns, ...missingDefaults]);
+  }, [customPatterns, deletedPatternIds]);
 
-  // Handle URL share parameters (?patId=xxx&stoken=yyy)
+  const applySelectedPattern = useCallback((pattern: PatternData, switchToSimulation: boolean) => {
+    const safePat = normalizePatternData(pattern) || patternLibrary[0];
+    setCurrentPattern(safePat);
+    setHistory([safePat.rows]);
+    setHistoryIndex(0);
+    if (safePat.machine?.workingWidthMm && safePat.machine.workingWidthMm > 0) {
+      setFabricWidthCm(Math.round((safePat.machine.workingWidthMm / 10) * 10) / 10);
+    }
+    if (switchToSimulation) {
+      setActiveTab('simulation');
+    }
+  }, []);
+
+  // Handle URL share parameters (?patId=xxx&stoken=yyy) once per patId
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const urlParams = new URLSearchParams(window.location.search);
     const patId = urlParams.get('patId');
     const stoken = urlParams.get('stoken');
 
-    if (patId) {
-      const found = allPatterns.find((p) => p.id === patId);
-      if (found) {
-        const safePat = normalizePatternData(found) || patternLibrary[0];
-        setCurrentPattern(safePat);
-        setHistory([safePat.rows]);
-        setHistoryIndex(0);
-        setActiveTab('simulation');
-        setShareLoadedNotice(`Paylaşılan desen yüklendi: ${safePat.title}`);
-        setTimeout(() => setShareLoadedNotice(null), 4000);
-      }
+    if (!patId || handledShareIdRef.current === patId) return;
+
+    const found = allPatterns.find((p) => p.id === patId);
+    if (found) {
+      handledShareIdRef.current = patId;
+      applySelectedPattern(found, true);
+      setShareLoadedNotice(`Paylaşılan desen yüklendi: ${found.title}`);
+      const t = window.setTimeout(() => setShareLoadedNotice(null), 3800);
       if (stoken) {
-        trackSharedLinkOpened(stoken, patId, found?.title).catch((err) =>
+        trackSharedLinkOpened(stoken, patId, found.title).catch((err) =>
           console.error('Track share opened error:', err)
         );
       }
+      return () => window.clearTimeout(t);
     }
-  }, [allPatterns.length]);
+  }, [allPatterns, applySelectedPattern]);
 
-  const handleSelectPattern = (pattern: PatternData) => {
-    const safePat = normalizePatternData(pattern) || patternLibrary[0];
-    setCurrentPattern(safePat);
-    setHistory([safePat.rows]);
-    setHistoryIndex(0);
-    setActiveTab('simulation');
-  };
+  const handleSelectPattern = useCallback(
+    (pattern: PatternData) => applySelectedPattern(pattern, true),
+    [applySelectedPattern]
+  );
 
   const handleSavePatternToLibrary = (newPattern: PatternData) => {
     setCurrentPattern(newPattern);
@@ -245,10 +285,14 @@ export default function App() {
   };
 
   const handleUpdateRows = (newRows: PatternRow[]) => {
-    const newHistory = history.slice(0, historyIndex + 1);
-    newHistory.push(newRows);
-    setHistory(newHistory);
-    setHistoryIndex(newHistory.length - 1);
+    const sliced = history.slice(0, historyIndex + 1);
+    sliced.push(newRows);
+    const bounded =
+      sliced.length > MAX_UNDO_HISTORY
+        ? sliced.slice(sliced.length - MAX_UNDO_HISTORY)
+        : sliced;
+    setHistory(bounded);
+    setHistoryIndex(bounded.length - 1);
 
     setCurrentPattern((prev) => ({
       ...prev,
@@ -381,12 +425,7 @@ export default function App() {
         setActiveTab={setActiveTab}
         currentPattern={currentPattern}
         allPatterns={allPatterns}
-        onSelectPattern={(pat) => {
-          const safePat = normalizePatternData(pat) || patternLibrary[0];
-          setCurrentPattern(safePat);
-          setHistory([safePat.rows]);
-          setHistoryIndex(0);
-        }}
+        onSelectPattern={(pat) => applySelectedPattern(pat, false)}
         onOpenExport={() => setModalMode('export')}
         onOpenImport={() => setModalMode('import')}
         onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
@@ -398,7 +437,7 @@ export default function App() {
         isSyncing={isSyncing}
       />
 
-      <main className="flex-1 pb-2">
+      <main className="flex-1 pb-20 sm:pb-3">
         <Suspense fallback={<TabLoadingFallback />}>
           {activeTab === 'machine' && (
             <MachineSettingsTab

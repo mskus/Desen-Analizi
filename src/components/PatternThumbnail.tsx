@@ -7,21 +7,30 @@ interface PatternThumbnailProps {
   className?: string;
 }
 
+const MAX_THUMBNAIL_CACHE = 120;
 const thumbnailCache = new Map<string, string>();
 
-export const PatternThumbnail: React.FC<PatternThumbnailProps> = ({ pattern, className = '' }) => {
+export const PatternThumbnail: React.FC<PatternThumbnailProps> = React.memo(({ pattern, className = '' }) => {
   const thumbnailSrc = useMemo(() => {
-    // Generate cache key from pattern structure to ensure accurate rendering
-    const rowsHash = pattern.rows ? pattern.rows.map(r => `${r.GB1},${r.GB2},${r.GB3},${r.GB4},${r.GB5},${r.GB6}`).join('|') : '';
-    const gbHash = pattern.guideBars ? Object.values(pattern.guideBars).map(g => `${g.id}:${g.active}:${g.color}`).join(';') : '';
+    const rowsHash = pattern.rows
+      ? pattern.rows.map((r) => `${r.GB1},${r.GB2},${r.GB3},${r.GB4},${r.GB5},${r.GB6}`).join('|')
+      : '';
+    const gbHash = pattern.guideBars
+      ? Object.values(pattern.guideBars)
+          .map((g) => `${g.id}:${g.active}:${g.color}`)
+          .join(';')
+      : '';
     const cacheKey = `${pattern.id}_${rowsHash}_${gbHash}`;
 
-    if (thumbnailCache.has(cacheKey)) {
-      return thumbnailCache.get(cacheKey)!;
-    }
+    const cached = thumbnailCache.get(cacheKey);
+    if (cached) return cached;
 
     const generated = generatePatternThumbnail(pattern);
     if (generated) {
+      if (thumbnailCache.size >= MAX_THUMBNAIL_CACHE) {
+        const oldestKey = thumbnailCache.keys().next().value;
+        if (oldestKey !== undefined) thumbnailCache.delete(oldestKey);
+      }
       thumbnailCache.set(cacheKey, generated);
     }
     return generated;
@@ -45,9 +54,12 @@ export const PatternThumbnail: React.FC<PatternThumbnailProps> = ({ pattern, cla
         src={thumbnailSrc}
         alt={pattern.title}
         loading="lazy"
+        decoding="async"
         className="w-full h-full object-cover"
       />
-      <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent pointer-events-none" />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent pointer-events-none" />
     </div>
   );
-};
+});
+
+PatternThumbnail.displayName = 'PatternThumbnail';

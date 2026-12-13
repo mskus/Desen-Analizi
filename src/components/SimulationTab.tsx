@@ -1999,7 +1999,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         }
       }
 
-      // WhatsApp Direct Link Fallback: Trigger crisp PNG download + open WhatsApp share
+      // Direct PNG download + copy summary text to clipboard (safe in iframes & mobile)
       const link = document.createElement('a');
       link.download = fileName;
       link.href = exportCanvas.toDataURL('image/png', 1.0);
@@ -2007,10 +2007,12 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
       const tableExtras = loadPatternTableExtras(pattern);
       const mayStr = (pattern.mayDensity ?? tableExtras.mayDensity ?? '').trim();
-      const waText = encodeURIComponent(
-        `*TMK TEKSTİL DESEN RAPORU*\nNumune: ${pattern.title}\nİğne: ${needleCols}İ${mayStr ? `\nMay: ${mayStr.replace('.', ',')}M` : ''}\nMakine: ${pattern.machine.gauge}\nWebsite: tmktekstil.com`
-      );
-      window.open(`https://api.whatsapp.com/send?text=${waText}`, '_blank');
+      const summaryText = `*TMK TEKSTİL DESEN RAPORU*\nNumune: ${pattern.title}\nİğne: ${needleCols}İ${mayStr ? `\nMay: ${mayStr.replace('.', ',')}M` : ''}\nMakine: ${pattern.machine.gauge}\ntmktekstil.com`;
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        navigator.clipboard.writeText(summaryText).catch(() => {});
+      }
+      setCopyFeedback(`"${fileName}" indirildi, özet metin panoya kopyalandı.`);
+      setTimeout(() => setCopyFeedback(null), 4000);
     }, 'image/png', 1.0);
   };
 
@@ -2053,7 +2055,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         }
       }
 
-      // Download high-resolution multi-page PDF + open WhatsApp fallback
+      // Download high-resolution multi-page PDF + copy summary text (safe in iframes & mobile)
       const blobUrl = URL.createObjectURL(pdfBlob);
       const link = document.createElement('a');
       link.download = fileName;
@@ -2061,17 +2063,15 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       link.click();
       setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
 
-      setCopyFeedback(
-        `"${fileName}" yüksek çözünürlüklü çok sayfalı PDF olarak indirildi. WhatsApp üzerinden belge olarak sıkıştırmadan paylaşabilirsiniz.`
-      );
-      setTimeout(() => setCopyFeedback(null), 5000);
-
       const tableExtras = loadPatternTableExtras(pattern);
       const mayStr = (pattern.mayDensity ?? tableExtras.mayDensity ?? '').trim();
-      const waText = encodeURIComponent(
-        `*TMK TEKSTİL PDF DESEN RAPORU*\nNumune: ${pattern.title}\nİğne: ${needleCols}İ${mayStr ? `\nMay: ${mayStr.replace('.', ',')}M` : ''}\nMakine: ${pattern.machine.gauge}\nWebsite: tmktekstil.com`
-      );
-      window.open(`https://api.whatsapp.com/send?text=${waText}`, '_blank');
+      const summaryText = `*TMK TEKSTİL PDF DESEN RAPORU*\nNumune: ${pattern.title}\nİğne: ${needleCols}İ${mayStr ? `\nMay: ${mayStr.replace('.', ',')}M` : ''}\nMakine: ${pattern.machine.gauge}\ntmktekstil.com`;
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        navigator.clipboard.writeText(summaryText).catch(() => {});
+      }
+
+      setCopyFeedback(`"${fileName}" PDF olarak indirildi.`);
+      setTimeout(() => setCopyFeedback(null), 4000);
     } finally {
       setIsExportingPdf(false);
     }
@@ -2165,10 +2165,10 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                     });
                   }
                 }}
-                className="w-5 h-5 flex items-center justify-center bg-[#0B0F17] border border-slate-700 hover:border-slate-500 rounded text-slate-300 hover:text-white cursor-pointer"
+                className="w-7 h-7 sm:w-5 sm:h-5 flex items-center justify-center bg-[#0B0F17] border border-slate-700 hover:border-slate-500 rounded text-slate-300 hover:text-white cursor-pointer"
                 title="İğne Eksilt (-1)"
               >
-                <Minus className="w-3 h-3" />
+                <Minus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
               </button>
 
               <input
@@ -2219,10 +2219,10 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                     });
                   }
                 }}
-                className="w-5 h-5 flex items-center justify-center bg-[#0B0F17] border border-slate-700 hover:border-slate-500 rounded text-slate-300 hover:text-white cursor-pointer"
+                className="w-7 h-7 sm:w-5 sm:h-5 flex items-center justify-center bg-[#0B0F17] border border-slate-700 hover:border-slate-500 rounded text-slate-300 hover:text-white cursor-pointer"
                 title="İğne Artır (+1)"
               >
-                <Plus className="w-3 h-3" />
+                <Plus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
               </button>
             </div>
 

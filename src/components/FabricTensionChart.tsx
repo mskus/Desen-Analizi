@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -14,21 +14,12 @@ import {
   Bar,
   Cell,
 } from 'recharts';
+import { PatternData, GuideBarId, MachineProfile } from '../types';
 import {
-  PatternData,
-  GuideBarId,
-  GuideBarConfig,
-  MachineProfile,
-} from '../types';
-import {
-  Activity,
   Zap,
   Gauge,
-  AlertTriangle,
-  Sliders,
   ChevronDown,
   ChevronUp,
-  Info,
   TrendingUp,
   ShieldAlert,
 } from 'lucide-react';
@@ -49,16 +40,24 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
   const [selectedBar, setSelectedBar] = useState<GuideBarId | 'ALL'>('ALL');
   const [customRpm, setCustomRpm] = useState<number>(pattern.machine?.rpm || 600);
 
-  // Sync custom Rpm if pattern machine rpm changes externally
-  const currentRpm = customRpm;
+  useEffect(() => {
+    if (pattern.machine?.rpm) {
+      setCustomRpm(pattern.machine.rpm);
+    }
+  }, [pattern.machine?.rpm]);
 
+  const currentRpm = customRpm;
   const rows = pattern.rows || [];
   const guideBars = pattern.guideBars || {};
-  const activeGbIds = (['GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6'] as GuideBarId[]).filter(
-    (id) => guideBars[id]?.active
+
+  const activeGbIds = useMemo(
+    () =>
+      (['GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6'] as GuideBarId[]).filter(
+        (id) => guideBars[id]?.active
+      ),
+    [guideBars]
   );
 
-  // Calculate course-by-course tension data
   const tensionData = useMemo(() => {
     if (rows.length === 0) return [];
 
@@ -77,7 +76,7 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
       const prevRow = rows[rIdx === 0 ? rows.length - 1 : rIdx - 1];
       let sumTension = 0;
       const courseItem: any = {
-        courseLabel: `${row.courseIndex}. Kurs`,
+        courseLabel: `K${row.courseIndex}`,
         courseIndex: row.courseIndex,
         safeLimit: Number(safeLimitThreshold.toFixed(1)),
       };
@@ -90,42 +89,31 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
         const prevPos = prevRow[gbId] || 0;
         const jumpDelta = Math.abs(currentPos - prevPos);
 
-        // Physics-based Warp Knitting Tension Formula
-        // T_dynamic = T_base * (1 + 0.15 * (deltaN^1.4)) * (1 + 0.5 * (RPM/600)^1.2) * (1 + dtex/2000)
         const jumpFactor = 1 + 0.15 * Math.pow(jumpDelta, 1.4);
         const speedFactor = 1 + 0.5 * Math.pow(currentRpm / 600, 1.2);
         const dtexFactor = 1 + dtex / 2000;
 
-        const gbTension = baseTension * jumpFactor * speedFactor * dtexFactor;
-        const finalGbTension = Number(gbTension.toFixed(1));
-
+        const finalGbTension = Number((baseTension * jumpFactor * speedFactor * dtexFactor).toFixed(1));
         courseItem[gbId] = finalGbTension;
-        courseItem[`${gbId}_jump`] = jumpDelta;
         sumTension += finalGbTension;
       });
 
-      const totalComp = Number(sumTension.toFixed(1));
-      const avgComp = Number((sumTension / Math.max(1, activeGbIds.length)).toFixed(1));
-
-      courseItem.totalTension = totalComp;
-      courseItem.avgTension = avgComp;
-
+      courseItem.totalTension = Number(sumTension.toFixed(1));
+      courseItem.avgTension = Number((sumTension / Math.max(1, activeGbIds.length)).toFixed(1));
       data.push(courseItem);
     });
 
     return data;
   }, [rows, guideBars, activeGbIds, currentRpm]);
 
-  // Summary Metrics
   const metrics = useMemo(() => {
     if (tensionData.length === 0) {
       return {
         peakTension: 0,
         peakCourse: 0,
         avgTension: 0,
-        riskLevel: 'Düşük',
+        riskLevel: 'Güvenli',
         riskColor: 'text-emerald-400',
-        exceedCount: 0,
       };
     }
 
@@ -141,20 +129,18 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
         peakC = d.courseIndex;
       }
       sumT += d.totalTension;
-      if (d.totalTension > safeLimit) {
-        exceedCnt++;
-      }
+      if (d.totalTension > safeLimit) exceedCnt++;
     });
 
     const avgT = sumT / tensionData.length;
-    let riskLevel = 'Güvenli (Düşük Yük)';
+    let riskLevel = 'Güvenli';
     let riskColor = 'text-emerald-400';
 
     if (exceedCnt > 0 || maxT > safeLimit * 1.2) {
-      riskLevel = 'Yüksek Risk (Aşırı Gerilim)';
-      riskColor = 'text-rose-400 animate-pulse';
+      riskLevel = 'Yüksek Gerilim';
+      riskColor = 'text-rose-400';
     } else if (maxT > safeLimit * 0.9) {
-      riskLevel = 'Orta Risk (Sınıra Yakın)';
+      riskLevel = 'Sınıra Yakın';
       riskColor = 'text-amber-400';
     }
 
@@ -164,11 +150,9 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
       avgTension: Number(avgT.toFixed(1)),
       riskLevel,
       riskColor,
-      exceedCount: exceedCnt,
     };
   }, [tensionData]);
 
-  // Speed vs Tension Sensitivity Data (200 - 1400 RPM)
   const speedSensitivityData = useMemo(() => {
     if (rows.length === 0) return [];
     const speeds = [200, 400, 600, 800, 1000, 1200, 1400];
@@ -195,8 +179,7 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
       const safeLim = 35 + (rpmVal / 1000) * 15;
 
       return {
-        rpm: `${rpmVal} RPM`,
-        rpmVal,
+        rpm: `${rpmVal}`,
         avgTension: Number(avgT.toFixed(1)),
         safeLimit: Number(safeLim.toFixed(1)),
         isCurrent: Math.abs(rpmVal - currentRpm) <= 100,
@@ -204,7 +187,6 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
     });
   }, [rows, guideBars, activeGbIds, currentRpm]);
 
-  // Bar Contribution Breakdown Data
   const barContributionData = useMemo(() => {
     if (tensionData.length === 0) return [];
     return activeGbIds.map((gbId) => {
@@ -216,15 +198,11 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
         sumGb += val;
         if (val > maxGb) maxGb = val;
       });
-      const avgGb = sumGb / tensionData.length;
       return {
         name: gbId,
-        fullName: gb?.name || gbId,
-        avgTension: Number(avgGb.toFixed(1)),
+        avgTension: Number((sumGb / tensionData.length).toFixed(1)),
         peakTension: Number(maxGb.toFixed(1)),
         color: gb?.color || '#3b82f6',
-        yarnType: gb?.yarnType || 'Polyester',
-        dtex: gb?.dtex || 167,
       };
     });
   }, [tensionData, activeGbIds, guideBars]);
@@ -232,9 +210,7 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
   const handleRpmChange = (newRpm: number) => {
     const clamped = Math.max(100, Math.min(1800, newRpm));
     setCustomRpm(clamped);
-    if (onChangeMachineRpm) {
-      onChangeMachineRpm(clamped);
-    }
+    if (onChangeMachineRpm) onChangeMachineRpm(clamped);
     if (onChangeMachine && pattern.machine) {
       onChangeMachine({
         ...pattern.machine,
@@ -244,49 +220,29 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
   };
 
   return (
-    <section className="bg-[#111827] border border-slate-800 rounded-xl p-2.5 sm:p-3.5 space-y-3 shadow-xl">
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
-        <div className="flex items-center gap-2">
-          <div className="p-1.5 bg-blue-950/80 border border-blue-800 rounded-lg text-blue-400">
-            <Activity className="w-4 h-4 animate-pulse" />
-          </div>
-          <div>
-            <h2 className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
-              <span>Kumaş Gerilim & Dinamik Yük Analizi</span>
-              <span className="text-[10px] font-mono px-2 py-0.5 bg-blue-950 text-blue-300 border border-blue-800 rounded-full">
-                D3 / Recharts Çizimi
-              </span>
-            </h2>
-            <p className="text-[11px] text-slate-400">
-              İğne tarak travers atlamaları (shogging) ve makine devir hızına (RPM) göre kurs bazlı tahmini gerilim (cN).
-            </p>
-          </div>
-        </div>
+    <section className="bg-[#111827] border border-slate-800 rounded-xl p-3 space-y-3">
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+        <h2 className="text-sm font-bold text-white">Gerilim Grafiği</h2>
 
-        <div className="flex items-center gap-2">
-          {/* Collapse/Expand button */}
-          <button
-            type="button"
-            onClick={() => setIsExpanded((prev) => !prev)}
-            className="px-2.5 py-1 bg-[#0B0F17] hover:bg-slate-800 text-slate-300 hover:text-white rounded text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer border border-slate-700"
-          >
-            <span>{isExpanded ? 'Daralt' : 'Grafiği Göster'}</span>
-            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setIsExpanded((prev) => !prev)}
+          className="px-2.5 py-1.5 bg-[#0B0F17] hover:bg-slate-800 text-slate-300 hover:text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer border border-slate-700"
+        >
+          <span>{isExpanded ? 'Gizle' : 'Göster'}</span>
+          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+        </button>
       </div>
 
       {isExpanded && (
         <div className="space-y-3">
-          {/* Quick Metrics & Interactive RPM Control Bar */}
+          {/* Quick KPI + RPM Row */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-            {/* RPM Speed Control Widget */}
-            <div className="bg-[#0B0F17] p-2 rounded-lg border border-slate-800 space-y-1">
+            <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800 space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
+                <span className="text-[11px] text-slate-400 flex items-center gap-1">
                   <Gauge className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                  <span>Makine Hızı:</span>
+                  <span>Hız</span>
                 </span>
                 <span className="text-xs font-bold text-blue-400 font-mono tabular-nums">
                   {currentRpm} RPM
@@ -299,108 +255,82 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                 step={50}
                 value={currentRpm}
                 onChange={(e) => handleRpmChange(parseInt(e.target.value, 10))}
-                className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-blue-500"
+                aria-label="Makine hızı RPM"
+                className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-blue-500"
               />
             </div>
 
-            {/* Peak Tension Card */}
-            <div className="bg-[#0B0F17] p-2 rounded-lg border border-slate-800 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
-                  <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>Maksimum Pik Yük</span>
-                </span>
-                <div className="flex items-baseline gap-1">
-                  <strong className="text-sm font-bold text-amber-300 font-mono tabular-nums">
-                    {metrics.peakTension} cN
-                  </strong>
-                  <span className="text-[10px] text-slate-500 font-mono">
-                    ({metrics.peakCourse}. Kurs)
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Mean Tension Card */}
-            <div className="bg-[#0B0F17] p-2 rounded-lg border border-slate-800 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
-                  <TrendingUp className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <span>Ortalama Gerilim</span>
-                </span>
-                <strong className="text-sm font-bold text-cyan-300 font-mono tabular-nums">
-                  {metrics.avgTension} cN
+            <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800">
+              <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>Pik Yük</span>
+              </span>
+              <div className="flex items-baseline gap-1 mt-0.5">
+                <strong className="text-sm font-bold text-amber-300 font-mono tabular-nums">
+                  {metrics.peakTension} cN
                 </strong>
+                <span className="text-[10px] text-slate-500 font-mono">
+                  (K{metrics.peakCourse})
+                </span>
               </div>
             </div>
 
-            {/* Risk Status Card */}
-            <div className="bg-[#0B0F17] p-2 rounded-lg border border-slate-800 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
-                  <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                  <span>Gerilim Güvenlik Durumu</span>
-                </span>
-                <span className={`text-xs font-bold ${metrics.riskColor} block truncate`}>
-                  {metrics.riskLevel}
-                </span>
-              </div>
+            <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800">
+              <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                <TrendingUp className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span>Ortalama</span>
+              </span>
+              <strong className="text-sm font-bold text-cyan-300 font-mono tabular-nums block mt-0.5">
+                {metrics.avgTension} cN
+              </strong>
+            </div>
+
+            <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800">
+              <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <span>Durum</span>
+              </span>
+              <span className={`text-xs font-bold ${metrics.riskColor} block mt-1 truncate`}>
+                {metrics.riskLevel}
+              </span>
             </div>
           </div>
 
-          {/* Sub-Tabs Selector for Chart Views */}
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0B0F17] p-1.5 rounded-lg border border-slate-800">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab('course')}
-                className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'course'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                Kurs Bazlı Gerilim Eğrisi
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('speed')}
-                className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'speed'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                Devir (RPM) Duyarlılığı
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('bars')}
-                className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'bars'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                Tarak Bazlı Yük Dağılımı
-              </button>
+          {/* Chart Tabs & Bar Filter */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#0B0F17] p-1.5 rounded-lg border border-slate-800">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              {[
+                { id: 'course' as const, label: 'Kurs Eğrisi' },
+                { id: 'speed' as const, label: 'Devir (RPM)' },
+                { id: 'bars' as const, label: 'Tarak Yükü' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveTab(t.id)}
+                  className={`px-3 py-1.5 min-h-[34px] rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeTab === t.id
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
 
             {activeTab === 'course' && (
-              <div className="flex items-center gap-1 text-xs">
-                <span className="text-[11px] text-slate-400 font-medium mr-1">Tarak Filtresi:</span>
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar text-xs">
                 <button
                   type="button"
                   onClick={() => setSelectedBar('ALL')}
-                  className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
+                  className={`px-2.5 py-1 min-h-[30px] rounded text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     selectedBar === 'ALL'
                       ? 'bg-slate-700 text-white'
-                      : 'bg-transparent text-slate-400 hover:text-white'
+                      : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  Tümü (Toplam)
+                  Tümü
                 </button>
                 {activeGbIds.map((gbId) => {
                   const gb = guideBars[gbId];
@@ -409,15 +339,12 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                       key={gbId}
                       type="button"
                       onClick={() => setSelectedBar(gbId)}
-                      className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer transition-colors ${
-                        selectedBar === gbId
-                          ? 'ring-1 ring-white text-white'
-                          : 'opacity-70 hover:opacity-100'
+                      className={`px-2 py-1 min-h-[30px] rounded text-[11px] font-mono font-bold whitespace-nowrap shrink-0 cursor-pointer transition-opacity ${
+                        selectedBar === gbId ? 'ring-1 ring-white opacity-100' : 'opacity-70 hover:opacity-100'
                       }`}
                       style={{
-                        backgroundColor: `${gb?.color || '#3b82f6'}33`,
+                        backgroundColor: `${gb?.color || '#3b82f6'}2a`,
                         color: gb?.color || '#3b82f6',
-                        borderColor: gb?.color || '#3b82f6',
                       }}
                     >
                       {gbId}
@@ -428,28 +355,20 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
             )}
           </div>
 
-          {/* MAIN RECHARTS GRAPH CONTAINER */}
-          <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-3 h-72 sm:h-80 w-full relative">
+          {/* Chart */}
+          <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-2 sm:p-3 h-64 sm:h-80 w-full">
             {activeTab === 'course' && (
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={tensionData} margin={{ top: 10, right: 20, left: -10, bottom: 5 }}>
+                <ComposedChart data={tensionData} margin={{ top: 10, right: 12, left: -14, bottom: 0 }}>
                   <defs>
                     <linearGradient id="colorTotal" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
-                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis
-                    dataKey="courseLabel"
-                    stroke="#64748b"
-                    tick={{ fill: '#94a3b8', fontSize: 11 }}
-                  />
-                  <YAxis
-                    stroke="#64748b"
-                    tick={{ fill: '#94a3b8', fontSize: 11 }}
-                    unit=" cN"
-                  />
+                  <XAxis dataKey="courseLabel" stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                  <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} unit=" cN" />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: '#090d16',
@@ -462,11 +381,10 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '4px' }} />
 
-                  {/* Safety Limit Reference Line */}
                   <ReferenceLine
                     y={tensionData[0]?.safeLimit || 45}
                     label={{
-                      value: `Maks Güvenli Limit (${tensionData[0]?.safeLimit || 45} cN)`,
+                      value: `Limit (${tensionData[0]?.safeLimit || 45} cN)`,
                       fill: '#f43f5e',
                       fontSize: 10,
                       position: 'top',
@@ -481,7 +399,7 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                       <Area
                         type="monotone"
                         dataKey="totalTension"
-                        name="Toplam Kumaş Yükü"
+                        name="Toplam"
                         stroke="#3b82f6"
                         fillOpacity={1}
                         fill="url(#colorTotal)"
@@ -492,7 +410,7 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                           key={gbId}
                           type="monotone"
                           dataKey={gbId}
-                          name={`${gbId} Gerilimi`}
+                          name={gbId}
                           stroke={guideBars[gbId]?.color || '#38bdf8'}
                           strokeWidth={1.5}
                           dot={false}
@@ -503,7 +421,7 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                     <Line
                       type="monotone"
                       dataKey={selectedBar}
-                      name={`${selectedBar} Dinamik Yük`}
+                      name={selectedBar}
                       stroke={guideBars[selectedBar]?.color || '#3b82f6'}
                       strokeWidth={2.5}
                       dot={{ r: 3, fill: guideBars[selectedBar]?.color || '#3b82f6' }}
@@ -515,10 +433,10 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
 
             {activeTab === 'speed' && (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={speedSensitivityData} margin={{ top: 10, right: 20, left: -10, bottom: 5 }}>
+                <BarChart data={speedSensitivityData} margin={{ top: 10, right: 12, left: -14, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="rpm" stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 11 }} />
-                  <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 11 }} unit=" cN" />
+                  <XAxis dataKey="rpm" stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                  <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} unit=" cN" />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: '#090d16',
@@ -529,25 +447,38 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '4px' }} />
-                  <Bar dataKey="avgTension" name="Ortalama Gerilim (cN)" radius={[4, 4, 0, 0]}>
+                  <Bar dataKey="avgTension" name="Ortalama (cN)" radius={[4, 4, 0, 0]}>
                     {speedSensitivityData.map((entry, index) => (
                       <Cell
                         key={`cell-${index}`}
-                        fill={entry.isCurrent ? '#3b82f6' : entry.avgTension > entry.safeLimit ? '#f43f5e' : '#0284c7'}
+                        fill={
+                          entry.isCurrent
+                            ? '#3b82f6'
+                            : entry.avgTension > entry.safeLimit
+                            ? '#f43f5e'
+                            : '#0284c7'
+                        }
                       />
                     ))}
                   </Bar>
-                  <Line type="monotone" dataKey="safeLimit" name="Güvenli Eşik Limiti" stroke="#f43f5e" strokeWidth={2} strokeDasharray="4 4" />
+                  <Line
+                    type="monotone"
+                    dataKey="safeLimit"
+                    name="Limit"
+                    stroke="#f43f5e"
+                    strokeWidth={2}
+                    strokeDasharray="4 4"
+                  />
                 </BarChart>
               </ResponsiveContainer>
             )}
 
             {activeTab === 'bars' && (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={barContributionData} margin={{ top: 10, right: 20, left: -10, bottom: 5 }}>
+                <BarChart data={barContributionData} margin={{ top: 10, right: 12, left: -14, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="name" stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 11 }} />
-                  <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 11 }} unit=" cN" />
+                  <XAxis dataKey="name" stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                  <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} unit=" cN" />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: '#090d16',
@@ -558,27 +489,15 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '4px' }} />
-                  <Bar dataKey="avgTension" name="Ortalama Gerilim (cN)" radius={[4, 4, 0, 0]}>
+                  <Bar dataKey="avgTension" name="Ortalama (cN)" radius={[4, 4, 0, 0]}>
                     {barContributionData.map((entry, index) => (
                       <Cell key={`cell-bar-${index}`} fill={entry.color} />
                     ))}
                   </Bar>
-                  <Bar dataKey="peakTension" name="Pik Gerilim (cN)" fill="#f59e0b" radius={[4, 4, 0, 0]} opacity={0.7} />
+                  <Bar dataKey="peakTension" name="Pik (cN)" fill="#f59e0b" radius={[4, 4, 0, 0]} opacity={0.75} />
                 </BarChart>
               </ResponsiveContainer>
             )}
-          </div>
-
-          {/* Dynamic Technical Guidance Note */}
-          <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800 text-[11px] text-slate-400 flex items-start gap-2">
-            <Info className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
-              <span className="text-white font-bold block">Tekstil Mühendisliği Gerilim Notu:</span>
-              <p>
-                Çözgülü örme tezgahlarında tarak atlamaları ($\Delta N$) arttıkça iplik ilmek çekim açısı dikleşir ve dynamic tension spike oluşur.
-                Makine devrini ({currentRpm} RPM) artırmak lineer iplik besleme hızını yükseltir. Gerilim grafiğinde kırmızı çizginin üzerindeki pikler ilmek kopması riski taşır.
-              </p>
-            </div>
           </div>
         </div>
       )}

@@ -889,7 +889,7 @@ export const GuideBarCalcBadge: React.FC<GuideBarCalcBadgeProps> = ({
         }
       >
         {metrics.hasWarning ? (
-          <AlertTriangle className="w-3 h-3 text-rose-400 shrink-0 animate-pulse" />
+          <AlertTriangle className="w-3 h-3 text-rose-400 shrink-0" />
         ) : (
           <span
             className="w-2 h-2 rounded-xs shrink-0"
