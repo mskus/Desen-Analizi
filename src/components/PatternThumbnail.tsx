@@ -17,10 +17,16 @@ export const PatternThumbnail: React.FC<PatternThumbnailProps> = React.memo(({ p
       : '';
     const gbHash = pattern.guideBars
       ? Object.values(pattern.guideBars)
-          .map((g) => `${g.id}:${g.active}:${g.color}`)
+          .map(
+            (g) =>
+              `${g.id}:${g.active}:${g.color}:${(g.threadingArray || [])
+                .map((b) => (b ? '1' : '0'))
+                .join('')}`
+          )
           .join(';')
       : '';
-    const cacheKey = `${pattern.id}_${rowsHash}_${gbHash}`;
+    const maxN = pattern.safety?.maxAllowedNeedleNumber ?? 15;
+    const cacheKey = `${pattern.id}_${maxN}_${rowsHash}_${gbHash}`;
 
     const cached = thumbnailCache.get(cacheKey);
     if (cached) return cached;
@@ -48,16 +54,15 @@ export const PatternThumbnail: React.FC<PatternThumbnailProps> = React.memo(({ p
 
   return (
     <div
-      className={`relative w-28 h-20 rounded-md overflow-hidden border border-slate-700/60 bg-slate-950 shrink-0 shadow-inner group-hover:border-cyan-500/50 transition-colors ${className}`}
+      className={`relative w-28 h-20 rounded-md overflow-hidden border border-slate-700/60 bg-[#070b14] shrink-0 shadow-inner group-hover:border-cyan-500/50 transition-colors ${className}`}
     >
       <img
         src={thumbnailSrc}
         alt={pattern.title}
         loading="lazy"
         decoding="async"
-        className="w-full h-full object-cover"
+        className="w-full h-full object-contain"
       />
-      <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent pointer-events-none" />
     </div>
   );
 });

@@ -94,12 +94,29 @@
         "lastActiveAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["sessionId", "lastActiveAt"]
+    },
+    "SavedMachine": {
+      "title": "SavedMachine",
+      "description": "User-saved warp knitting machine profile including exact total machine needles, width, gauge, and production parameters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "widthCm": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "name", "widthCm", "createdAt"]
     }
   },
   "firestore": {
     "/patterns/{patternId}": {
       "schema": "Pattern",
       "description": "Shared community repository of warp knitting patterns."
+    },
+    "/machines/{machineId}": {
+      "schema": "SavedMachine",
+      "description": "Shared saved machine profiles with exact needle counts and dimensions."
     },
     "/access_logs/{logId}": {
       "schema": "AccessLog",

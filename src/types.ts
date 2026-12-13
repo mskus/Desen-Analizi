@@ -41,6 +41,7 @@ export interface MachineProfile {
   gauge: string; // e.g. "E22", "E28", "E32"
   workingWidthMm: number;
   workingWidthInch: number;
+  totalNeedles?: number; // Opsiyonel kesin toplam makine iğnesi (girilmezse En × Fayn ile hesaplanır)
   maxGuideBars: number;
   powerKw: number;
   voltageV: number;
@@ -51,6 +52,15 @@ export interface MachineProfile {
   selvageNeedles?: number; // Kenar / emniyet payı (iğne)
   beamSections?: number; // Levent / seksiyon sayısı (çözgü tel bölümü için)
   deductMovementSpan?: boolean; // Tarak hareket payını etkin iğneden düş
+}
+
+export interface SavedMachineProfile {
+  id: string;
+  name: string;
+  machine: MachineProfile;
+  widthCm: number;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface PatternRow {

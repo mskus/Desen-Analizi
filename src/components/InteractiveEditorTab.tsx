@@ -653,7 +653,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     pattern.guideBars,
   ]);
 
-  // Mini Floating Preview Window: Simplified High-Performance Fabric Surface Simulation
+  // Mini Floating Preview Window: Full-Pattern Auto-Fit Fabric Surface Simulation
   const drawPreviewCanvas = useCallback(() => {
     if (!isLivePreviewOpen) return;
     const canvas = previewCanvasRef.current;
@@ -665,37 +665,89 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     ctx.fillStyle = '#070b14';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const prevPadX = 12;
-    const prevPadY = 12;
-    const totalNeedles = Math.max(1, needleCols * previewRepeatX);
-    const totalCourses = Math.max(1, rows.length * previewRepeatY);
-    const prevPitchX = (canvas.width - prevPadX * 2) / Math.max(1, totalNeedles - 1);
-    const prevPitchY = (canvas.height - prevPadY * 2) / Math.max(1, totalCourses - 1);
-    const currentDrag = draggingRef.current || draggingNode;
+    if (rows.length === 0 || activeBars.length === 0) return;
 
-    // Draw subtle vertical needle wale guides
-    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    const currentDrag = draggingRef.current || draggingNode;
+    const patternRepeatCols =
+      pattern.safety?.maxAllowedNeedleNumber !== undefined &&
+      pattern.safety.maxAllowedNeedleNumber >= 3
+        ? Math.max(4, Math.min(300, Math.round(pattern.safety.maxAllowedNeedleNumber) + 1))
+        : Math.max(4, needleCols);
+    const totalNeedles = Math.max(1, patternRepeatCols * previewRepeatX);
+    const totalCourses = Math.max(1, rows.length * previewRepeatY);
+
+    // Compute exact horizontal bounding box [minXNeedle .. maxXNeedle] so ZERO shifted yarns clip
+    let minXNeedle = Infinity;
+    let maxXNeedle = -Infinity;
+
+    const barThreadedGuides = new Map<GuideBarId, number[]>();
+    activeBars.forEach((gbId) => {
+      const gb = pattern.guideBars[gbId];
+      if (!gb) return;
+      const threadingArr =
+        gb.threadingArray && gb.threadingArray.length > 0
+          ? gb.threadingArray
+          : Array.from({ length: patternRepeatCols }, (_, i) => i % 2 === 0);
+
+      const guides: number[] = [];
+      for (let g = 0; g < totalNeedles; g++) {
+        const baseIdx = g % patternRepeatCols;
+        if (threadingArr[baseIdx % threadingArr.length]) {
+          guides.push(g);
+        }
+      }
+      barThreadedGuides.set(gbId, guides);
+      if (guides.length === 0) return;
+
+      let barMinShift = Infinity;
+      let barMaxShift = -Infinity;
+      rows.forEach((row, rIdx) => {
+        let s = row[gbId] || 0;
+        if (currentDrag && currentDrag.courseIdx === rIdx && currentDrag.gbId === gbId) {
+          s = currentDrag.currentNeedle;
+        }
+        if (s < barMinShift) barMinShift = s;
+        if (s > barMaxShift) barMaxShift = s;
+      });
+      if (Number.isFinite(barMinShift)) {
+        minXNeedle = Math.min(minXNeedle, guides[0] + barMinShift);
+        maxXNeedle = Math.max(maxXNeedle, guides[guides.length - 1] + barMaxShift);
+      }
+    });
+
+    if (!Number.isFinite(minXNeedle) || !Number.isFinite(maxXNeedle)) {
+      minXNeedle = 0;
+      maxXNeedle = Math.max(1, totalNeedles - 1);
+    }
+
+    const prevPadX = 10;
+    const prevPadY = 10;
+    const spanX = Math.max(1, maxXNeedle - minXNeedle);
+    const spanY = Math.max(1, totalCourses - 1);
+    const prevPitchX = (canvas.width - prevPadX * 2) / spanX;
+    const prevPitchY = (canvas.height - prevPadY * 2) / spanY;
+    const baseStroke = Math.max(0.8, Math.min(2.2, Math.min(prevPitchX, prevPitchY) * 0.45));
+
+    // Subtle vertical needle wale guides across full fitted span
+    const waleStep = Math.max(1, Math.ceil(spanX / 24));
+    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let n = 0; n < totalNeedles; n += 2) {
-      const nx = prevPadX + n * prevPitchX;
+    for (let n = Math.ceil(minXNeedle); n <= Math.floor(maxXNeedle); n += waleStep) {
+      const nx = prevPadX + (n - minXNeedle) * prevPitchX;
       ctx.moveTo(nx, prevPadY);
       ctx.lineTo(nx, canvas.height - prevPadY);
     }
     ctx.stroke();
 
-    // Render all threaded needles for each active guide bar
+    // Render all threaded needles for each active guide bar, fully fitted
     activeBars.forEach((gbId) => {
       const gb = pattern.guideBars[gbId];
-      if (!gb) return;
+      const guides = barThreadedGuides.get(gbId) || [];
+      if (!gb || guides.length === 0) return;
       const isSelected = activeGbId === gbId;
-      const threadingArr =
-        gb.threadingArray || Array.from({ length: needleCols }, (_, i) => i % 2 === 0);
 
-      for (let g = 0; g < totalNeedles; g++) {
-        const baseG = g % needleCols;
-        if (!threadingArr[baseG]) continue;
-
+      guides.forEach((g) => {
         for (let repY = 0; repY < previewRepeatY; repY++) {
           rows.forEach((row, rIdx) => {
             const c = repY * rows.length + rIdx;
@@ -703,48 +755,48 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             if (currentDrag && currentDrag.courseIdx === rIdx && currentDrag.gbId === gbId) {
               shift = currentDrag.currentNeedle;
             }
-            const actualNeedle = g + shift;
+            const x = prevPadX + (g + shift - minXNeedle) * prevPitchX;
+            const y = prevPadY + c * prevPitchY;
 
-            if (actualNeedle >= 0 && actualNeedle < totalNeedles) {
-              const x = prevPadX + actualNeedle * prevPitchX;
-              const y = prevPadY + c * prevPitchY;
-
-              if (c > 0) {
-                const prevRow = rIdx === 0 ? rows[rows.length - 1] : rows[rIdx - 1];
-                let prevShift = prevRow[gbId] || 0;
-                if (
-                  currentDrag &&
-                  currentDrag.courseIdx === (rIdx === 0 ? rows.length - 1 : rIdx - 1) &&
-                  currentDrag.gbId === gbId
-                ) {
-                  prevShift = currentDrag.currentNeedle;
-                }
-                const prevNeedle = g + prevShift;
-                if (prevNeedle >= 0 && prevNeedle < totalNeedles) {
-                  const prevX = prevPadX + prevNeedle * prevPitchX;
-                  const prevY = prevPadY + (c - 1) * prevPitchY;
-
-                  const isSkipped = row.skips?.[gbId] ?? false;
-
-                  ctx.save();
-                  ctx.strokeStyle = gb.color;
-                  ctx.lineWidth = isSelected ? (isSkipped ? 1.2 : 2.2) : (isSkipped ? 0.8 : 1.5);
-                  ctx.globalAlpha = isSkipped ? 0.20 : isSelected ? 0.95 : 0.65;
-                  if (isSkipped) {
-                    ctx.setLineDash([3, 3]);
-                  }
-
-                  ctx.beginPath();
-                  ctx.moveTo(prevX, prevY);
-                  ctx.lineTo(x, y);
-                  ctx.stroke();
-                  ctx.restore();
-                }
+            if (c > 0) {
+              const prevRowIdx = rIdx === 0 ? rows.length - 1 : rIdx - 1;
+              const prevRow = rows[prevRowIdx];
+              let prevShift = prevRow[gbId] || 0;
+              if (
+                currentDrag &&
+                currentDrag.courseIdx === prevRowIdx &&
+                currentDrag.gbId === gbId
+              ) {
+                prevShift = currentDrag.currentNeedle;
               }
+              const prevX = prevPadX + (g + prevShift - minXNeedle) * prevPitchX;
+              const prevY = prevPadY + (c - 1) * prevPitchY;
+              const isSkipped = row.skips?.[gbId] ?? false;
+
+              ctx.save();
+              ctx.strokeStyle = gb.color;
+              ctx.lineWidth = isSelected
+                ? isSkipped
+                  ? Math.max(0.7, baseStroke * 0.6)
+                  : Math.max(1.1, baseStroke * 1.15)
+                : isSkipped
+                ? Math.max(0.6, baseStroke * 0.45)
+                : baseStroke;
+              ctx.globalAlpha = isSkipped ? 0.22 : isSelected ? 0.96 : 0.68;
+              ctx.lineCap = 'round';
+              if (isSkipped) {
+                ctx.setLineDash([3, 3]);
+              }
+
+              ctx.beginPath();
+              ctx.moveTo(prevX, prevY);
+              ctx.lineTo(x, y);
+              ctx.stroke();
+              ctx.restore();
             }
           });
         }
-      }
+      });
     });
   }, [
     rows,
@@ -756,6 +808,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     previewRepeatX,
     previewRepeatY,
     pattern.guideBars,
+    pattern.safety?.maxAllowedNeedleNumber,
   ]);
 
   const drawLiveFabricCanvas = useCallback(() => {
@@ -773,68 +826,111 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const fabStartX = 36;
-    const fabStartY = 24;
-    const fabPitchX = (canvas.width - fabStartX * 2) / Math.max(1, needleCols - 1);
-    const fabPitchY = Math.min(26, (canvas.height - 44) / Math.max(1, rows.length * 2));
+    if (rows.length === 0 || activeBars.length === 0) return;
+
     const currentDrag = draggingRef.current || draggingNode;
+    const patternRepeatCols =
+      pattern.safety?.maxAllowedNeedleNumber !== undefined &&
+      pattern.safety.maxAllowedNeedleNumber >= 3
+        ? Math.max(4, Math.min(300, Math.round(pattern.safety.maxAllowedNeedleNumber) + 1))
+        : Math.max(4, needleCols);
+    const repeatY = rows.length < 10 ? 2 : 1;
+    const totalCourses = Math.max(1, rows.length * repeatY);
+
+    let minXNeedle = Infinity;
+    let maxXNeedle = -Infinity;
+    const barThreadedGuides = new Map<GuideBarId, number[]>();
 
     activeBars.forEach((gbId) => {
       const gb = pattern.guideBars[gbId];
       if (!gb) return;
-
       const threadingArr =
-        gb.threadingArray || Array.from({ length: needleCols }, (_, i) => i % 2 === 0);
+        gb.threadingArray && gb.threadingArray.length > 0
+          ? gb.threadingArray
+          : Array.from({ length: patternRepeatCols }, (_, i) => i % 2 === 0);
+
+      const guides: number[] = [];
+      for (let g = 0; g < patternRepeatCols; g++) {
+        if (threadingArr[g % threadingArr.length]) guides.push(g);
+      }
+      barThreadedGuides.set(gbId, guides);
+      if (guides.length === 0) return;
+
+      let barMinShift = Infinity;
+      let barMaxShift = -Infinity;
+      rows.forEach((row, rIdx) => {
+        let s = row[gbId] || 0;
+        if (currentDrag && currentDrag.courseIdx === rIdx && currentDrag.gbId === gbId) {
+          s = currentDrag.currentNeedle;
+        }
+        if (s < barMinShift) barMinShift = s;
+        if (s > barMaxShift) barMaxShift = s;
+      });
+      if (Number.isFinite(barMinShift)) {
+        minXNeedle = Math.min(minXNeedle, guides[0] + barMinShift);
+        maxXNeedle = Math.max(maxXNeedle, guides[guides.length - 1] + barMaxShift);
+      }
+    });
+
+    if (!Number.isFinite(minXNeedle) || !Number.isFinite(maxXNeedle)) {
+      minXNeedle = 0;
+      maxXNeedle = Math.max(1, patternRepeatCols - 1);
+    }
+
+    const fabPadX = 16;
+    const fabPadY = 16;
+    const spanX = Math.max(1, maxXNeedle - minXNeedle);
+    const spanY = Math.max(1, totalCourses - 1);
+    const fabPitchX = (canvas.width - fabPadX * 2) / spanX;
+    const fabPitchY = (canvas.height - fabPadY * 2) / spanY;
+    const strokeW = Math.max(1.1, Math.min(3, Math.min(fabPitchX, fabPitchY) * 0.45));
+
+    activeBars.forEach((gbId) => {
+      const gb = pattern.guideBars[gbId];
+      const guides = barThreadedGuides.get(gbId) || [];
+      if (!gb || guides.length === 0) return;
 
       ctx.save();
       ctx.strokeStyle = gb.color;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = strokeW;
       ctx.lineCap = 'round';
       ctx.beginPath();
 
-      for (let g = 0; g < needleCols; g++) {
-        if (!threadingArr[g]) continue;
-
-        for (let rep = 0; rep < 2; rep++) {
+      guides.forEach((g) => {
+        for (let rep = 0; rep < repeatY; rep++) {
           rows.forEach((row, rIdx) => {
             const c = rep * rows.length + rIdx;
             let shift = row[gbId] || 0;
             if (currentDrag && currentDrag.courseIdx === rIdx && currentDrag.gbId === gbId) {
               shift = currentDrag.currentNeedle;
             }
-            const targetNeedle = g + shift;
+            const x = fabPadX + (g + shift - minXNeedle) * fabPitchX;
+            const y = fabPadY + c * fabPitchY;
 
-            if (targetNeedle >= 0 && targetNeedle < needleCols) {
-              const x = fabStartX + targetNeedle * fabPitchX;
-              const y = fabStartY + c * fabPitchY;
-
-              if (c > 0) {
-                const prevRow = rIdx === 0 ? rows[rows.length - 1] : rows[rIdx - 1];
-                let prevShift = prevRow[gbId] || 0;
-                if (
-                  currentDrag &&
-                  currentDrag.courseIdx === (rIdx === 0 ? rows.length - 1 : rIdx - 1) &&
-                  currentDrag.gbId === gbId
-                ) {
-                  prevShift = currentDrag.currentNeedle;
-                }
-                const prevNeedle = g + prevShift;
-                if (prevNeedle >= 0 && prevNeedle < needleCols) {
-                  const prevX = fabStartX + prevNeedle * fabPitchX;
-                  const prevY = fabStartY + (c - 1) * fabPitchY;
-
-                  ctx.moveTo(prevX, prevY);
-                  ctx.quadraticCurveTo((prevX + x) / 2, (prevY + y) / 2, x, y);
-                }
+            if (c > 0) {
+              const prevRowIdx = rIdx === 0 ? rows.length - 1 : rIdx - 1;
+              const prevRow = rows[prevRowIdx];
+              let prevShift = prevRow[gbId] || 0;
+              if (
+                currentDrag &&
+                currentDrag.courseIdx === prevRowIdx &&
+                currentDrag.gbId === gbId
+              ) {
+                prevShift = currentDrag.currentNeedle;
               }
+              const prevX = fabPadX + (g + prevShift - minXNeedle) * fabPitchX;
+              const prevY = fabPadY + (c - 1) * fabPitchY;
+
+              ctx.moveTo(prevX, prevY);
+              ctx.quadraticCurveTo((prevX + x) / 2, (prevY + y) / 2, x, y);
             }
           });
         }
-      }
+      });
       ctx.stroke();
       ctx.restore();
     });
-  }, [rows, activeBars, draggingNode, showLiveFabricCard, needleCols, pattern.guideBars]);
+  }, [rows, activeBars, draggingNode, showLiveFabricCard, needleCols, pattern.guideBars, pattern.safety?.maxAllowedNeedleNumber]);
 
   useEffect(() => {
     const animId = requestAnimationFrame(() => {
@@ -1706,9 +1802,9 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             <div className="flex-1 w-full overflow-hidden flex items-center justify-center my-0.5 bg-[#070b14] rounded border border-slate-800">
               <canvas
                 ref={previewCanvasRef}
-                width={Math.max(120, previewWindow.width - 12)}
-                height={Math.max(70, previewWindow.height - 32)}
-                className="rounded block"
+                width={Math.max(120, previewWindow.width - 14)}
+                height={Math.max(70, previewWindow.height - 36)}
+                className="w-full h-full object-contain rounded block"
               />
             </div>
 

@@ -91,6 +91,24 @@ export function parseMachineGauge(gaugeStr?: string): number {
 }
 
 /**
+ * Toplam makine iğnesini döndürür:
+ * Makinede kesin totalNeedles tanımlıysa onu kullanır, yoksa round((En(cm) / 2.54) * Fayn) hesaplar.
+ */
+export function getMachineTotalNeedles(
+  machine: MachineProfile | undefined,
+  fabricWidthCm: number
+): number {
+  if (machine?.totalNeedles && Number.isFinite(machine.totalNeedles) && machine.totalNeedles > 0) {
+    return Math.max(1, Math.round(machine.totalNeedles));
+  }
+  const fallbackWidthCm =
+    machine?.workingWidthMm && machine.workingWidthMm > 0 ? machine.workingWidthMm / 10 : 410;
+  const safeWidthCm = Math.max(1, fabricWidthCm || fallbackWidthCm);
+  const gaugeNumber = parseMachineGauge(machine?.gauge);
+  return Math.max(1, Math.round((safeWidthCm / 2.54) * gaugeNumber));
+}
+
+/**
  * Bir iğne dizilimini okunabilir taar blok özetine çevirir (Örn: "11D·37B (×2)", "2B·15D·3B", "Full").
  */
 export function formatThreadingRuns(threadingArray: boolean[]): string {
@@ -386,6 +404,527 @@ export function adaptThreadingPreservingPattern(
   return computeStats(result);
 }
 
+export interface DynamicCollisionReport {
+  totalCollisions: number;
+  collidingCourses: number;
+  totalCourses: number;
+  pairCollisions: Array<{ barA: GuideBarId; barB: GuideBarId; count: number }>;
+  /** Hangi tarağın hangi taar indeksinin (0..R-1) herhangi bir kursta başka bir tarakla üst üste bindiği */
+  taarIndexCollides: Partial<Record<GuideBarId, boolean[]>>;
+}
+
+export interface JointNonOverlappingPlanResult {
+  threadings: Partial<Record<GuideBarId, boolean[]>>;
+  achievedFills: Partial<Record<GuideBarId, number>>;
+  requestedFilledPerBar: number;
+  effectiveFilledPerBar: number;
+  allHitTarget: boolean;
+  wasAdjustedForOverlap: boolean;
+  collisionReport: DynamicCollisionReport;
+}
+
+const normalizeMod = (val: number, mod: number): number => ((val % mod) + mod) % mod;
+
+/**
+ * İki tarak (barA, barB) arasında tüm kurslar boyunca oluşan bağıl kayma (shogging) farklarını
+ * mod repeatWidth cinsinden döner.
+ *
+ * barA tarağında gA taar indeksindeki bir iplik, barB tarağında gB = (gA + d) mod R
+ * konumundaki bir iplikle en az bir kursta aynı iğneye düşer (veya ardışık kursta çaprazlar).
+ */
+export function getRelativeShiftOffsets(
+  barA: GuideBarId,
+  barB: GuideBarId,
+  rows: PatternRow[],
+  repeatWidth: number,
+  extraMargin: number = 0
+): number[] {
+  const R = Math.max(1, Math.round(repeatWidth));
+  const margin = Math.max(0, Math.min(4, Math.round(extraMargin)));
+  const offsetSet = new Set<number>();
+
+  const addWithMargin = (diff: number) => {
+    for (let m = -margin; m <= margin; m++) {
+      offsetSet.add(normalizeMod(diff + m, R));
+    }
+  };
+
+  if (!rows || rows.length === 0) {
+    addWithMargin(0);
+    return Array.from(offsetSet);
+  }
+
+  let prevDiff: number | null = null;
+  for (let c = 0; c < rows.length; c++) {
+    const row = rows[c];
+    const diff = Math.round((row[barA] ?? 0) - (row[barB] ?? 0));
+    addWithMargin(diff);
+
+    // Zıt yönlü küçük atlamalarda (örn. A +1, B -1 => Δ=2) iki ipliğin ardışık kurs arasında X çaprazı yapmasını engelle
+    if (prevDiff !== null) {
+      const step = diff - prevDiff;
+      const absStep = Math.abs(step);
+      if (absStep > 1 && absStep <= 4) {
+        const dir = step > 0 ? 1 : -1;
+        for (let k: number = prevDiff + dir; k !== diff; k += dir) {
+          addWithMargin(k);
+        }
+      }
+    }
+    prevDiff = diff;
+  }
+
+  return Array.from(offsetSet);
+}
+
+/**
+ * Verilen tarak taar dizilimlerinin tüm kurslar (rows) boyunca aynı iğneye üst üste binip binmediğini ölçer.
+ */
+export function evaluateDynamicBarCollisions(
+  barThreadings: Array<{ id: GuideBarId; threadingArray: boolean[] }>,
+  rows: PatternRow[],
+  repeatWidth: number
+): DynamicCollisionReport {
+  const R = Math.max(1, Math.round(repeatWidth));
+  const totalCourses = rows ? rows.length : 0;
+  const taarIndexCollides: Partial<Record<GuideBarId, boolean[]>> = {};
+  const normalizedBars = barThreadings.map((b) => {
+    const arr = Array.from({ length: R }, (_, i) => Boolean(b.threadingArray[i % Math.max(1, b.threadingArray.length)]));
+    taarIndexCollides[b.id] = new Array<boolean>(R).fill(false);
+    return { id: b.id, arr };
+  });
+
+  if (normalizedBars.length < 2) {
+    return {
+      totalCollisions: 0,
+      collidingCourses: 0,
+      totalCourses,
+      pairCollisions: [],
+      taarIndexCollides,
+    };
+  }
+
+  const pairCounts = new Map<string, { barA: GuideBarId; barB: GuideBarId; count: number }>();
+  const collidingCourseSet = new Set<number>();
+  let totalCollisions = 0;
+
+  const evalCourseCount = Math.max(1, totalCourses);
+  for (let c = 0; c < evalCourseCount; c++) {
+    const row = rows && rows.length > 0 ? rows[c] : undefined;
+
+    for (let i = 0; i < normalizedBars.length; i++) {
+      const barA = normalizedBars[i];
+      const shiftA = row ? Math.round(row[barA.id] ?? 0) : 0;
+
+      for (let j = i + 1; j < normalizedBars.length; j++) {
+        const barB = normalizedBars[j];
+        const shiftB = row ? Math.round(row[barB.id] ?? 0) : 0;
+        const diff = normalizeMod(shiftA - shiftB, R);
+
+        for (let gA = 0; gA < R; gA++) {
+          if (!barA.arr[gA]) continue;
+          const gB = (gA + diff) % R;
+          if (!barB.arr[gB]) continue;
+
+          totalCollisions++;
+          collidingCourseSet.add(c);
+          taarIndexCollides[barA.id]![gA] = true;
+          taarIndexCollides[barB.id]![gB] = true;
+
+          const key = `${barA.id}:${barB.id}`;
+          const existing = pairCounts.get(key);
+          if (existing) {
+            existing.count++;
+          } else {
+            pairCounts.set(key, { barA: barA.id, barB: barB.id, count: 1 });
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    totalCollisions,
+    collidingCourses: collidingCourseSet.size,
+    totalCourses,
+    pairCollisions: Array.from(pairCounts.values()),
+    taarIndexCollides,
+  };
+}
+
+const circularShiftArray = (arr: boolean[], shift: number): boolean[] => {
+  const len = arr.length;
+  if (len === 0) return [];
+  const s = normalizeMod(shift, len);
+  if (s === 0) return [...arr];
+  const out = new Array<boolean>(len);
+  for (let i = 0; i < len; i++) {
+    out[(i + s) % len] = arr[i];
+  }
+  return out;
+};
+
+/**
+ * Dairesel boşluk aralıklarını (contiguous free runs) bularak hedef sayıda iğneyi
+ * tekil/büyük birleşik bloklar halinde serbest bölgelere yerleştirir (1D-1B parçalaması yapmaz).
+ */
+const fillContiguousFreeZones = (
+  blocked: boolean[],
+  targetFill: number
+): { arr: boolean[]; placedCount: number } => {
+  const R = blocked.length;
+  const result = new Array<boolean>(R).fill(false);
+  if (targetFill <= 0 || R === 0) return { arr: result, placedCount: 0 };
+
+  const freeCount = blocked.filter((b) => !b).length;
+  if (freeCount === 0) return { arr: result, placedCount: 0 };
+
+  // Tüm taar serbestse tek blok olarak yerleştir
+  if (freeCount === R) {
+    const count = Math.min(R, targetFill);
+    for (let i = 0; i < count; i++) result[i] = true;
+    return { arr: result, placedCount: count };
+  }
+
+  // Dairesel olarak ilk bloklu indeksi bul ki başlangıç/bitiş birleşik boşlukları bölünmesin
+  const firstBlocked = blocked.findIndex(Boolean);
+  const runs: Array<{ startOffset: number; len: number }> = [];
+  let inRun = false;
+  let runStart = 0;
+
+  for (let step = 0; step < R; step++) {
+    const idx = (firstBlocked + step) % R;
+    if (!blocked[idx] && !inRun) {
+      inRun = true;
+      runStart = step;
+    } else if (blocked[idx] && inRun) {
+      runs.push({ startOffset: runStart, len: step - runStart });
+      inRun = false;
+    }
+  }
+  if (inRun) {
+    runs.push({ startOffset: runStart, len: R - runStart });
+  }
+
+  // En büyük boş bloktan başlayarak büyük birleşik bloklar yerleştir
+  runs.sort((a, b) => b.len - a.len);
+
+  const desired = Math.min(targetFill, freeCount);
+
+  // Tek bir boş bölge tüm hedefi alabiliyorsa tam ortasına tek blok olarak yerleştir
+  if (runs.length > 0 && runs[0].len >= desired) {
+    const run = runs[0];
+    const pad = Math.floor((run.len - desired) / 2);
+    for (let k = 0; k < desired; k++) {
+      const idx = (firstBlocked + run.startOffset + pad + k) % R;
+      result[idx] = true;
+    }
+    return { arr: result, placedCount: desired };
+  }
+
+  // Aksi halde en büyük boş bölgelere orantılı ve her birinin ortasına bitişik yerleştir
+  const allocations = runs.map(() => 0);
+  let remaining = desired;
+  const totalAvailable = runs.reduce((s, r) => s + r.len, 0);
+
+  for (let i = 0; i < runs.length && remaining > 0; i++) {
+    const share = Math.min(runs[i].len, Math.floor((runs[i].len / totalAvailable) * desired));
+    allocations[i] = share;
+    remaining -= share;
+  }
+  for (let i = 0; i < runs.length && remaining > 0; i++) {
+    const spare = runs[i].len - allocations[i];
+    if (spare > 0) {
+      const add = Math.min(spare, remaining);
+      allocations[i] += add;
+      remaining -= add;
+    }
+  }
+
+  let placedCount = 0;
+  for (let i = 0; i < runs.length; i++) {
+    const count = allocations[i];
+    if (count <= 0) continue;
+    const pad = Math.floor((runs[i].len - count) / 2);
+    for (let k = 0; k < count; k++) {
+      const idx = (firstBlocked + runs[i].startOffset + pad + k) % R;
+      result[idx] = true;
+      placedCount++;
+    }
+  }
+
+  return { arr: result, placedCount };
+};
+
+/**
+ * Seçili tüm taraklar için kurs bazlı atlamaları (shogging) hesaba katarak
+ * alt kurslarda dahi üst üste binmeyen (0 çakışmalı) ortak taar dizilimi planlar.
+ */
+export function planJointNonOverlappingThreadings(params: {
+  targetBarIds: GuideBarId[];
+  fixedBarThreadings?: Array<{ id: GuideBarId; threadingArray: boolean[] }>;
+  existingThreadings: Partial<Record<GuideBarId, boolean[] | undefined>>;
+  rows: PatternRow[];
+  repeatWidth: number;
+  targetFilledCount: number;
+  adaptMode: ThreadingAdaptMode;
+  extraMargin?: number;
+}): JointNonOverlappingPlanResult {
+  const {
+    targetBarIds,
+    fixedBarThreadings = [],
+    existingThreadings,
+    rows,
+    repeatWidth,
+    targetFilledCount,
+    adaptMode,
+    extraMargin = 0,
+  } = params;
+
+  const R = Math.max(4, Math.round(repeatWidth));
+  const safeTarget = Math.max(0, Math.min(R, Math.round(targetFilledCount)));
+  const margin = Math.max(0, Math.min(2, Math.round(extraMargin)));
+
+  // Çiftler arası bağıl kayma offsetlerini önbellekle
+  const offsetCache = new Map<string, number[]>();
+  const getCachedOffsets = (barA: GuideBarId, barB: GuideBarId): number[] => {
+    const key = `${barA}->${barB}`;
+    let cached = offsetCache.get(key);
+    if (!cached) {
+      cached = getRelativeShiftOffsets(barA, barB, rows, R, margin);
+      offsetCache.set(key, cached);
+    }
+    return cached;
+  };
+
+  // Sabit (seçili olmayan kısmi desen) taraklarını normalize et
+  const normalizedFixed = fixedBarThreadings
+    .filter((f) => !targetBarIds.includes(f.id))
+    .map((f) => ({
+      id: f.id,
+      arr: Array.from({ length: R }, (_, i) =>
+        Boolean(f.threadingArray[i % Math.max(1, f.threadingArray.length)])
+      ),
+    }));
+
+  const buildBlockedMask = (
+    placed: Array<{ id: GuideBarId; arr: boolean[] }>,
+    candidateBarId: GuideBarId
+  ): boolean[] => {
+    const blocked = new Array<boolean>(R).fill(false);
+    for (const p of placed) {
+      const offsets = getCachedOffsets(p.id, candidateBarId);
+      for (let gP = 0; gP < R; gP++) {
+        if (!p.arr[gP]) continue;
+        for (let k = 0; k < offsets.length; k++) {
+          blocked[(gP + offsets[k]) % R] = true;
+        }
+      }
+    }
+    return blocked;
+  };
+
+  // Serbest maske içinde bir dizilimin bloklu sınıra olan minimum dairesel mesafesi (simetri/ferahlık skoru)
+  const computeMinClearance = (arr: boolean[], blocked: boolean[]): number => {
+    let hasBlocked = false;
+    for (let i = 0; i < R; i++) {
+      if (blocked[i]) {
+        hasBlocked = true;
+        break;
+      }
+    }
+    if (!hasBlocked) return R;
+
+    let minDist = R;
+    for (let i = 0; i < R; i++) {
+      if (!arr[i]) continue;
+      for (let d = 1; d < minDist; d++) {
+        if (blocked[(i + d) % R] || blocked[(i - d + R) % R]) {
+          minDist = d;
+          break;
+        }
+      }
+    }
+    return minDist;
+  };
+
+  // Verilen perBarFill için tüm seçili tarakları 0 çakışmayla yerleştirmeyi dene
+  const tryPlaceAllBars = (perBarFill: number) => {
+    const preferredMap = new Map<GuideBarId, boolean[]>();
+    for (const barId of targetBarIds) {
+      preferredMap.set(
+        barId,
+        adaptThreadingPreservingPattern(
+          existingThreadings[barId],
+          R,
+          perBarFill,
+          adaptMode
+        ).threadingArray
+      );
+    }
+
+    // Hızlı yol: mevcut/tercih edilen dizilimler zaten margin dahil 0 çakışmalıysa hiç kaydırma
+    const initialAll = [
+      ...normalizedFixed,
+      ...targetBarIds.map((id) => ({ id, arr: preferredMap.get(id)! })),
+    ];
+    let hasAnyInitialConflict = false;
+    outerCheck: for (let i = 0; i < initialAll.length; i++) {
+      for (let j = i + 1; j < initialAll.length; j++) {
+        const offsets = getCachedOffsets(initialAll[i].id, initialAll[j].id);
+        const arrA = initialAll[i].arr;
+        const arrB = initialAll[j].arr;
+        for (let gA = 0; gA < R; gA++) {
+          if (!arrA[gA]) continue;
+          for (let k = 0; k < offsets.length; k++) {
+            if (arrB[(gA + offsets[k]) % R]) {
+              hasAnyInitialConflict = true;
+              break outerCheck;
+            }
+          }
+        }
+      }
+    }
+
+    if (!hasAnyInitialConflict) {
+      const threadings: Partial<Record<GuideBarId, boolean[]>> = {};
+      const achievedFills: Partial<Record<GuideBarId, number>> = {};
+      for (const barId of targetBarIds) {
+        const arr = preferredMap.get(barId)!;
+        threadings[barId] = arr;
+        achievedFills[barId] = arr.filter(Boolean).length;
+      }
+      return {
+        threadings,
+        achievedFills,
+        exactFit: true,
+        wasAdjusted: false,
+      };
+    }
+
+    // Sıralı yerleştirme: her tarağı önceki tarakların tüm kurslardaki bloklu gölgesinden kaçır
+    const placed: Array<{ id: GuideBarId; arr: boolean[] }> = [...normalizedFixed];
+    const threadings: Partial<Record<GuideBarId, boolean[]>> = {};
+    const achievedFills: Partial<Record<GuideBarId, number>> = {};
+    let exactFit = true;
+
+    for (let barIdx = 0; barIdx < targetBarIds.length; barIdx++) {
+      const barId = targetBarIds[barIdx];
+      const preferred = preferredMap.get(barId)!;
+      const blocked = buildBlockedMask(placed, barId);
+      const remainingAfter = targetBarIds.length - 1 - barIdx;
+
+      // 1) Tercih edilen şeklin 0 çakışmalı dairesel kaydırmalarını tara
+      let bestShift: number | null = null;
+      let bestScore = -Infinity;
+
+      for (let s = 0; s < R; s++) {
+        let collides = false;
+        for (let i = 0; i < R; i++) {
+          if (preferred[i] && blocked[(i + s) % R]) {
+            collides = true;
+            break;
+          }
+        }
+        if (collides) continue;
+
+        const disp = Math.min(s, R - s);
+        if (s === 0) {
+          // Orijinal konum zaten 0 çakışmalıysa doğrudan koru
+          bestShift = 0;
+          break;
+        }
+
+        const shifted = circularShiftArray(preferred, s);
+        const clearance = computeMinClearance(shifted, blocked);
+        // Son taraksa boşluğa simetrik ortala; arkada bekleyen tarak varsa en az kayma ile sıkı yerleştir
+        const score =
+          remainingAfter === 0
+            ? clearance * 100 - disp
+            : -disp * 10 + Math.min(clearance, 2);
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestShift = s;
+        }
+      }
+
+      let chosen: boolean[];
+      if (bestShift !== null) {
+        chosen = circularShiftArray(preferred, bestShift);
+      } else {
+        // 2) Saf kaydırma sığmıyorsa serbest bölgelere büyük birleşik bloklar olarak yerleştir
+        const filled = fillContiguousFreeZones(blocked, perBarFill);
+        chosen = filled.arr;
+        if (filled.placedCount < perBarFill) {
+          exactFit = false;
+        }
+      }
+
+      placed.push({ id: barId, arr: chosen });
+      threadings[barId] = chosen;
+      achievedFills[barId] = chosen.filter(Boolean).length;
+    }
+
+    return {
+      threadings,
+      achievedFills,
+      exactFit,
+      wasAdjusted: true,
+    };
+  };
+
+  // Önce istenen tam dolulukla dene
+  let bestAttempt = tryPlaceAllBars(safeTarget);
+  let effectiveFilledPerBar = safeTarget;
+
+  // Eğer rapor darlığı + atlamalar nedeniyle tüm taraklar hedef dolulukta çakışmasız sığmadıysa,
+  // tüm seçili taraklar arasında dengeli en yüksek çakışmasız doluluğu ikili arama ile bul
+  if (!bestAttempt.exactFit && safeTarget > 1 && targetBarIds.length > 0) {
+    let low = 1;
+    let high = safeTarget - 1;
+    let bestSafeCap = 0;
+    let bestSafeAttempt: ReturnType<typeof tryPlaceAllBars> | null = null;
+
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      const candidate = tryPlaceAllBars(mid);
+      if (candidate.exactFit) {
+        bestSafeCap = mid;
+        bestSafeAttempt = candidate;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+
+    if (bestSafeAttempt && bestSafeCap > 0) {
+      bestAttempt = bestSafeAttempt;
+      effectiveFilledPerBar = bestSafeCap;
+    } else {
+      effectiveFilledPerBar = Math.min(
+        ...targetBarIds.map((id) => bestAttempt.achievedFills[id] ?? 0)
+      );
+    }
+  }
+
+  const allBarsForReport: Array<{ id: GuideBarId; threadingArray: boolean[] }> = [
+    ...normalizedFixed.map((f) => ({ id: f.id, threadingArray: f.arr })),
+    ...targetBarIds.map((id) => ({ id, threadingArray: bestAttempt.threadings[id] || [] })),
+  ];
+  const collisionReport = evaluateDynamicBarCollisions(allBarsForReport, rows, R);
+
+  return {
+    threadings: bestAttempt.threadings,
+    achievedFills: bestAttempt.achievedFills,
+    requestedFilledPerBar: safeTarget,
+    effectiveFilledPerBar,
+    allHitTarget: bestAttempt.exactFit && effectiveFilledPerBar === safeTarget,
+    wasAdjustedForOverlap: bestAttempt.wasAdjusted,
+    collisionReport,
+  };
+}
+
 /**
  * Verilen dizilim (threadingArray) ve etkin makine iğnesi için kesin tel sayısını hesaplar.
  */
@@ -440,9 +979,9 @@ export function calculateGuideBarMetrics(
   const safeWidthCm = Math.max(1, fabricWidthCm || fallbackWidthCm);
   const gaugeNumber = parseMachineGauge(machine?.gauge);
 
-  // 1. Makine Toplam İğne Hesabı: En (cm) / 2.54 * Fayn (E)
+  // 1. Makine Toplam İğne Hesabı: Özel totalNeedles varsa onu kullan, yoksa En (cm) / 2.54 * Fayn (E)
   const fabricWidthInch = safeWidthCm / 2.54;
-  const machineTotalNeedles = Math.max(1, Math.round(fabricWidthInch * gaugeNumber));
+  const machineTotalNeedles = getMachineTotalNeedles(machine, safeWidthCm);
 
   // 2. Tarak Bazlı Gerçek Hareket Mesafesi: minNeedle -> maxNeedle
   let minNeedle = Infinity;
@@ -558,6 +1097,7 @@ export function planTargetYarnCount(params: {
   adaptMode?: ThreadingAdaptMode;
   beamSections?: number;
   sortDirection?: 'asc' | 'desc';
+  totalNeedlesOverride?: number;
 }): TargetYarnPlanResult {
   const {
     targetYarnCount,
@@ -573,12 +1113,16 @@ export function planTargetYarnCount(params: {
     adaptMode = 'grouped',
     beamSections = 4,
     sortDirection = 'asc',
+    totalNeedlesOverride,
   } = params;
 
   const safeTarget = Math.max(1, Math.round(targetYarnCount || 1));
   const safeWidthCm = Math.max(1, fabricWidthCm || 410);
   const gaugeNumber = parseMachineGauge(gaugeStr);
-  const machineTotalNeedles = Math.max(1, Math.round((safeWidthCm / 2.54) * gaugeNumber));
+  const machineTotalNeedles =
+    totalNeedlesOverride && Number.isFinite(totalNeedlesOverride) && totalNeedlesOverride > 0
+      ? Math.max(1, Math.round(totalNeedlesOverride))
+      : Math.max(1, Math.round((safeWidthCm / 2.54) * gaugeNumber));
   const totalDeduction = Math.max(0, Math.round(selvageNeedles)) + Math.max(0, Math.round(barMovementDeduction));
   const usableNeedles = Math.max(1, machineTotalNeedles - totalDeduction);
   const safeBeams = Math.max(1, Math.round(beamSections || 4));

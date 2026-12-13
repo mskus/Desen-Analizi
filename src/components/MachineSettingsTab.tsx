@@ -1,5 +1,12 @@
-import React, { useState, useMemo } from 'react';
-import { MachineProfile, GuideBarConfig, GuideBarId, SafetyConfig, PatternRow } from '../types';
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  MachineProfile,
+  GuideBarConfig,
+  GuideBarId,
+  SafetyConfig,
+  PatternRow,
+  SavedMachineProfile,
+} from '../types';
 import {
   Check,
   Lock,
@@ -9,20 +16,33 @@ import {
   ChevronDown,
   ChevronUp,
   ArrowRight,
+  BookmarkPlus,
+  Trash2,
 } from 'lucide-react';
 import {
   calculateGuideBarMetrics,
   GuideBarCalcBadge,
   parseMachineGauge,
+  getMachineTotalNeedles,
   planTargetYarnCount,
   adaptThreadingPreservingPattern,
+  planJointNonOverlappingThreadings,
+  evaluateDynamicBarCollisions,
   formatThreadingRuns,
   countExactYarnsForThreading,
   TargetYarnSuggestion,
   ThreadingAdaptMode,
+  JointNonOverlappingPlanResult,
 } from '../utils/fabricCalculator';
 import { SOFT_YARN_PALETTES, SOFT_YARN_SWATCHES } from '../utils/yarnColors';
 import { ALL_GB_IDS } from '../utils/patternTableCalc';
+import {
+  getCachedSavedMachines,
+  subscribeToSavedMachines,
+  saveMachineProfileToCloud,
+  deleteMachineProfileFromCloud,
+  createMachineSlugId,
+} from '../services/machineSyncService';
 
 interface MachineSettingsTabProps {
   machine: MachineProfile;
@@ -34,7 +54,7 @@ interface MachineSettingsTabProps {
   rows: PatternRow[];
   onChangeRows: (rows: PatternRow[]) => void;
   fabricWidthCm?: number;
-  onChangeFabricWidth?: (widthCm: number) => void;
+  onChangeFabricWidth?: (widthCm: number, preserveTotalNeedles?: boolean) => void;
   onNavigateToLogs?: () => void;
 }
 
@@ -167,9 +187,26 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   const [undoSnapshot, setUndoSnapshot] = useState<PlannerUndoSnapshot | null>(null);
   const [previewedRowKey, setPreviewedRowKey] = useState<string | null>(null);
   const [diagramCompareMode, setDiagramCompareMode] = useState<'planned' | 'current'>('planned');
+  const [preventCourseOverlap, setPreventCourseOverlap] = useState<boolean>(true);
+  const [overlapMargin, setOverlapMargin] = useState<0 | 1 | 2>(0);
 
   // Tarak kartlarında gelişmiş görünüm ayarları aç/kapa
   const [expandedVisualGb, setExpandedVisualGb] = useState<Record<string, boolean>>({});
+
+  // Kayıtlı makineler (Firestore + yerel önbellek)
+  const [savedMachines, setSavedMachines] = useState<SavedMachineProfile[]>(() =>
+    getCachedSavedMachines()
+  );
+  const [saveMachineName, setSaveMachineName] = useState<string>(machine.brandModel || '');
+  const [confirmDeleteMachineId, setConfirmDeleteMachineId] = useState<string | null>(null);
+  const [isSavingMachine, setIsSavingMachine] = useState<boolean>(false);
+
+  useEffect(() => {
+    const unsub = subscribeToSavedMachines((list) => {
+      setSavedMachines(list);
+    });
+    return () => unsub();
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -177,10 +214,15 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   };
 
   const handleMachineFieldChange = (field: keyof MachineProfile, value: any) => {
-    onChangeMachine({
+    const nextMachine: MachineProfile = {
       ...machine,
       [field]: value,
-    });
+    };
+    // Fayn değiştiğinde toplam iğneyi En × yeni Fayn ile otomatik güncelle
+    if (field === 'gauge') {
+      nextMachine.totalNeedles = undefined;
+    }
+    onChangeMachine(nextMachine);
   };
 
   const handleWidthCmChange = (rawCm: number) => {
@@ -191,9 +233,10 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       ...machine,
       workingWidthMm: mmVal,
       workingWidthInch: inchVal,
+      totalNeedles: undefined,
     });
     if (onChangeFabricWidth) {
-      onChangeFabricWidth(clampedCm);
+      onChangeFabricWidth(clampedCm, false);
     }
   };
 
@@ -205,13 +248,43 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       ...machine,
       workingWidthMm: mmVal,
       workingWidthInch: clampedInch,
+      totalNeedles: undefined,
     });
     if (onChangeFabricWidth) {
-      onChangeFabricWidth(cmVal);
+      onChangeFabricWidth(cmVal, false);
     }
   };
 
+  const handleTotalNeedlesChange = (exactNeedles: number) => {
+    const clamped = Math.max(1, Math.min(50000, Math.round(exactNeedles)));
+    const gNum = parseMachineGauge(machine.gauge);
+    const inchVal = Math.round((clamped / gNum) * 10) / 10;
+    const cmVal = Math.max(10, Math.min(2000, Math.round((clamped / gNum) * 2.54 * 10) / 10));
+    const mmVal = Math.round(cmVal * 10);
+    onChangeMachine({
+      ...machine,
+      totalNeedles: clamped,
+      workingWidthMm: mmVal,
+      workingWidthInch: inchVal,
+    });
+  };
+
+  const handleResetTotalNeedlesAuto = () => {
+    onChangeMachine({
+      ...machine,
+      totalNeedles: undefined,
+    });
+    showToast('Toplam makine iğnesi En × Fayn hesabına döndürüldü.');
+  };
+
   const handleApplyPreset = (presetId: string) => {
+    if (presetId.startsWith('saved:')) {
+      const savedId = presetId.slice('saved:'.length);
+      const saved = savedMachines.find((m) => m.id === savedId);
+      if (saved) handleApplySavedMachine(saved);
+      return;
+    }
+
     const preset = MACHINE_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     const inchVal = Math.round((preset.widthCm / 2.54) * 10) / 10;
@@ -221,6 +294,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       gauge: preset.gauge,
       workingWidthMm: Math.round(preset.widthCm * 10),
       workingWidthInch: inchVal,
+      totalNeedles: undefined,
       rpm: preset.rpm,
       efficiency: preset.efficiency,
       coursesPerCm: preset.coursesPerCm,
@@ -230,9 +304,75 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       voltageV: preset.voltageV,
     });
     if (onChangeFabricWidth) {
-      onChangeFabricWidth(preset.widthCm);
+      onChangeFabricWidth(preset.widthCm, false);
     }
+    setSaveMachineName(preset.brandModel);
     showToast(`${preset.brandModel} (${preset.widthCm} cm, ${preset.gauge}) uygulandı.`);
+  };
+
+  const handleApplySavedMachine = (saved: SavedMachineProfile) => {
+    const appliedMachine: MachineProfile = {
+      ...machine,
+      ...saved.machine,
+      workingWidthMm: Math.round(saved.widthCm * 10),
+      workingWidthInch: Math.round((saved.widthCm / 2.54) * 10) / 10,
+    };
+    onChangeMachine(appliedMachine);
+    if (onChangeFabricWidth) {
+      onChangeFabricWidth(saved.widthCm, Boolean(saved.machine.totalNeedles));
+    }
+    setSaveMachineName(saved.name);
+    const needles = getMachineTotalNeedles(appliedMachine, saved.widthCm);
+    showToast(`"${saved.name}" (${saved.widthCm} cm · ${needles.toLocaleString('tr-TR')} İğne) uygulandı.`);
+  };
+
+  const handleSaveCurrentMachine = async () => {
+    const cleanName = (saveMachineName.trim() || machine.brandModel?.trim() || 'Özel Makine').slice(0, 120);
+    if (!cleanName || isSavingMachine) return;
+    setIsSavingMachine(true);
+    try {
+      const existing = savedMachines.find(
+        (m) => m.name.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      const nowIso = new Date().toISOString();
+      const profileToSave: SavedMachineProfile = {
+        id: existing ? existing.id : createMachineSlugId(cleanName),
+        name: cleanName,
+        widthCm: effectiveWidthCm,
+        machine: {
+          ...machine,
+          brandModel: cleanName,
+          workingWidthMm: Math.round(effectiveWidthCm * 10),
+          workingWidthInch: effectiveWidthInch,
+          totalNeedles: machineTotalNeedles,
+        },
+        createdAt: existing ? existing.createdAt : nowIso,
+        updatedAt: nowIso,
+      };
+
+      const saved = await saveMachineProfileToCloud(profileToSave);
+      setSavedMachines((prev) => [saved, ...prev.filter((m) => m.id !== saved.id)]);
+      setSaveMachineName(saved.name);
+      showToast(
+        existing
+          ? `"${saved.name}" makinesi güncellendi (${saved.machine.totalNeedles?.toLocaleString('tr-TR')} İğne).`
+          : `"${saved.name}" makinesi kaydedildi (${saved.machine.totalNeedles?.toLocaleString('tr-TR')} İğne).`
+      );
+    } catch {
+      showToast('Makine kaydedilemedi.');
+    } finally {
+      setIsSavingMachine(false);
+    }
+  };
+
+  const handleDeleteSavedMachine = async (id: string) => {
+    const target = savedMachines.find((m) => m.id === id);
+    setSavedMachines((prev) => prev.filter((m) => m.id !== id));
+    setConfirmDeleteMachineId(null);
+    await deleteMachineProfileFromCloud(id);
+    if (target) {
+      showToast(`"${target.name}" silindi.`);
+    }
   };
 
   const handleSafetyChange = (field: keyof SafetyConfig, value: any) => {
@@ -278,11 +418,19 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   const effectiveWidthCm =
     fabricWidthCm || (machine.workingWidthMm ? machine.workingWidthMm / 10 : 410);
   const effectiveWidthInch = Math.round((effectiveWidthCm / 2.54) * 10) / 10;
-  const machineTotalNeedles = Math.max(1, Math.round((effectiveWidthCm / 2.54) * gaugeNumber));
+  const isManualTotalNeedles = Boolean(
+    machine.totalNeedles && Number.isFinite(machine.totalNeedles) && machine.totalNeedles > 0
+  );
+  const machineTotalNeedles = getMachineTotalNeedles(machine, effectiveWidthCm);
   const selvageNeedles = Math.max(0, Math.round(machine.selvageNeedles || 0));
   const usableNeedles = Math.max(1, machineTotalNeedles - selvageNeedles);
   const needlesPerCm = Math.round((gaugeNumber / 2.54) * 100) / 100;
   const beamSections = Math.max(1, Math.round(machine.beamSections || 4));
+
+  const [totalNeedlesDraft, setTotalNeedlesDraft] = useState<string>(String(machineTotalNeedles));
+  useEffect(() => {
+    setTotalNeedlesDraft(String(machineTotalNeedles));
+  }, [machineTotalNeedles]);
 
   const metersPerHour = useMemo(() => {
     const rpm = Math.max(1, machine.rpm || 750);
@@ -351,8 +499,31 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     });
   };
 
+  const partialActiveGbIds = useMemo(
+    () =>
+      activeGbIds.filter((id) => {
+        const m = gbMetricsMap[id];
+        return m && m.threadingInCount > 0 && m.threadingOutCount > 0;
+      }),
+    [activeGbIds, gbMetricsMap]
+  );
+
+  const hasFullGroundBar =
+    partialActiveGbIds.length > 0 && partialActiveGbIds.length < activeGbIds.length;
+
+  const isPartialOnlySelected =
+    hasFullGroundBar &&
+    partialActiveGbIds.length === effectiveSelectedGbs.length &&
+    partialActiveGbIds.every((id) => effectiveSelectedGbs.includes(id));
+
   const handleSelectAllActiveGbs = () => {
     setSelectedPlannerGbs(activeGbIds.length > 0 ? [...activeGbIds] : [...ALL_GB_IDS]);
+  };
+
+  const handleSelectPatternOnlyGbs = () => {
+    if (partialActiveGbIds.length > 0) {
+      setSelectedPlannerGbs([...partialActiveGbIds]);
+    }
   };
 
   // Referans tarak: seçili taraklar içinde çok-iğneli blok deseni olan ilk tarak, yoksa ilk seçili tarak
@@ -389,6 +560,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
         adaptMode: plannerAdaptMode,
         beamSections,
         sortDirection,
+        totalNeedlesOverride: machineTotalNeedles,
       }),
     [
       targetYarnInput,
@@ -404,6 +576,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       plannerAdaptMode,
       beamSections,
       sortDirection,
+      machineTotalNeedles,
     ]
   );
 
@@ -423,6 +596,71 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     return activeSuggestions.find((s) => s.isClosest) || activeSuggestions[0];
   }, [activeSuggestions, previewedRowKey]);
 
+  // Seçili olmayan aktif kısmi desen tarakları (%100 full zemin tarakları hariç) sabit engel olarak alınır
+  const getFixedPartialBars = useMemo(() => {
+    return (repeatWidth: number) => {
+      const list: Array<{ id: GuideBarId; threadingArray: boolean[] }> = [];
+      for (const id of ALL_GB_IDS) {
+        if (effectiveSelectedGbs.includes(id)) continue;
+        const gb = guideBars[id];
+        if (!gb?.active) continue;
+        const raw = gb.threadingArray;
+        const normalized = Array.from({ length: repeatWidth }, (_, i) => {
+          if (Array.isArray(raw) && typeof raw[i] === 'boolean') return raw[i];
+          if (Array.isArray(raw) && raw.length > 0) return Boolean(raw[i % raw.length]);
+          return i % 2 === 0;
+        });
+        const filled = normalized.filter(Boolean).length;
+        // %100 dolu zemin tarağı veya tamamen boş tarak diğer desen taraklarını bloklamamalı
+        if (filled > 0 && filled < repeatWidth) {
+          list.push({ id, threadingArray: normalized });
+        }
+      }
+      return list;
+    };
+  }, [guideBars, effectiveSelectedGbs]);
+
+  const existingThreadingsMap = useMemo(() => {
+    const map: Partial<Record<GuideBarId, boolean[] | undefined>> = {};
+    ALL_GB_IDS.forEach((id) => {
+      map[id] = guideBars[id]?.threadingArray;
+    });
+    return map;
+  }, [guideBars]);
+
+  // Her öneri satırı için tüm kurs atlamalarını hesaba katan çakışmasız ortak taar planı
+  const jointPlansByRowKey = useMemo(() => {
+    const map = new Map<string, JointNonOverlappingPlanResult>();
+    if (!preventCourseOverlap) return map;
+
+    for (const sug of activeSuggestions) {
+      const key = `${sug.repeatWidth}-${sug.filledCount}`;
+      if (map.has(key)) continue;
+      const fixedBars = getFixedPartialBars(sug.repeatWidth);
+      const plan = planJointNonOverlappingThreadings({
+        targetBarIds: effectiveSelectedGbs,
+        fixedBarThreadings: fixedBars,
+        existingThreadings: existingThreadingsMap,
+        rows,
+        repeatWidth: sug.repeatWidth,
+        targetFilledCount: sug.filledCount,
+        adaptMode: plannerAdaptMode,
+        extraMargin: overlapMargin,
+      });
+      map.set(key, plan);
+    }
+    return map;
+  }, [
+    preventCourseOverlap,
+    activeSuggestions,
+    getFixedPartialBars,
+    effectiveSelectedGbs,
+    existingThreadingsMap,
+    rows,
+    plannerAdaptMode,
+    overlapMargin,
+  ]);
+
   // Detaylı Birleşik Taar Şeması: tüm aktif taraklar (ve manuel seçili taraklar)
   const diagramData = useMemo(() => {
     const barIds = ALL_GB_IDS.filter(
@@ -433,7 +671,24 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
         ? previewedSuggestion.repeatWidth
         : currentRepeatWidth;
 
-    const bars = barIds.map((gbId) => {
+    const previewJointPlan =
+      diagramCompareMode === 'planned' && preventCourseOverlap && previewedSuggestion
+        ? jointPlansByRowKey.get(
+            `${previewedSuggestion.repeatWidth}-${previewedSuggestion.filledCount}`
+          ) ||
+          planJointNonOverlappingThreadings({
+            targetBarIds: effectiveSelectedGbs,
+            fixedBarThreadings: getFixedPartialBars(repeatWidth),
+            existingThreadings: existingThreadingsMap,
+            rows,
+            repeatWidth,
+            targetFilledCount: previewedSuggestion.filledCount,
+            adaptMode: plannerAdaptMode,
+            extraMargin: overlapMargin,
+          })
+        : null;
+
+    const rawBars = barIds.map((gbId) => {
       const gb = guideBars[gbId];
       const m = gbMetricsMap[gbId];
       const barMoveDeduct = machine.deductMovementSpan && m ? m.movementSpan : 0;
@@ -443,12 +698,16 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
 
       let threadingArray: boolean[];
       if (willUpdate && previewedSuggestion) {
-        threadingArray = adaptThreadingPreservingPattern(
-          gb.threadingArray,
-          repeatWidth,
-          previewedSuggestion.filledCount,
-          plannerAdaptMode
-        ).threadingArray;
+        if (previewJointPlan && previewJointPlan.threadings[gbId]) {
+          threadingArray = previewJointPlan.threadings[gbId]!;
+        } else {
+          threadingArray = adaptThreadingPreservingPattern(
+            gb.threadingArray,
+            repeatWidth,
+            previewedSuggestion.filledCount,
+            plannerAdaptMode
+          ).threadingArray;
+        }
       } else {
         const raw = gb.threadingArray;
         threadingArray = Array.from({ length: repeatWidth }, (_, i) => {
@@ -478,6 +737,22 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       };
     });
 
+    // Tüm kurslar boyunca desen tarakları arasındaki gerçek üst üste binme kontrolü (%100 full zemin hariç)
+    const partialBarsForCheck = rawBars
+      .filter((b) => b.filledCount > 0 && b.filledCount < repeatWidth)
+      .map((b) => ({ id: b.gbId, threadingArray: b.threadingArray }));
+
+    const collisionReport = evaluateDynamicBarCollisions(
+      partialBarsForCheck,
+      rows,
+      repeatWidth
+    );
+
+    const bars = rawBars.map((b) => ({
+      ...b,
+      collidingNeedles: collisionReport.taarIndexCollides[b.gbId] || [],
+    }));
+
     const combinedCoverage: Array<{ count: number; barNames: GuideBarId[] }> = Array.from(
       { length: repeatWidth },
       (_, i) => {
@@ -498,6 +773,8 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       combinedCoverage,
       coveredNeedles,
       totalTel,
+      checkedBarCount: partialBarsForCheck.length,
+      collisionReport,
     };
   }, [
     guideBars,
@@ -510,6 +787,12 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     machineTotalNeedles,
     selvageNeedles,
     plannerAdaptMode,
+    preventCourseOverlap,
+    jointPlansByRowKey,
+    getFixedPartialBars,
+    existingThreadingsMap,
+    rows,
+    overlapMargin,
   ]);
 
   const handleApplySuggestion = (sug: TargetYarnSuggestion) => {
@@ -534,21 +817,51 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       });
     }
 
-    effectiveSelectedGbs.forEach((gbId) => {
+    const rowKey = `${sug.repeatWidth}-${sug.filledCount}`;
+    const jointPlan = preventCourseOverlap
+      ? jointPlansByRowKey.get(rowKey) ||
+        planJointNonOverlappingThreadings({
+          targetBarIds: effectiveSelectedGbs,
+          fixedBarThreadings: getFixedPartialBars(sug.repeatWidth),
+          existingThreadings: existingThreadingsMap,
+          rows,
+          repeatWidth: sug.repeatWidth,
+          targetFilledCount: sug.filledCount,
+          adaptMode: plannerAdaptMode,
+          extraMargin: overlapMargin,
+        })
+      : null;
+
+    let appliedTel = sug.actualYarnCount;
+    let appliedSummary = sug.runSummary;
+
+    effectiveSelectedGbs.forEach((gbId, idx) => {
       const gb = guideBars[gbId];
       if (!gb) return;
-      const adapted = adaptThreadingPreservingPattern(
-        gb.threadingArray,
-        sug.repeatWidth,
-        sug.filledCount,
-        plannerAdaptMode
-      );
-      const runText = formatThreadingRuns(adapted.threadingArray);
+      const nextThreading =
+        jointPlan && jointPlan.threadings[gbId]
+          ? [...jointPlan.threadings[gbId]!]
+          : [
+              ...adaptThreadingPreservingPattern(
+                gb.threadingArray,
+                sug.repeatWidth,
+                sug.filledCount,
+                plannerAdaptMode
+              ).threadingArray,
+            ];
+      const runText = formatThreadingRuns(nextThreading);
+      if (idx === 0) {
+        appliedSummary = runText;
+        appliedTel = countExactYarnsForThreading(
+          nextThreading,
+          targetYarnPlan.usableNeedles
+        ).exactYarnCount;
+      }
       onChangeGuideBar(gbId, {
         ...gb,
         active: true,
         threading: runText,
-        threadingArray: [...adapted.threadingArray],
+        threadingArray: nextThreading,
       });
     });
 
@@ -556,8 +869,13 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       effectiveSelectedGbs.length === 1
         ? effectiveSelectedGbs[0]
         : `${effectiveSelectedGbs.length} tarak (${effectiveSelectedGbs.join(', ')})`;
+    const overlapNote = jointPlan
+      ? jointPlan.collisionReport.totalCollisions === 0
+        ? ' · Tüm kurslarda çakışmasız'
+        : ''
+      : '';
     showToast(
-      `${targetLabel} güncellendi: %${sug.fillPercent} doluluk (${sug.runSummary}) → ~${sug.actualYarnCount.toLocaleString('tr-TR')} Tel/tarak.`
+      `${targetLabel} güncellendi (${appliedSummary}) → ~${appliedTel.toLocaleString('tr-TR')} Tel/tarak${overlapNote}.`
     );
   };
 
@@ -598,14 +916,24 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   };
 
   const matchedPresetId = useMemo(() => {
+    const matchedSaved = savedMachines.find(
+      (s) =>
+        s.name === machine.brandModel &&
+        s.machine.gauge === machine.gauge &&
+        Math.abs(s.widthCm - effectiveWidthCm) < 0.6 &&
+        getMachineTotalNeedles(s.machine, s.widthCm) === machineTotalNeedles
+    );
+    if (matchedSaved) return `saved:${matchedSaved.id}`;
+
     const found = MACHINE_PRESETS.find(
       (p) =>
         p.gauge === machine.gauge &&
         Math.abs(p.widthCm - effectiveWidthCm) < 0.6 &&
-        p.brandModel === machine.brandModel
+        p.brandModel === machine.brandModel &&
+        !isManualTotalNeedles
     );
     return found ? found.id : '';
-  }, [machine.gauge, machine.brandModel, effectiveWidthCm]);
+  }, [savedMachines, machine.gauge, machine.brandModel, effectiveWidthCm, machineTotalNeedles, isManualTotalNeedles]);
 
   return (
     <div className="w-full max-w-6xl mx-auto px-2 sm:px-4 py-2.5 sm:py-3 space-y-3 sm:space-y-4">
@@ -759,10 +1087,10 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {/* Hazır Makine Profili */}
+              {/* Kayıtlı & Hazır Makine Profili */}
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Hazır Makine Profili
+                  Makine Profili Seç
                 </label>
                 <select
                   value={matchedPresetId}
@@ -772,12 +1100,76 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                   className="w-full h-10 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-sm text-white focus:outline-none focus:border-blue-500 cursor-pointer"
                 >
                   <option value="">Özel Ayarlar...</option>
-                  {MACHINE_PRESETS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
+                  {savedMachines.length > 0 && (
+                    <optgroup label="Kayıtlı Makinelerim">
+                      {savedMachines.map((sm) => {
+                        const nCount = getMachineTotalNeedles(sm.machine, sm.widthCm);
+                        return (
+                          <option key={sm.id} value={`saved:${sm.id}`}>
+                            {sm.name} — {sm.widthCm} cm · {sm.machine.gauge} · {nCount.toLocaleString('tr-TR')} İğne
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  )}
+                  <optgroup label="Hazır Makineler">
+                    {MACHINE_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
+              </div>
+
+              {/* Toplam Makine İğnesi (Doğrudan Düzenlenebilir) */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-medium text-slate-300">
+                    Toplam Makine İğnesi
+                  </label>
+                  {isManualTotalNeedles ? (
+                    <button
+                      type="button"
+                      onClick={handleResetTotalNeedlesAuto}
+                      className="text-[11px] text-blue-400 hover:text-blue-300 font-medium cursor-pointer"
+                      title="En × Fayn hesabına dön"
+                    >
+                      Otomatik yap
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-slate-500">En × Fayn</span>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={totalNeedlesDraft}
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(/[^\d]/g, '');
+                    setTotalNeedlesDraft(raw);
+                    const parsed = parseInt(raw, 10);
+                    if (!Number.isNaN(parsed) && parsed >= 50 && parsed <= 50000) {
+                      handleTotalNeedlesChange(parsed);
+                    }
+                  }}
+                  onBlur={() => {
+                    const parsed = parseInt(totalNeedlesDraft, 10);
+                    if (Number.isNaN(parsed) || parsed < 1) {
+                      setTotalNeedlesDraft(String(machineTotalNeedles));
+                      return;
+                    }
+                    const clamped = Math.max(1, Math.min(50000, parsed));
+                    setTotalNeedlesDraft(String(clamped));
+                    if (clamped !== machineTotalNeedles) {
+                      handleTotalNeedlesChange(clamped);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                  }}
+                  className="w-full h-10 bg-[#0B0F17] border border-emerald-500/60 rounded-md px-3 text-sm font-mono font-bold text-emerald-300 tabular-nums focus:outline-none focus:border-emerald-400"
+                />
               </div>
 
               {/* Makine Eni (cm) */}
@@ -788,7 +1180,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                     {Math.round(effectiveWidthCm * 10)} mm
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <input
                     type="number"
                     min="10"
@@ -865,7 +1257,10 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                 <input
                   type="text"
                   value={machine.brandModel || ''}
-                  onChange={(e) => handleMachineFieldChange('brandModel', e.target.value)}
+                  onChange={(e) => {
+                    handleMachineFieldChange('brandModel', e.target.value);
+                    setSaveMachineName(e.target.value);
+                  }}
                   className="w-full h-10 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-sm text-white focus:outline-none focus:border-blue-500"
                 />
               </div>
@@ -1114,6 +1509,115 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
               </div>
             </div>
           </section>
+
+          {/* Makine Kaydet & Kayıtlı Makineler */}
+          <section className="bg-[#111827] border border-slate-800 rounded-lg p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
+              <div className="flex items-baseline gap-2.5">
+                <h2 className="text-sm font-semibold text-white">Kayıtlı Makineler</h2>
+                <span className="text-xs font-mono text-slate-400 tabular-nums">
+                  {effectiveWidthCm} cm · {machine.gauge || 'E22'} · {machineTotalNeedles.toLocaleString('tr-TR')} İğne
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <input
+                  type="text"
+                  value={saveMachineName}
+                  onChange={(e) => setSaveMachineName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveCurrentMachine();
+                  }}
+                  placeholder="Makine adı..."
+                  maxLength={120}
+                  className="flex-1 sm:w-56 h-10 sm:h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                />
+                <button
+                  type="button"
+                  disabled={isSavingMachine}
+                  onClick={handleSaveCurrentMachine}
+                  className="h-10 sm:h-9 px-3.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" />
+                  <span>{isSavingMachine ? 'Kaydediliyor...' : 'Makineyi Kaydet'}</span>
+                </button>
+              </div>
+            </div>
+
+            {savedMachines.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                Henüz kayıtlı makine yok. Yukarıdan isim yazıp mevcut ayarları kaydedebilirsiniz.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {savedMachines.map((sm) => {
+                  const smNeedles = getMachineTotalNeedles(sm.machine, sm.widthCm);
+                  const isCurrent = matchedPresetId === `saved:${sm.id}`;
+                  return (
+                    <div
+                      key={sm.id}
+                      className={`rounded-lg border p-3 flex items-center justify-between gap-2 transition-colors ${
+                        isCurrent
+                          ? 'bg-blue-950/25 border-blue-500'
+                          : 'bg-[#0B0F17] border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate" title={sm.name}>
+                          {sm.name}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-400 tabular-nums mt-0.5 truncate">
+                          {smNeedles.toLocaleString('tr-TR')} İğne · {sm.widthCm} cm · {sm.machine.gauge}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {confirmDeleteMachineId === sm.id ? (
+                          <div className="flex items-center gap-1 bg-rose-950/90 border border-rose-700 rounded-md px-2 h-8">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSavedMachine(sm.id)}
+                              className="text-xs font-bold text-rose-200 hover:text-white cursor-pointer"
+                            >
+                              Sil
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteMachineId(null)}
+                              className="text-xs text-slate-300 hover:text-white pl-1.5 border-l border-rose-800 cursor-pointer"
+                            >
+                              İptal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteMachineId(sm.id)}
+                            title="Sil"
+                            className="w-8 h-8 flex items-center justify-center rounded-md border border-slate-800 text-slate-400 hover:text-rose-400 hover:border-slate-700 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleApplySavedMachine(sm)}
+                          className={`h-8 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            isCurrent
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white'
+                          }`}
+                        >
+                          {isCurrent ? 'Aktif' : 'Uygula'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </div>
       )}
 
@@ -1255,53 +1759,109 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
               )}
             </div>
 
-            {/* Uygulanacak Taraklar — Varsayılan Tümü Seçili */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="text-xs font-medium text-slate-400 mr-1">Uygulanacak Taraklar:</span>
-              <button
-                type="button"
-                onClick={handleSelectAllActiveGbs}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                  isAllActiveSelected
-                    ? 'bg-blue-600 text-white border-blue-500'
-                    : 'bg-[#0B0F17] text-slate-300 border-slate-700 hover:text-white'
-                }`}
-              >
-                Tümü ({activeGbIds.length})
-              </button>
-              {ALL_GB_IDS.map((gbId) => {
-                const gb = guideBars[gbId];
-                const m = gbMetricsMap[gbId];
-                const isSelected = effectiveSelectedGbs.includes(gbId);
-                return (
+            {/* Uygulanacak Taraklar + Çakışma Önleme Kontrolü */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-medium text-slate-400 mr-1">Uygulanacak Taraklar:</span>
+                <button
+                  type="button"
+                  onClick={handleSelectAllActiveGbs}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                    isAllActiveSelected
+                      ? 'bg-blue-600 text-white border-blue-500'
+                      : 'bg-[#0B0F17] text-slate-300 border-slate-700 hover:text-white'
+                  }`}
+                >
+                  Tümü ({activeGbIds.length})
+                </button>
+                {hasFullGroundBar && (
                   <button
-                    key={gbId}
                     type="button"
-                    onClick={() => togglePlannerGb(gbId)}
-                    className={`px-2.5 py-1.5 rounded-md text-xs font-mono border inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                      isSelected
-                        ? 'bg-slate-800 text-white border-blue-500/80 font-semibold'
-                        : 'bg-[#0B0F17] text-slate-400 border-slate-800 hover:text-slate-200'
-                    } ${!gb?.active ? 'opacity-55' : ''}`}
-                    title={
-                      gb?.active && m
-                        ? `${gbId}: ${m.requiredYarnCount} Tel (${gb.threading || 'Full'})`
-                        : `${gbId} (Pasif)`
-                    }
+                    onClick={handleSelectPatternOnlyGbs}
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                      isPartialOnlySelected
+                        ? 'bg-blue-600 text-white border-blue-500'
+                        : 'bg-[#0B0F17] text-slate-300 border-slate-700 hover:text-white'
+                    }`}
+                    title="Full zemin tarağını hariç tutup sadece desen taraklarını seç"
                   >
-                    <span
-                      className="w-2 h-2 rounded-xs shrink-0"
-                      style={{ backgroundColor: gb?.color || '#6E9AC8' }}
-                    />
-                    <span>{gbId}</span>
-                    {gb?.active && m && (
-                      <span className="text-[11px] text-slate-400 font-normal">
-                        {m.requiredYarnCount}T
-                      </span>
-                    )}
+                    Desen ({partialActiveGbIds.length})
                   </button>
-                );
-              })}
+                )}
+                {ALL_GB_IDS.map((gbId) => {
+                  const gb = guideBars[gbId];
+                  const m = gbMetricsMap[gbId];
+                  const isSelected = effectiveSelectedGbs.includes(gbId);
+                  return (
+                    <button
+                      key={gbId}
+                      type="button"
+                      onClick={() => togglePlannerGb(gbId)}
+                      className={`px-2.5 py-1.5 rounded-md text-xs font-mono border inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                        isSelected
+                          ? 'bg-slate-800 text-white border-blue-500/80 font-semibold'
+                          : 'bg-[#0B0F17] text-slate-400 border-slate-800 hover:text-slate-200'
+                      } ${!gb?.active ? 'opacity-55' : ''}`}
+                      title={
+                        gb?.active && m
+                          ? `${gbId}: ${m.requiredYarnCount} Tel (${gb.threading || 'Full'})`
+                          : `${gbId} (Pasif)`
+                      }
+                    >
+                      <span
+                        className="w-2 h-2 rounded-xs shrink-0"
+                        style={{ backgroundColor: gb?.color || '#6E9AC8' }}
+                      />
+                      <span>{gbId}</span>
+                      {gb?.active && m && (
+                        <span className="text-[11px] text-slate-400 font-normal">
+                          {m.requiredYarnCount}T
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {plannerMode !== 'width' && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPreventCourseOverlap((prev) => !prev)}
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      preventCourseOverlap
+                        ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500/60'
+                        : 'bg-[#0B0F17] text-slate-400 border-slate-700 hover:text-slate-200'
+                    }`}
+                    title="Alt kurslardaki tarak atlamaları dahil üst üste binmeyi otomatik engelle"
+                  >
+                    <Check className={`w-3.5 h-3.5 ${preventCourseOverlap ? 'opacity-100' : 'opacity-35'}`} />
+                    <span>Çakışmasız (Atlamalar Dahil)</span>
+                  </button>
+
+                  {preventCourseOverlap && (
+                    <div
+                      className="inline-flex p-0.5 bg-[#0B0F17] border border-slate-800 rounded-md gap-0.5"
+                      title="Taraklar arası ek emniyet boşluğu"
+                    >
+                      {([0, 1, 2] as const).map((mVal) => (
+                        <button
+                          key={mVal}
+                          type="button"
+                          onClick={() => setOverlapMargin(mVal)}
+                          className={`px-2 py-1 rounded text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                            overlapMargin === mVal
+                              ? 'bg-slate-700 text-white font-semibold'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {mVal === 0 ? '0İ' : `+${mVal}İ`}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1375,12 +1935,47 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-800/70 font-mono tabular-nums">
                   {activeSuggestions.map((sug, idx) => {
-                    const isExact = sug.diff === 0;
                     const rowKey = `${sug.repeatWidth}-${sug.filledCount}`;
+                    const jointPlan = preventCourseOverlap ? jointPlansByRowKey.get(rowKey) : undefined;
+                    const primaryBarId = effectiveSelectedGbs[0] || referenceGbId;
+                    const primaryArr =
+                      (jointPlan && jointPlan.threadings[primaryBarId]) || sug.threadingArray;
+                    const displayFilled = jointPlan ? jointPlan.effectiveFilledPerBar : sug.filledCount;
+                    const displayEmpty = Math.max(0, sug.repeatWidth - displayFilled);
+                    const displayFillPercent =
+                      Math.round((displayFilled / Math.max(1, sug.repeatWidth)) * 1000) / 10;
+                    const displayTel = jointPlan
+                      ? countExactYarnsForThreading(primaryArr, targetYarnPlan.usableNeedles)
+                          .exactYarnCount
+                      : sug.actualYarnCount;
+                    const displayDiff = displayTel - targetYarnPlan.targetYarnCount;
+                    const displayAbsDiff = Math.abs(displayDiff);
+                    const displayBeamYarns = Math.round((displayTel / beamSections) * 10) / 10;
+                    const displayRunSummary = jointPlan
+                      ? formatThreadingRuns(primaryArr)
+                      : sug.runSummary;
+                    const isExact = displayDiff === 0;
+                    const isCappedForOverlap = Boolean(jointPlan && !jointPlan.allHitTarget);
                     const isPreviewed =
                       previewedSuggestion &&
                       previewedSuggestion.repeatWidth === sug.repeatWidth &&
                       previewedSuggestion.filledCount === sug.filledCount;
+
+                    const previewBarsForRow =
+                      jointPlan && effectiveSelectedGbs.length > 1
+                        ? effectiveSelectedGbs.slice(0, 4).map((gbId) => ({
+                            gbId,
+                            color: guideBars[gbId]?.color || '#34d399',
+                            arr: jointPlan.threadings[gbId] || primaryArr,
+                          }))
+                        : [
+                            {
+                              gbId: primaryBarId,
+                              color: '#34d399',
+                              arr: primaryArr,
+                            },
+                          ];
+
                     return (
                       <tr
                         key={`${rowKey}-${idx}`}
@@ -1403,20 +1998,28 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                                 sug.isClosest ? 'text-emerald-300' : 'text-white'
                               }`}
                             >
-                              %{sug.fillPercent.toFixed(1)}
+                              %{displayFillPercent.toFixed(1)}
                             </span>
-                            {sug.isClosest && (
+                            {sug.isClosest && !isCappedForOverlap && (
                               <span className="text-[11px] font-sans font-semibold text-emerald-400">
                                 {isExact ? 'Tam İsabet' : 'En Yakın'}
+                              </span>
+                            )}
+                            {isCappedForOverlap && (
+                              <span
+                                className="text-[11px] font-sans font-medium text-amber-300"
+                                title={`Bu raporda ${effectiveSelectedGbs.length} tarak atlamalarla birlikte en fazla ${displayFilled}D çakışmasız sığıyor`}
+                              >
+                                Çakışmasız Sınır
                               </span>
                             )}
                           </div>
                         </td>
 
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className="text-emerald-400 font-semibold">{sug.filledCount}D</span>
+                          <span className="text-emerald-400 font-semibold">{displayFilled}D</span>
                           <span className="text-slate-500"> / </span>
-                          <span className="text-slate-300">{sug.emptyCount}B</span>
+                          <span className="text-slate-300">{displayEmpty}B</span>
                         </td>
 
                         <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
@@ -1424,7 +2027,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                         </td>
 
                         <td className="py-2.5 px-3 text-right font-bold text-white whitespace-nowrap">
-                          {sug.actualYarnCount.toLocaleString('tr-TR')}
+                          {displayTel.toLocaleString('tr-TR')}
                         </td>
 
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
@@ -1433,14 +2036,14 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                           ) : (
                             <span
                               className={
-                                sug.absDiff <= 5
+                                displayAbsDiff <= 5
                                   ? 'text-emerald-300 font-semibold'
-                                  : sug.absDiff <= 40
+                                  : displayAbsDiff <= 40
                                   ? 'text-amber-300'
                                   : 'text-slate-400'
                               }
                             >
-                              {sug.diff > 0 ? `+${sug.diff}` : sug.diff}
+                              {displayDiff > 0 ? `+${displayDiff}` : displayDiff}
                             </span>
                           )}
                         </td>
@@ -1448,26 +2051,31 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                         <td className="py-2.5 px-3 hidden sm:table-cell">
                           <div className="flex items-center gap-2.5">
                             <span className="text-slate-200 text-[11px] whitespace-nowrap min-w-[105px]">
-                              {sug.runSummary}
+                              {displayRunSummary}
                             </span>
                             <div
-                              className="w-32 h-2.5 rounded-[2px] overflow-hidden bg-slate-800 flex shrink-0"
-                              title={`Detay şemada görmek için satıra tıklayın · ${sug.runSummary}`}
+                              className="w-32 rounded-[2px] overflow-hidden bg-slate-800/90 flex flex-col gap-[1px] p-[1px] shrink-0"
+                              title={`Detay şemada görmek için satıra tıklayın · ${displayRunSummary}`}
                             >
-                              {sug.threadingArray.map((filled, i) => (
-                                <span
-                                  key={i}
-                                  className={`flex-1 h-full ${
-                                    filled ? 'bg-emerald-400' : 'bg-transparent'
-                                  }`}
-                                />
+                              {previewBarsForRow.map((pb) => (
+                                <div key={pb.gbId} className="w-full h-1.5 flex">
+                                  {pb.arr.map((filled, i) => (
+                                    <span
+                                      key={i}
+                                      className="flex-1 h-full"
+                                      style={{
+                                        backgroundColor: filled ? pb.color : 'transparent',
+                                      }}
+                                    />
+                                  ))}
+                                </div>
                               ))}
                             </div>
                           </div>
                         </td>
 
                         <td className="py-2.5 px-3 text-right text-slate-400 hidden lg:table-cell whitespace-nowrap">
-                          {sug.yarnsPerBeamSection}
+                          {displayBeamYarns}
                         </td>
 
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
@@ -1585,6 +2193,27 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                     <span>
                       Örtülen İğne: <strong className="text-emerald-400">{diagramData.coveredNeedles}/{diagramData.repeatWidth}</strong>
                     </span>
+                    {diagramData.checkedBarCount >= 2 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        {diagramData.collisionReport.totalCollisions === 0 ? (
+                          <span className="font-sans font-semibold text-emerald-400">
+                            ✓ {Math.max(1, diagramData.collisionReport.totalCourses)} kursta çakışma yok
+                          </span>
+                        ) : (
+                          <span className="font-sans font-semibold text-rose-400">
+                            ⚠ {diagramData.collisionReport.collidingCourses}/{Math.max(1, diagramData.collisionReport.totalCourses)} kursta üst üste biniyor
+                            {diagramData.collisionReport.pairCollisions.length > 0 && (
+                              <span className="font-mono font-normal text-rose-300/90 ml-1">
+                                ({diagramData.collisionReport.pairCollisions
+                                  .map((p) => `${p.barA}-${p.barB}`)
+                                  .join(', ')})
+                              </span>
+                            )}
+                          </span>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -1693,17 +2322,26 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                           {bar.threadingArray.map((filled, i) => {
                             const num = i + 1;
                             const isFifth = num % 5 === 0 && num < diagramData.repeatWidth;
+                            const hasCourseConflict = Boolean(filled && bar.collidingNeedles[i]);
                             return (
                               <div
                                 key={i}
-                                title={`${bar.gbId} · İğne ${num} · ${filled ? 'DOLU' : 'BOŞ'} (${bar.runSummary})`}
-                                className={`flex-1 min-w-[10px] h-5 rounded-[2px] transition-opacity ${
+                                title={
+                                  hasCourseConflict
+                                    ? `${bar.gbId} · İğne ${num} · DOLU — ⚠ Alt kurs atlamalarında başka tarakla üst üste biniyor`
+                                    : `${bar.gbId} · İğne ${num} · ${filled ? 'DOLU' : 'BOŞ'} (${bar.runSummary})`
+                                }
+                                className={`flex-1 min-w-[10px] h-5 rounded-[2px] transition-opacity relative ${
                                   isFifth ? 'mr-[3px]' : ''
-                                }`}
+                                } ${hasCourseConflict ? 'ring-1 ring-rose-400' : ''}`}
                                 style={{
                                   backgroundColor: filled ? bar.color : '#161f30',
                                   opacity: filled ? 0.92 : 0.7,
-                                  boxShadow: filled ? 'inset 0 0 0 1px rgba(255,255,255,0.14)' : 'inset 0 0 0 1px rgba(51,65,85,0.35)',
+                                  boxShadow: hasCourseConflict
+                                    ? 'inset 0 0 0 1px rgba(251,113,133,0.95)'
+                                    : filled
+                                    ? 'inset 0 0 0 1px rgba(255,255,255,0.14)'
+                                    : 'inset 0 0 0 1px rgba(51,65,85,0.35)',
                                 }}
                               />
                             );

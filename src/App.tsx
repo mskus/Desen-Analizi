@@ -332,7 +332,7 @@ export default function App() {
     }));
   };
 
-  const handleChangeFabricWidth = (widthCm: number) => {
+  const handleChangeFabricWidth = (widthCm: number, preserveTotalNeedles = false) => {
     const safeCm = Math.max(10, Math.min(2000, Math.round(widthCm * 10) / 10));
     setFabricWidthCm(safeCm);
     setCurrentPattern((prev) => ({
@@ -341,6 +341,7 @@ export default function App() {
         ...prev.machine,
         workingWidthMm: Math.round(safeCm * 10),
         workingWidthInch: Math.round((safeCm / 2.54) * 10) / 10,
+        ...(preserveTotalNeedles ? {} : { totalNeedles: undefined }),
       },
     }));
   };
