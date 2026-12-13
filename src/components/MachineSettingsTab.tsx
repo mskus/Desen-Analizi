@@ -1,25 +1,25 @@
 import React, { useState, useMemo } from 'react';
 import { MachineProfile, GuideBarConfig, GuideBarId, SafetyConfig, PatternRow } from '../types';
 import {
-  ShieldCheck,
   Check,
-  Sliders,
   Lock,
-  Palette,
-  Cpu,
-  Target,
-  Ruler,
-  Wand2,
   AlertTriangle,
-  Gauge,
+  ArrowUpDown,
+  RotateCcw,
+  ChevronDown,
+  ChevronUp,
+  ArrowRight,
 } from 'lucide-react';
 import {
   calculateGuideBarMetrics,
   GuideBarCalcBadge,
   parseMachineGauge,
   planTargetYarnCount,
-  ThreadingDistributionStyle,
+  adaptThreadingPreservingPattern,
+  formatThreadingRuns,
+  countExactYarnsForThreading,
   TargetYarnSuggestion,
+  ThreadingAdaptMode,
 } from '../utils/fabricCalculator';
 import { SOFT_YARN_PALETTES, SOFT_YARN_SWATCHES } from '../utils/yarnColors';
 import { ALL_GB_IDS } from '../utils/patternTableCalc';
@@ -56,7 +56,7 @@ interface MachinePreset {
 const MACHINE_PRESETS: MachinePreset[] = [
   {
     id: 'hrd6-410',
-    label: 'HRD6-EL 410 cm (E22)',
+    label: 'Run Yuan HRD6-EL — 410 cm (E22)',
     brandModel: 'Run Yuan HRD6-EL',
     gauge: 'E22',
     widthCm: 410,
@@ -70,7 +70,7 @@ const MACHINE_PRESETS: MachinePreset[] = [
   },
   {
     id: 'hrd6-186',
-    label: 'HRD6-EL 186" / 472 cm (E22)',
+    label: 'Run Yuan HRD6-EL 186" — 472.4 cm (E22)',
     brandModel: 'Run Yuan HRD6-EL 186"',
     gauge: 'E22',
     widthCm: 472.4,
@@ -84,7 +84,7 @@ const MACHINE_PRESETS: MachinePreset[] = [
   },
   {
     id: 'hrd6-160',
-    label: 'HRD6-EL 160" / 406 cm (E22)',
+    label: 'Run Yuan HRD6-EL 160" — 406.4 cm (E22)',
     brandModel: 'Run Yuan HRD6-EL 160"',
     gauge: 'E22',
     widthCm: 406.4,
@@ -98,7 +98,7 @@ const MACHINE_PRESETS: MachinePreset[] = [
   },
   {
     id: 'raschel-130',
-    label: 'Raşel 130" / 330 cm (E28)',
+    label: 'Raşel 130" — 330.2 cm (E28)',
     brandModel: 'Raşel 130" E28',
     gauge: 'E28',
     widthCm: 330.2,
@@ -112,7 +112,7 @@ const MACHINE_PRESETS: MachinePreset[] = [
   },
   {
     id: 'tricot-210',
-    label: 'Triko 210" / 533 cm (E32)',
+    label: 'Triko 210" — 533.4 cm (E32)',
     brandModel: 'Triko 210" E32',
     gauge: 'E32',
     widthCm: 533.4,
@@ -127,8 +127,16 @@ const MACHINE_PRESETS: MachinePreset[] = [
 ];
 
 const GAUGE_OPTIONS = ['E14', 'E16', 'E18', 'E20', 'E22', 'E24', 'E28', 'E32', 'E36'];
-const QUICK_WIDTHS_CM = [330, 380, 406, 410, 472, 533];
-const QUICK_TARGET_YARNS = [815, 1000, 1200, 1776, 2000];
+const QUICK_WIDTHS_CM = [330, 410, 472, 533];
+
+type MachineSubTab = 'machine' | 'planner' | 'bars';
+type PlannerMode = 'preserve' | 'alternate' | 'width';
+
+interface PlannerUndoSnapshot {
+  prevBars: Partial<Record<GuideBarId, GuideBarConfig>>;
+  prevMaxAllowedNeedleNumber: number;
+  prevFabricWidthCm: number;
+}
 
 export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   machine,
@@ -143,21 +151,29 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   onChangeFabricWidth,
   onNavigateToLogs,
 }) => {
-  const [copySuccessMsg, setCopySuccessMsg] = useState<string | null>(null);
+  const [subTab, setSubTab] = useState<MachineSubTab>('machine');
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Hedef Tel Planlayıcı State
+  // Hedef Tel Planlayıcı durumları — varsayılan olarak tüm aktif taraklar seçili gelir
   const [targetYarnInput, setTargetYarnInput] = useState<number>(815);
-  const [plannerGbId, setPlannerGbId] = useState<GuideBarId>(() => {
-    const firstActive = ALL_GB_IDS.find((id) => guideBars[id]?.active);
-    return firstActive || 'GB1';
+  const [selectedPlannerGbs, setSelectedPlannerGbs] = useState<GuideBarId[]>(() => {
+    const activeIds = ALL_GB_IDS.filter((id) => guideBars[id]?.active);
+    return activeIds.length > 0 ? activeIds : [...ALL_GB_IDS];
   });
+  const [plannerMode, setPlannerMode] = useState<PlannerMode>('preserve');
+  const [plannerAdaptMode, setPlannerAdaptMode] = useState<ThreadingAdaptMode>('grouped');
   const [plannerMaxRepeat, setPlannerMaxRepeat] = useState<number>(96);
-  const [plannerStyle, setPlannerStyle] = useState<ThreadingDistributionStyle>('balanced');
-  const [plannerUpdateRepeatWidth, setPlannerUpdateRepeatWidth] = useState<boolean>(true);
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const [undoSnapshot, setUndoSnapshot] = useState<PlannerUndoSnapshot | null>(null);
+  const [previewedRowKey, setPreviewedRowKey] = useState<string | null>(null);
+  const [diagramCompareMode, setDiagramCompareMode] = useState<'planned' | 'current'>('planned');
+
+  // Tarak kartlarında gelişmiş görünüm ayarları aç/kapa
+  const [expandedVisualGb, setExpandedVisualGb] = useState<Record<string, boolean>>({});
 
   const showToast = (msg: string) => {
-    setCopySuccessMsg(msg);
-    setTimeout(() => setCopySuccessMsg(null), 2600);
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2600);
   };
 
   const handleMachineFieldChange = (field: keyof MachineProfile, value: any) => {
@@ -195,7 +211,9 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     }
   };
 
-  const handleApplyPreset = (preset: MachinePreset) => {
+  const handleApplyPreset = (presetId: string) => {
+    const preset = MACHINE_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
     const inchVal = Math.round((preset.widthCm / 2.54) * 10) / 10;
     onChangeMachine({
       ...machine,
@@ -214,7 +232,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     if (onChangeFabricWidth) {
       onChangeFabricWidth(preset.widthCm);
     }
-    showToast(`"${preset.label}" makine profili uygulandı.`);
+    showToast(`${preset.brandModel} (${preset.widthCm} cm, ${preset.gauge}) uygulandı.`);
   };
 
   const handleSafetyChange = (field: keyof SafetyConfig, value: any) => {
@@ -232,13 +250,12 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   };
 
   const handleAutoClampJumps = () => {
-    const gbIds: GuideBarId[] = ['GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6'];
     const updated = rows.map((r, rIdx) => {
       if (rIdx === 0) return r;
       const prev = rows[rIdx - 1];
       const newRow = { ...r };
 
-      gbIds.forEach((gbId) => {
+      ALL_GB_IDS.forEach((gbId) => {
         const diff = newRow[gbId] - prev[gbId];
         if (Math.abs(diff) > safety.maxSafeShoggingJump) {
           const clampedDiff =
@@ -253,12 +270,13 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     });
 
     onChangeRows(updated);
-    showToast('Aşırı atlamalar sınırlandırıldı.');
+    showToast(`Aşırı atlamalar ${safety.maxSafeShoggingJump} iğne sınırına uyarlandı.`);
   };
 
-  // Canlı makine ve tüm tarak metrikleri
+  // Canlı makine & tarak hesaplamaları
   const gaugeNumber = parseMachineGauge(machine.gauge);
-  const effectiveWidthCm = fabricWidthCm || (machine.workingWidthMm ? machine.workingWidthMm / 10 : 410);
+  const effectiveWidthCm =
+    fabricWidthCm || (machine.workingWidthMm ? machine.workingWidthMm / 10 : 410);
   const effectiveWidthInch = Math.round((effectiveWidthCm / 2.54) * 10) / 10;
   const machineTotalNeedles = Math.max(1, Math.round((effectiveWidthCm / 2.54) * gaugeNumber));
   const selvageNeedles = Math.max(0, Math.round(machine.selvageNeedles || 0));
@@ -292,11 +310,68 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     }, 0);
   }, [guideBars, gbMetricsMap]);
 
+  // Tüm aktif tarakların satırlarda kullandığı en büyük iğne koordinatı (+1 = güvenli minimum rapor)
+  const minSafeRepeatWidth = useMemo(() => {
+    let maxCoord = 3;
+    if (rows && rows.length > 0) {
+      for (const r of rows) {
+        for (const id of ALL_GB_IDS) {
+          if (!guideBars[id]?.active) continue;
+          const v = r[id] ?? 0;
+          if (v > maxCoord) maxCoord = v;
+        }
+      }
+    }
+    return Math.max(4, maxCoord + 1);
+  }, [rows, guideBars]);
+
+  const activeGbIds = useMemo(
+    () => ALL_GB_IDS.filter((id) => guideBars[id]?.active),
+    [guideBars]
+  );
+
+  const effectiveSelectedGbs = useMemo(() => {
+    const valid = selectedPlannerGbs.filter((id) => Boolean(guideBars[id]));
+    if (valid.length > 0) return valid;
+    return activeGbIds.length > 0 ? activeGbIds : ['GB1' as GuideBarId];
+  }, [selectedPlannerGbs, guideBars, activeGbIds]);
+
+  const isAllActiveSelected =
+    activeGbIds.length > 0 &&
+    activeGbIds.every((id) => effectiveSelectedGbs.includes(id)) &&
+    effectiveSelectedGbs.length === activeGbIds.length;
+
+  const togglePlannerGb = (id: GuideBarId) => {
+    setSelectedPlannerGbs((prev) => {
+      if (prev.includes(id)) {
+        const next = prev.filter((item) => item !== id);
+        return next.length > 0 ? next : prev;
+      }
+      return [...prev, id];
+    });
+  };
+
+  const handleSelectAllActiveGbs = () => {
+    setSelectedPlannerGbs(activeGbIds.length > 0 ? [...activeGbIds] : [...ALL_GB_IDS]);
+  };
+
+  // Referans tarak: seçili taraklar içinde çok-iğneli blok deseni olan ilk tarak, yoksa ilk seçili tarak
+  const referenceGbId = useMemo(() => {
+    const patterned = effectiveSelectedGbs.find((id) => {
+      const m = gbMetricsMap[id];
+      return m && m.threadingInCount > 0 && m.threadingOutCount > 0;
+    });
+    return patterned || effectiveSelectedGbs[0] || 'GB1';
+  }, [effectiveSelectedGbs, gbMetricsMap]);
+
   const currentRepeatWidth = Math.max(4, Math.min(300, (safety.maxAllowedNeedleNumber ?? 15) + 1));
-  const selectedBarMetrics = gbMetricsMap[plannerGbId];
-  const selectedBarFillRatio = selectedBarMetrics
-    ? selectedBarMetrics.threadingInCount / Math.max(1, selectedBarMetrics.threadingRepeat)
+  const referenceBar = guideBars[referenceGbId];
+  const referenceBarMetrics = gbMetricsMap[referenceGbId];
+  const referenceBarFillRatio = referenceBarMetrics
+    ? referenceBarMetrics.threadingInCount / Math.max(1, referenceBarMetrics.threadingRepeat)
     : undefined;
+  const referenceBarMovementDeduction =
+    machine.deductMovementSpan && referenceBarMetrics ? referenceBarMetrics.movementSpan : 0;
 
   const targetYarnPlan = useMemo(
     () =>
@@ -305,167 +380,451 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
         fabricWidthCm: effectiveWidthCm,
         gaugeStr: machine.gauge,
         selvageNeedles,
+        barMovementDeduction: referenceBarMovementDeduction,
         currentRepeatWidth,
-        currentBarFillRatio: selectedBarFillRatio,
-        maxRepeatWidth: plannerMaxRepeat,
-        distributionStyle: plannerStyle,
+        existingThreadingArray: referenceBar?.threadingArray,
+        minSafeRepeatWidth,
+        currentBarFillRatio: referenceBarFillRatio,
+        maxRepeatWidth: Math.max(plannerMaxRepeat, currentRepeatWidth),
+        adaptMode: plannerAdaptMode,
         beamSections,
+        sortDirection,
       }),
     [
       targetYarnInput,
       effectiveWidthCm,
       machine.gauge,
       selvageNeedles,
+      referenceBarMovementDeduction,
       currentRepeatWidth,
-      selectedBarFillRatio,
+      referenceBar?.threadingArray,
+      minSafeRepeatWidth,
+      referenceBarFillRatio,
       plannerMaxRepeat,
-      plannerStyle,
+      plannerAdaptMode,
       beamSections,
+      sortDirection,
     ]
   );
 
-  const handleApplySuggestion = (sug: TargetYarnSuggestion, forceKeepRepeat = false) => {
-    const targetGb = guideBars[plannerGbId];
-    if (!targetGb) return;
+  const activeSuggestions =
+    plannerMode === 'preserve'
+      ? targetYarnPlan.sameRepeatSuggestions
+      : targetYarnPlan.suggestions;
 
-    const shouldResizeRepeat = !forceKeepRepeat && plannerUpdateRepeatWidth;
-    if (shouldResizeRepeat) {
+  const previewedSuggestion = useMemo(() => {
+    if (activeSuggestions.length === 0) return null;
+    if (previewedRowKey) {
+      const matched = activeSuggestions.find(
+        (s) => `${s.repeatWidth}-${s.filledCount}` === previewedRowKey
+      );
+      if (matched) return matched;
+    }
+    return activeSuggestions.find((s) => s.isClosest) || activeSuggestions[0];
+  }, [activeSuggestions, previewedRowKey]);
+
+  // Detaylı Birleşik Taar Şeması: tüm aktif taraklar (ve manuel seçili taraklar)
+  const diagramData = useMemo(() => {
+    const barIds = ALL_GB_IDS.filter(
+      (id) => Boolean(guideBars[id]) && (guideBars[id].active || effectiveSelectedGbs.includes(id))
+    );
+    const repeatWidth =
+      diagramCompareMode === 'planned' && previewedSuggestion
+        ? previewedSuggestion.repeatWidth
+        : currentRepeatWidth;
+
+    const bars = barIds.map((gbId) => {
+      const gb = guideBars[gbId];
+      const m = gbMetricsMap[gbId];
+      const barMoveDeduct = machine.deductMovementSpan && m ? m.movementSpan : 0;
+      const barUsable = Math.max(1, machineTotalNeedles - selvageNeedles - barMoveDeduct);
+      const isTargeted = effectiveSelectedGbs.includes(gbId);
+      const willUpdate = diagramCompareMode === 'planned' && isTargeted && Boolean(previewedSuggestion);
+
+      let threadingArray: boolean[];
+      if (willUpdate && previewedSuggestion) {
+        threadingArray = adaptThreadingPreservingPattern(
+          gb.threadingArray,
+          repeatWidth,
+          previewedSuggestion.filledCount,
+          plannerAdaptMode
+        ).threadingArray;
+      } else {
+        const raw = gb.threadingArray;
+        threadingArray = Array.from({ length: repeatWidth }, (_, i) => {
+          if (Array.isArray(raw) && typeof raw[i] === 'boolean') return raw[i];
+          if (Array.isArray(raw) && raw.length > 0) return Boolean(raw[i % raw.length]);
+          return i % 2 === 0;
+        });
+      }
+
+      const filledCount = threadingArray.filter(Boolean).length;
+      const emptyCount = repeatWidth - filledCount;
+      const fillPercent = Math.round((filledCount / Math.max(1, repeatWidth)) * 1000) / 10;
+      const tel = countExactYarnsForThreading(threadingArray, barUsable).exactYarnCount;
+      const runSummary = formatThreadingRuns(threadingArray);
+
+      return {
+        gbId,
+        color: gb.color || '#6E9AC8',
+        active: gb.active,
+        willUpdate,
+        threadingArray,
+        filledCount,
+        emptyCount,
+        fillPercent,
+        tel,
+        runSummary,
+      };
+    });
+
+    const combinedCoverage: Array<{ count: number; barNames: GuideBarId[] }> = Array.from(
+      { length: repeatWidth },
+      (_, i) => {
+        const barNames: GuideBarId[] = [];
+        for (const b of bars) {
+          if (b.threadingArray[i]) barNames.push(b.gbId);
+        }
+        return { count: barNames.length, barNames };
+      }
+    );
+
+    const coveredNeedles = combinedCoverage.filter((c) => c.count > 0).length;
+    const totalTel = bars.reduce((sum, b) => sum + b.tel, 0);
+
+    return {
+      repeatWidth,
+      bars,
+      combinedCoverage,
+      coveredNeedles,
+      totalTel,
+    };
+  }, [
+    guideBars,
+    effectiveSelectedGbs,
+    diagramCompareMode,
+    previewedSuggestion,
+    currentRepeatWidth,
+    gbMetricsMap,
+    machine.deductMovementSpan,
+    machineTotalNeedles,
+    selvageNeedles,
+    plannerAdaptMode,
+  ]);
+
+  const handleApplySuggestion = (sug: TargetYarnSuggestion) => {
+    const prevBars: Partial<Record<GuideBarId, GuideBarConfig>> = {};
+    effectiveSelectedGbs.forEach((gbId) => {
+      const gb = guideBars[gbId];
+      if (gb) {
+        prevBars[gbId] = { ...gb, threadingArray: [...(gb.threadingArray || [])] };
+      }
+    });
+
+    setUndoSnapshot({
+      prevBars,
+      prevMaxAllowedNeedleNumber: safety.maxAllowedNeedleNumber,
+      prevFabricWidthCm: effectiveWidthCm,
+    });
+
+    if (!sug.isSameRepeat) {
       onChangeSafety({
         ...safety,
         maxAllowedNeedleNumber: Math.max(3, sug.repeatWidth - 1),
       });
     }
 
-    onChangeGuideBar(plannerGbId, {
-      ...targetGb,
-      active: true,
-      threading: sug.label,
-      threadingArray: [...sug.threadingArray],
+    effectiveSelectedGbs.forEach((gbId) => {
+      const gb = guideBars[gbId];
+      if (!gb) return;
+      const adapted = adaptThreadingPreservingPattern(
+        gb.threadingArray,
+        sug.repeatWidth,
+        sug.filledCount,
+        plannerAdaptMode
+      );
+      const runText = formatThreadingRuns(adapted.threadingArray);
+      onChangeGuideBar(gbId, {
+        ...gb,
+        active: true,
+        threading: runText,
+        threadingArray: [...adapted.threadingArray],
+      });
     });
 
-    const diffLabel =
-      sug.diff === 0 ? 'TAM İSABET' : `${sug.diff > 0 ? '+' : ''}${sug.diff} tel sapma`;
+    const targetLabel =
+      effectiveSelectedGbs.length === 1
+        ? effectiveSelectedGbs[0]
+        : `${effectiveSelectedGbs.length} tarak (${effectiveSelectedGbs.join(', ')})`;
     showToast(
-      `${plannerGbId} güncellendi: ${sug.filledCount}D / ${sug.emptyCount}B (${sug.repeatWidth}İ) → ${sug.actualYarnCount.toLocaleString('tr-TR')} Tel (${diffLabel}).`
+      `${targetLabel} güncellendi: %${sug.fillPercent} doluluk (${sug.runSummary}) → ~${sug.actualYarnCount.toLocaleString('tr-TR')} Tel/tarak.`
     );
   };
 
+  const handleApplyWidth = (widthCm: number, neededNeedles: number) => {
+    const prevBars: Partial<Record<GuideBarId, GuideBarConfig>> = {};
+    effectiveSelectedGbs.forEach((gbId) => {
+      const gb = guideBars[gbId];
+      if (gb) {
+        prevBars[gbId] = { ...gb, threadingArray: [...(gb.threadingArray || [])] };
+      }
+    });
+    setUndoSnapshot({
+      prevBars,
+      prevMaxAllowedNeedleNumber: safety.maxAllowedNeedleNumber,
+      prevFabricWidthCm: effectiveWidthCm,
+    });
+    handleWidthCmChange(widthCm);
+    showToast(`Makine eni ${widthCm} cm (${neededNeedles.toLocaleString('tr-TR')} iğne) yapıldı.`);
+  };
+
+  const handleUndoPlanner = () => {
+    if (!undoSnapshot) return;
+    (Object.keys(undoSnapshot.prevBars) as GuideBarId[]).forEach((gbId) => {
+      const prevGb = undoSnapshot.prevBars[gbId];
+      if (prevGb) onChangeGuideBar(gbId, prevGb);
+    });
+    if (undoSnapshot.prevMaxAllowedNeedleNumber !== safety.maxAllowedNeedleNumber) {
+      onChangeSafety({
+        ...safety,
+        maxAllowedNeedleNumber: undoSnapshot.prevMaxAllowedNeedleNumber,
+      });
+    }
+    if (undoSnapshot.prevFabricWidthCm !== effectiveWidthCm) {
+      handleWidthCmChange(undoSnapshot.prevFabricWidthCm);
+    }
+    setUndoSnapshot(null);
+    showToast('Önceki desen dizilimine geri dönüldü.');
+  };
+
+  const matchedPresetId = useMemo(() => {
+    const found = MACHINE_PRESETS.find(
+      (p) =>
+        p.gauge === machine.gauge &&
+        Math.abs(p.widthCm - effectiveWidthCm) < 0.6 &&
+        p.brandModel === machine.brandModel
+    );
+    return found ? found.id : '';
+  }, [machine.gauge, machine.brandModel, effectiveWidthCm]);
+
   return (
-    <div className="w-full px-2 py-1.5 space-y-2.5">
-      {/* Toast Notification */}
-      {copySuccessMsg && (
-        <div className="bg-emerald-950/95 border border-emerald-600 text-emerald-100 px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 sticky top-12 z-40 shadow-lg">
-          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span>{copySuccessMsg}</span>
+    <div className="w-full max-w-6xl mx-auto px-3 sm:px-4 py-3 space-y-4">
+      {/* Bildirim Bandı */}
+      {toastMsg && (
+        <div className="bg-emerald-950/95 border border-emerald-700 text-emerald-100 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 sticky top-12 z-40">
+          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* 1. MAKİNE PROFİLİ & MAKİNE ENİ (cm) AYARLARI */}
-      <section className="bg-[#111827] border border-slate-800 rounded-lg p-2.5 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
-          <div className="flex items-center gap-2">
-            <Cpu className="w-4 h-4 text-cyan-400 shrink-0" />
-            <h2 className="text-xs font-bold text-white">
-              Makine Profili & Makine Eni (cm) Ayarları
-            </h2>
-          </div>
+      {/* Üst Sekme Çubuğu & Sade Özet */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+        <div
+          role="tablist"
+          aria-label="Makine Bölümleri"
+          className="inline-flex items-center p-1 bg-[#111827] border border-slate-800 rounded-lg gap-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'machine'}
+            onClick={() => setSubTab('machine')}
+            className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              subTab === 'machine'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+            }`}
+          >
+            Makine Ayarları
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'planner'}
+            onClick={() => setSubTab('planner')}
+            className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              subTab === 'planner'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+            }`}
+          >
+            Hedef Tel Planlayıcı
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'bars'}
+            onClick={() => setSubTab('bars')}
+            className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              subTab === 'bars'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+            }`}
+          >
+            Tarak & İplikler
+          </button>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="text-[10px] font-semibold text-slate-400 mr-0.5">Hazır Profil:</span>
-            {MACHINE_PRESETS.map((preset) => (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
+          <span className="text-slate-200 font-semibold">{effectiveWidthCm} cm</span>
+          <span aria-hidden="true">·</span>
+          <span>{machine.gauge || 'E22'}</span>
+          <span aria-hidden="true">·</span>
+          <span>{usableNeedles.toLocaleString('tr-TR')} İğne</span>
+          <span aria-hidden="true">·</span>
+          <span className="text-slate-200">
+            Toplam {totalActiveYarns.toLocaleString('tr-TR')} Tel
+          </span>
+          {onNavigateToLogs && (
+            <>
+              <span aria-hidden="true">·</span>
               <button
-                key={preset.id}
                 type="button"
-                onClick={() => handleApplyPreset(preset)}
-                className="px-2 py-0.5 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 hover:border-cyan-500/70 rounded text-[11px] font-semibold text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                onClick={onNavigateToLogs}
+                className="text-slate-300 hover:text-white inline-flex items-center gap-1 font-sans font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
-                {preset.label}
+                <Lock className="w-3.5 h-3.5 text-slate-400" />
+                <span>Loglar</span>
               </button>
-            ))}
-          </div>
+            </>
+          )}
         </div>
+      </div>
 
-        {/* Canlı Makine & Üretim KPI Şeridi */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-xs">
-          <div className="bg-[#0B0F17] border border-cyan-900/60 rounded p-2">
-            <div className="text-[10px] text-slate-400 font-semibold">Toplam Makine İğnesi</div>
-            <div className="text-sm font-mono font-bold text-cyan-300 tabular-nums mt-0.5">
-              {machineTotalNeedles.toLocaleString('tr-TR')} İğne
+      {/* ============================================================
+          SEKME 1: MAKİNE AYARLARI (Sade, Ferah, Tek Seviye)
+      ============================================================ */}
+      {subTab === 'machine' && (
+        <div className="space-y-4">
+          {/* Sade 4'lü Canlı Özet Şeridi */}
+          <div className="bg-[#111827] border border-slate-800 rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
+            <div className="p-4">
+              <div className="text-xs text-slate-400">Toplam Makine İğnesi</div>
+              <div className="text-lg font-mono font-bold text-white tabular-nums mt-1">
+                {machineTotalNeedles.toLocaleString('tr-TR')}
+              </div>
+              <div className="text-xs text-slate-500 font-mono mt-0.5">
+                {effectiveWidthCm} cm ({effectiveWidthInch}") · {machine.gauge || 'E22'}
+              </div>
             </div>
-            <div className="text-[10px] text-slate-500 font-mono">
-              {effectiveWidthCm} cm ({effectiveWidthInch}") · E{gaugeNumber}
+
+            <div className="p-4">
+              <div className="text-xs text-slate-400">Etkin Çalışma İğnesi</div>
+              <div className="text-lg font-mono font-bold text-emerald-400 tabular-nums mt-1">
+                {usableNeedles.toLocaleString('tr-TR')}
+              </div>
+              <div className="text-xs text-slate-500 mt-0.5">
+                {selvageNeedles > 0 ? `Kenar payı −${selvageNeedles} iğne` : 'Kenar payı yok'}
+              </div>
+            </div>
+
+            <div className="p-4">
+              <div className="text-xs text-slate-400">İğne Yoğunluğu</div>
+              <div className="text-lg font-mono font-bold text-white tabular-nums mt-1">
+                {needlesPerCm} / cm
+              </div>
+              <div className="text-xs text-slate-500 mt-0.5">
+                {beamSections} Levent · Rapor {currentRepeatWidth} İğne
+              </div>
+            </div>
+
+            <div className="p-4">
+              <div className="text-xs text-slate-400">Tahmini Üretim</div>
+              <div className="text-lg font-mono font-bold text-white tabular-nums mt-1">
+                {metersPerHour} m/saat
+              </div>
+              <div className="text-xs text-slate-500 font-mono mt-0.5">
+                ~{Math.round(metersPerHour * 24).toLocaleString('tr-TR')} m/gün
+              </div>
             </div>
           </div>
 
-          <div className="bg-[#0B0F17] border border-emerald-900/60 rounded p-2">
-            <div className="text-[10px] text-slate-400 font-semibold">Etkin Çalışma İğnesi</div>
-            <div className="text-sm font-mono font-bold text-emerald-400 tabular-nums mt-0.5">
-              {usableNeedles.toLocaleString('tr-TR')} İğne
+          {/* Temel Makine ve En Ayarları */}
+          <section className="bg-[#111827] border border-slate-800 rounded-lg p-4 sm:p-5 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+              <div>
+                <h2 className="text-sm font-semibold text-white">Makine Eni ve Temel Ölçüler</h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  En, fayn veya kenar payı değiştiğinde tüm tarakların tel hesapları otomatik güncellenir.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('planner')}
+                className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>Hedef Tel Planlayıcı</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <div className="text-[10px] text-slate-500 font-mono">
-              {selvageNeedles > 0 ? `Kenar payı: −${selvageNeedles}İ` : 'Kenar payı düşülmemiş'}
-            </div>
-          </div>
 
-          <div className="bg-[#0B0F17] border border-slate-800 rounded p-2">
-            <div className="text-[10px] text-slate-400 font-semibold">İğne Yoğunluğu</div>
-            <div className="text-sm font-mono font-bold text-white tabular-nums mt-0.5">
-              {needlesPerCm} İğne/cm
-            </div>
-            <div className="text-[10px] text-slate-500 font-mono">
-              E{gaugeNumber} ÷ 2.54 · {beamSections} Levent
-            </div>
-          </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {/* Hazır Makine Profili */}
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Hazır Makine Profili
+                </label>
+                <select
+                  value={matchedPresetId}
+                  onChange={(e) => {
+                    if (e.target.value) handleApplyPreset(e.target.value);
+                  }}
+                  className="w-full h-10 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-sm text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                >
+                  <option value="">Özel Ayarlar...</option>
+                  {MACHINE_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <div className="bg-[#0B0F17] border border-blue-900/60 rounded p-2">
-            <div className="text-[10px] text-slate-400 font-semibold">Aktif Taraklar Toplam Tel</div>
-            <div className="text-sm font-mono font-bold text-blue-300 tabular-nums mt-0.5">
-              {totalActiveYarns.toLocaleString('tr-TR')} Tel
-            </div>
-            <div className="text-[10px] text-slate-500 font-mono">
-              Levent başı ort. {Math.round(totalActiveYarns / beamSections).toLocaleString('tr-TR')} Tel
-            </div>
-          </div>
+              {/* Makine Eni (cm) */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-medium text-slate-300">Makine Eni (cm)</label>
+                  <span className="text-xs font-mono text-slate-400">
+                    {Math.round(effectiveWidthCm * 10)} mm
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="10"
+                    max="2000"
+                    step="0.5"
+                    value={effectiveWidthCm}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      if (!isNaN(val) && val > 0) handleWidthCmChange(val);
+                    }}
+                    className="w-full h-10 bg-[#0B0F17] border border-blue-500/60 rounded-md px-3 text-sm font-mono font-bold text-white tabular-nums focus:outline-none focus:border-blue-400"
+                  />
+                  <div className="flex items-center gap-1 shrink-0">
+                    {QUICK_WIDTHS_CM.map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => handleWidthCmChange(w)}
+                        className={`px-2 py-2 rounded-md text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                          Math.abs(effectiveWidthCm - w) < 0.6
+                            ? 'bg-blue-600 text-white font-semibold'
+                            : 'bg-[#0B0F17] text-slate-400 hover:text-white border border-slate-800'
+                        }`}
+                      >
+                        {w}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
 
-          <div className="bg-[#0B0F17] border border-slate-800 rounded p-2 col-span-2 sm:col-span-1">
-            <div className="text-[10px] text-slate-400 font-semibold">Tahmini Üretim Hızı</div>
-            <div className="text-sm font-mono font-bold text-amber-300 tabular-nums mt-0.5">
-              {metersPerHour} m/saat
-            </div>
-            <div className="text-[10px] text-slate-500 font-mono">
-              ~{Math.round(metersPerHour * 24).toLocaleString('tr-TR')} m/gün (%{machine.efficiency || 85})
-            </div>
-          </div>
-        </div>
-
-        {/* Makine Eni ve Temel Parametre Girişleri */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-2 text-xs">
-          {/* Makine Eni (cm) - Vurgulu Ana Alan */}
-          <div className="bg-[#0B0F17] border border-cyan-700/70 rounded p-2 space-y-1.5 sm:col-span-2">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-[11px] font-bold text-cyan-300 flex items-center gap-1">
-                <Ruler className="w-3.5 h-3.5 shrink-0" />
-                <span>Makine Eni (cm)</span>
-              </label>
-              <span className="text-[10px] font-mono text-slate-400">
-                {Math.round(effectiveWidthCm * 10)} mm · {effectiveWidthInch}"
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="number"
-                min="10"
-                max="2000"
-                step="0.5"
-                value={effectiveWidthCm}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (!isNaN(val) && val > 0) handleWidthCmChange(val);
-                }}
-                className="w-24 bg-[#111827] border border-cyan-600/80 rounded px-2 py-1 text-cyan-200 font-mono font-bold text-sm tabular-nums focus:outline-none focus:border-cyan-400"
-              />
-              <span className="text-slate-400 text-[11px] font-semibold">cm</span>
-              <div className="flex items-center gap-1 ml-auto">
+              {/* Makine Eni (İnç) */}
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Makine Eni (İnç)
+                </label>
                 <input
                   type="number"
                   min="4"
@@ -476,717 +835,950 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                     const val = parseFloat(e.target.value);
                     if (!isNaN(val) && val > 0) handleWidthInchChange(val);
                   }}
-                  className="w-16 bg-[#111827] border border-slate-700 rounded px-1.5 py-1 text-slate-200 font-mono font-bold text-xs text-center tabular-nums focus:outline-none focus:border-cyan-500"
-                  title="Çalışma Eni (İnç)"
+                  className="w-full h-10 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
                 />
-                <span className="text-slate-400 text-[11px] font-mono">inç</span>
               </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-1 pt-0.5">
-              {QUICK_WIDTHS_CM.map((w) => {
-                const isActive = Math.abs(effectiveWidthCm - w) < 0.6;
-                return (
-                  <button
-                    key={w}
-                    type="button"
-                    onClick={() => handleWidthCmChange(w)}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
-                      isActive
-                        ? 'bg-cyan-600 text-white border-cyan-500'
-                        : 'bg-[#111827] text-slate-400 border-slate-800 hover:text-white'
-                    }`}
-                  >
-                    {w}cm
-                  </button>
-                );
-              })}
-            </div>
-          </div>
 
-          {/* Makine Modeli & Fayn */}
-          <div className="bg-[#0B0F17] border border-slate-800 rounded p-2 space-y-1.5">
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-0.5">Makine Modeli</label>
-              <input
-                type="text"
-                value={machine.brandModel || ''}
-                onChange={(e) => handleMachineFieldChange('brandModel', e.target.value)}
-                className="w-full bg-[#111827] border border-slate-700 rounded px-2 py-1 text-white text-xs font-semibold focus:outline-none focus:border-blue-500"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-0.5">Makine Faynı (Gauge)</label>
-              <select
-                value={machine.gauge || 'E22'}
-                onChange={(e) => handleMachineFieldChange('gauge', e.target.value)}
-                className="w-full bg-[#111827] border border-slate-700 rounded px-2 py-1 text-emerald-300 font-mono font-bold text-xs focus:outline-none focus:border-blue-500 cursor-pointer"
-              >
-                {GAUGE_OPTIONS.map((g) => (
-                  <option key={g} value={g}>
-                    {g} ({(parseMachineGauge(g) / 2.54).toFixed(2)} iğne/cm)
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Kenar Payı & Hareket Payı */}
-          <div className="bg-[#0B0F17] border border-slate-800 rounded p-2 space-y-1.5">
-            <div>
-              <label
-                className="text-[10px] text-slate-400 block mb-0.5"
-                title="Sağ ve sol kenar/fire için toplam düşülecek iğne sayısı"
-              >
-                Kenar / Fire Payı (Toplam İğne)
-              </label>
-              <input
-                type="number"
-                min="0"
-                max="500"
-                value={selvageNeedles}
-                onChange={(e) =>
-                  handleMachineFieldChange(
-                    'selvageNeedles',
-                    Math.max(0, parseInt(e.target.value, 10) || 0)
-                  )
-                }
-                className="w-full bg-[#111827] border border-slate-700 rounded px-2 py-1 text-white font-mono font-bold text-xs tabular-nums focus:outline-none focus:border-blue-500"
-              />
-            </div>
-            <label
-              className="flex items-center justify-between gap-1.5 pt-0.5 cursor-pointer"
-              title="Açık olursa tarağın yanal hareket mesafesi (max−min) kenar payı olarak etkin iğneden düşülür."
-            >
-              <span className="text-[10px] text-slate-300 leading-tight">
-                Hareket Payını Düş
-              </span>
-              <input
-                type="checkbox"
-                checked={Boolean(machine.deductMovementSpan)}
-                onChange={(e) =>
-                  handleMachineFieldChange('deductMovementSpan', e.target.checked)
-                }
-                className="w-3.5 h-3.5 rounded bg-[#111827] border-slate-700 text-blue-600 cursor-pointer shrink-0"
-              />
-            </label>
-          </div>
-
-          {/* Devir & Verimlilik & Levent */}
-          <div className="bg-[#0B0F17] border border-slate-800 rounded p-2 space-y-1.5">
-            <div className="grid grid-cols-2 gap-1.5">
+              {/* Makine Faynı */}
               <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Devir (RPM)</label>
-                <input
-                  type="number"
-                  min="50"
-                  max="4000"
-                  step="10"
-                  value={machine.rpm || 750}
-                  onChange={(e) =>
-                    handleMachineFieldChange('rpm', Math.max(50, parseInt(e.target.value, 10) || 750))
-                  }
-                  className="w-full bg-[#111827] border border-slate-700 rounded px-1.5 py-1 text-white font-mono font-bold text-xs tabular-nums focus:outline-none focus:border-blue-500"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Verim (%)</label>
-                <input
-                  type="number"
-                  min="10"
-                  max="100"
-                  value={machine.efficiency || 85}
-                  onChange={(e) =>
-                    handleMachineFieldChange(
-                      'efficiency',
-                      Math.max(10, Math.min(100, parseInt(e.target.value, 10) || 85))
-                    )
-                  }
-                  className="w-full bg-[#111827] border border-slate-700 rounded px-1.5 py-1 text-white font-mono font-bold text-xs tabular-nums focus:outline-none focus:border-blue-500"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-0.5">Levent / Seksiyon Adedi</label>
-              <input
-                type="number"
-                min="1"
-                max="16"
-                value={beamSections}
-                onChange={(e) =>
-                  handleMachineFieldChange(
-                    'beamSections',
-                    Math.max(1, Math.min(16, parseInt(e.target.value, 10) || 4))
-                  )
-                }
-                className="w-full bg-[#111827] border border-slate-700 rounded px-1.5 py-1 text-white font-mono font-bold text-xs tabular-nums focus:outline-none focus:border-blue-500"
-              />
-            </div>
-          </div>
-
-          {/* Kumaş Sıklığı & Elektrik */}
-          <div className="bg-[#0B0F17] border border-slate-800 rounded p-2 space-y-1.5">
-            <div className="grid grid-cols-2 gap-1.5">
-              <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Kurs / cm</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="60"
-                  step="0.5"
-                  value={machine.coursesPerCm || 14}
-                  onChange={(e) =>
-                    handleMachineFieldChange(
-                      'coursesPerCm',
-                      Math.max(0.5, parseFloat(e.target.value) || 14)
-                    )
-                  }
-                  className="w-full bg-[#111827] border border-slate-700 rounded px-1.5 py-1 text-white font-mono font-bold text-xs tabular-nums focus:outline-none focus:border-blue-500"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Sıra / cm</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="40"
-                  step="0.1"
-                  value={machine.walesPerCm || 9}
-                  onChange={(e) =>
-                    handleMachineFieldChange(
-                      'walesPerCm',
-                      Math.max(0.5, parseFloat(e.target.value) || 9)
-                    )
-                  }
-                  className="w-full bg-[#111827] border border-slate-700 rounded px-1.5 py-1 text-white font-mono font-bold text-xs tabular-nums focus:outline-none focus:border-blue-500"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Güç (kW)</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="200"
-                  value={machine.powerKw || 22}
-                  onChange={(e) =>
-                    handleMachineFieldChange('powerKw', Math.max(1, parseFloat(e.target.value) || 22))
-                  }
-                  className="w-full bg-[#111827] border border-slate-700 rounded px-1.5 py-1 text-slate-200 font-mono text-xs tabular-nums focus:outline-none focus:border-blue-500"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Voltaj (V)</label>
-                <input
-                  type="number"
-                  min="110"
-                  max="600"
-                  value={machine.voltageV || 380}
-                  onChange={(e) =>
-                    handleMachineFieldChange('voltageV', Math.max(110, parseInt(e.target.value, 10) || 380))
-                  }
-                  className="w-full bg-[#111827] border border-slate-700 rounded px-1.5 py-1 text-slate-200 font-mono text-xs tabular-nums focus:outline-none focus:border-blue-500"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 2. HEDEF TEL SAYISINA GÖRE DESEN & TAAR PLANLAYICI (Örn: 815 Tel) */}
-      <section className="bg-[#111827] border border-emerald-800/50 rounded-lg p-2.5 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
-          <div className="flex items-center gap-2">
-            <Target className="w-4 h-4 text-emerald-400 shrink-0" />
-            <h2 className="text-xs font-bold text-white">
-              Hedef Tel & Taar Planlayıcı (İstenilen Tel Sayısına Göre Desen Hazırlama)
-            </h2>
-          </div>
-
-          <span className="text-[11px] font-mono text-emerald-300 bg-emerald-950/60 border border-emerald-800/70 px-2 py-0.5 rounded">
-            Etkin: {usableNeedles.toLocaleString('tr-TR')} İğne · Gereken Doluluk: %
-            {targetYarnPlan.requiredFillPercent}
-          </span>
-        </div>
-
-        {/* Planlayıcı Kontrolleri */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2 text-xs">
-          {/* Hedef Tel Girişi */}
-          <div className="bg-[#0B0F17] border border-emerald-700/60 rounded p-2 space-y-1.5">
-            <label className="text-[11px] font-bold text-emerald-300 block">
-              Hedef İplik / Tel Sayısı
-            </label>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="number"
-                min="1"
-                max={Math.max(50000, usableNeedles * 2)}
-                value={targetYarnInput}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value, 10);
-                  setTargetYarnInput(isNaN(val) ? 1 : Math.max(1, val));
-                }}
-                className="w-28 bg-[#111827] border border-emerald-600/80 rounded px-2 py-1 text-emerald-200 font-mono font-bold text-sm tabular-nums focus:outline-none focus:border-emerald-400"
-              />
-              <span className="text-slate-400 font-semibold">Tel</span>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {QUICK_TARGET_YARNS.map((val) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => setTargetYarnInput(val)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
-                    targetYarnInput === val
-                      ? 'bg-emerald-600 text-white border-emerald-500'
-                      : 'bg-[#111827] text-slate-400 border-slate-800 hover:text-white'
-                  }`}
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Makine Faynı (Gauge)
+                </label>
+                <select
+                  value={machine.gauge || 'E22'}
+                  onChange={(e) => handleMachineFieldChange('gauge', e.target.value)}
+                  className="w-full h-10 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-sm font-mono font-semibold text-white focus:outline-none focus:border-blue-500 cursor-pointer"
                 >
-                  {val}T
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Hedef Tarak Seçimi */}
-          <div className="bg-[#0B0F17] border border-slate-800 rounded p-2 space-y-1.5">
-            <label className="text-[11px] font-semibold text-slate-300 block">
-              Uygulanacak Tarak
-            </label>
-            <div className="grid grid-cols-3 gap-1">
-              {ALL_GB_IDS.map((gbId) => {
-                const gb = guideBars[gbId];
-                const isSelected = plannerGbId === gbId;
-                return (
-                  <button
-                    key={gbId}
-                    type="button"
-                    onClick={() => setPlannerGbId(gbId)}
-                    className={`px-1.5 py-1 rounded text-[11px] font-mono font-bold border flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                      isSelected
-                        ? 'bg-blue-600/30 border-blue-400 text-white'
-                        : 'bg-[#111827] border-slate-800 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: gb?.color || '#6E9AC8' }}
-                    />
-                    <span>{gbId}</span>
-                  </button>
-                );
-              })}
-            </div>
-            {selectedBarMetrics && (
-              <div className="text-[10px] font-mono text-slate-400">
-                Mevcut {plannerGbId}: {selectedBarMetrics.requiredYarnCount.toLocaleString('tr-TR')} Tel (
-                {selectedBarMetrics.threadingInCount}D/{selectedBarMetrics.threadingOutCount}B)
+                  {GAUGE_OPTIONS.map((g) => (
+                    <option key={g} value={g}>
+                      {g} — {(parseMachineGauge(g) / 2.54).toFixed(2)} iğne/cm
+                    </option>
+                  ))}
+                </select>
               </div>
-            )}
-          </div>
 
-          {/* Maks Rapor Genişliği & Dağılım */}
-          <div className="bg-[#0B0F17] border border-slate-800 rounded p-2 space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-300">Maks. Rapor:</span>
-              <div className="flex items-center gap-1">
-                {[32, 64, 96, 120].map((mr) => (
-                  <button
-                    key={mr}
-                    type="button"
-                    onClick={() => setPlannerMaxRepeat(mr)}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer ${
-                      plannerMaxRepeat === mr
-                        ? 'bg-blue-600 text-white border-blue-500'
-                        : 'bg-[#111827] text-slate-400 border-slate-800 hover:text-white'
-                    }`}
-                  >
-                    {mr}İ
-                  </button>
-                ))}
+              {/* Makine Modeli */}
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Makine Modeli
+                </label>
+                <input
+                  type="text"
+                  value={machine.brandModel || ''}
+                  onChange={(e) => handleMachineFieldChange('brandModel', e.target.value)}
+                  className="w-full h-10 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-sm text-white focus:outline-none focus:border-blue-500"
+                />
               </div>
-            </div>
 
-            <div className="flex items-center justify-between gap-1 pt-0.5">
-              <span className="text-[11px] font-semibold text-slate-300">Dağılım:</span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setPlannerStyle('balanced')}
-                  className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
-                    plannerStyle === 'balanced'
-                      ? 'bg-emerald-600/30 text-emerald-200 border-emerald-500'
-                      : 'bg-[#111827] text-slate-400 border-slate-800 hover:text-white'
-                  }`}
-                >
-                  Eşit Dağıtılmış
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPlannerStyle('block')}
-                  className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
-                    plannerStyle === 'block'
-                      ? 'bg-emerald-600/30 text-emerald-200 border-emerald-500'
-                      : 'bg-[#111827] text-slate-400 border-slate-800 hover:text-white'
-                  }`}
-                >
-                  Blok
-                </button>
-              </div>
-            </div>
-
-            <label className="flex items-center gap-1.5 pt-0.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={plannerUpdateRepeatWidth}
-                onChange={(e) => setPlannerUpdateRepeatWidth(e.target.checked)}
-                className="w-3.5 h-3.5 rounded bg-[#111827] border-slate-700 text-emerald-500 cursor-pointer"
-              />
-              <span className="text-[10px] text-slate-300">
-                Uygularken Rapor İğne Sayısını da güncelle
-              </span>
-            </label>
-          </div>
-
-          {/* Mevcut Raporu Değiştirmeden En Yakın Çözüm */}
-          <div className="bg-[#0B0F17] border border-slate-800 rounded p-2 flex flex-col justify-between gap-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-300">
-                Mevcut Raporda ({currentRepeatWidth}İ) En Yakın:
-              </span>
-            </div>
-            {targetYarnPlan.currentRepeatSuggestion && (
-              <>
-                <div className="font-mono text-xs text-white flex items-baseline justify-between">
-                  <span>
-                    <strong className="text-emerald-400">
-                      {targetYarnPlan.currentRepeatSuggestion.filledCount}D
-                    </strong>{' '}
-                    /{' '}
-                    <span className="text-rose-400">
-                      {targetYarnPlan.currentRepeatSuggestion.emptyCount}B
-                    </span>
-                  </span>
-                  <strong className="text-cyan-300">
-                    {targetYarnPlan.currentRepeatSuggestion.actualYarnCount.toLocaleString('tr-TR')}{' '}
-                    Tel
-                  </strong>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`text-[10px] font-mono font-bold ${
-                      targetYarnPlan.currentRepeatSuggestion.diff === 0
-                        ? 'text-emerald-400'
-                        : 'text-amber-300'
-                    }`}
-                  >
-                    {targetYarnPlan.currentRepeatSuggestion.diff === 0
-                      ? 'TAM İSABET (0)'
-                      : `Sapma: ${targetYarnPlan.currentRepeatSuggestion.diff > 0 ? '+' : ''}${targetYarnPlan.currentRepeatSuggestion.diff} Tel`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      targetYarnPlan.currentRepeatSuggestion &&
-                      handleApplySuggestion(targetYarnPlan.currentRepeatSuggestion, true)
+              {/* Kenar / Fire Payı */}
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Kenar / Fire Payı (Toplam İğne)
+                </label>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="number"
+                    min="0"
+                    max="500"
+                    value={selvageNeedles}
+                    onChange={(e) =>
+                      handleMachineFieldChange(
+                        'selvageNeedles',
+                        Math.max(0, parseInt(e.target.value, 10) || 0)
+                      )
                     }
-                    className="px-2 py-0.5 bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white rounded text-[10px] font-semibold border border-slate-700 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    {plannerGbId}&apos;e Uygula
-                  </button>
+                    className="w-28 h-10 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
+                  />
+                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(machine.deductMovementSpan)}
+                      onChange={(e) =>
+                        handleMachineFieldChange('deductMovementSpan', e.target.checked)
+                      }
+                      className="w-4 h-4 rounded bg-[#0B0F17] border-slate-600 text-blue-600 cursor-pointer"
+                    />
+                    <span>Hareket payını düş</span>
+                  </label>
                 </div>
-              </>
-            )}
-          </div>
-        </div>
+              </div>
+            </div>
 
-        {/* Hedef Makine Kapasitesini Aşıyorsa Uyarı */}
-        {targetYarnPlan.isExceedingMachine && (
-          <div className="bg-rose-950/60 border border-rose-700/80 text-rose-200 rounded p-2 text-xs flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-            <span>
-              Hedeflediğiniz <strong>{targetYarnPlan.targetYarnCount.toLocaleString('tr-TR')} Tel</strong>,
-              mevcut makine etkin iğne kapasitesini ({usableNeedles.toLocaleString('tr-TR')} İğne)
-              aşıyor. Aşağıdan makine enini artırabilir veya faynı yükseltebilirsiniz.
-            </span>
-          </div>
-        )}
-
-        {/* Önerilen Rapor & Taar Dizilimleri Tablosu */}
-        <div className="overflow-x-auto rounded border border-slate-800 bg-[#0B0F17]">
-          <table className="w-full text-left border-collapse text-[11px]">
-            <thead>
-              <tr className="bg-[#111827] text-slate-400 border-b border-slate-800">
-                <th className="py-1.5 px-2 font-semibold">Rapor Genişliği</th>
-                <th className="py-1.5 px-2 font-semibold">Dolu / Boş</th>
-                <th className="py-1.5 px-2 font-semibold">Doluluk</th>
-                <th className="py-1.5 px-2 font-semibold">Gerçekleşen Tel</th>
-                <th className="py-1.5 px-2 font-semibold">Sapma</th>
-                <th className="py-1.5 px-2 font-semibold hidden md:table-cell">Tekrar (Tam+Artan)</th>
-                <th className="py-1.5 px-2 font-semibold hidden lg:table-cell">
-                  Levent Başı (÷{beamSections})
-                </th>
-                <th className="py-1.5 px-2 font-semibold hidden sm:table-cell">Taar Önizleme (1/0)</th>
-                <th className="py-1.5 px-2 font-semibold text-right">İşlem</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/70 font-mono">
-              {targetYarnPlan.suggestions.map((sug, idx) => {
-                const isExact = sug.diff === 0;
-                const previewLen = Math.min(36, sug.threadingArray.length);
-                return (
-                  <tr
-                    key={`${sug.repeatWidth}-${sug.filledCount}-${idx}`}
-                    className={`hover:bg-slate-800/40 transition-colors ${
-                      isExact ? 'bg-emerald-950/20' : ''
-                    }`}
-                  >
-                    <td className="py-1.5 px-2 font-bold text-white whitespace-nowrap">
-                      {sug.repeatWidth} İğne
-                    </td>
-                    <td className="py-1.5 px-2 whitespace-nowrap">
-                      <span className="text-emerald-400 font-bold">{sug.filledCount}D</span>
-                      <span className="text-slate-500"> / </span>
-                      <span className="text-rose-400 font-bold">{sug.emptyCount}B</span>
-                    </td>
-                    <td className="py-1.5 px-2 text-slate-300 whitespace-nowrap">
-                      %{sug.fillPercent}
-                    </td>
-                    <td className="py-1.5 px-2 font-bold text-cyan-300 whitespace-nowrap">
-                      {sug.actualYarnCount.toLocaleString('tr-TR')} Tel
-                    </td>
-                    <td className="py-1.5 px-2 whitespace-nowrap">
-                      {isExact ? (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-600/30 border border-emerald-500/70 text-emerald-300 font-bold text-[10px]">
-                          TAM 0
-                        </span>
-                      ) : (
-                        <span
-                          className={`font-bold ${
-                            sug.absDiff <= 3 ? 'text-amber-300' : 'text-slate-400'
-                          }`}
-                        >
-                          {sug.diff > 0 ? `+${sug.diff}` : sug.diff} Tel
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-1.5 px-2 text-slate-300 hidden md:table-cell whitespace-nowrap">
-                      {sug.fullRepeats} tam + {sug.remainingNeedles}İ
-                    </td>
-                    <td className="py-1.5 px-2 text-slate-300 hidden lg:table-cell whitespace-nowrap">
-                      {sug.yarnsPerBeamSection} Tel
-                    </td>
-                    <td className="py-1.5 px-2 hidden sm:table-cell">
-                      <div className="flex items-center gap-[1.5px] max-w-[160px] overflow-hidden">
-                        {sug.threadingArray.slice(0, previewLen).map((filled, i) => (
-                          <span
-                            key={i}
-                            className={`h-2.5 w-1 rounded-[1px] shrink-0 ${
-                              filled ? 'bg-emerald-400' : 'bg-slate-700'
-                            }`}
-                          />
-                        ))}
-                        {sug.threadingArray.length > previewLen && (
-                          <span className="text-[9px] text-slate-500 ml-0.5">…</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-1.5 px-2 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => handleApplySuggestion(sug, false)}
-                        className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[10px] font-sans font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                      >
-                        <Wand2 className="w-3 h-3 shrink-0" />
-                        <span>Desene Uygula</span>
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Alternatif: Standart Dizilimle Tam Hedef Tel İçin Gereken Çalışma Eni */}
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
-            <Gauge className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-            <span>
-              Alternatif: Tam{' '}
-              <strong className="text-emerald-300">
-                {targetYarnPlan.targetYarnCount.toLocaleString('tr-TR')} Tel
-              </strong>{' '}
-              için Standart Dizilimlere Göre Gereken Çalışma Eni (E{gaugeNumber}):
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-1.5 text-[11px]">
-            {targetYarnPlan.widthSuggestions.map((ws) => (
-              <div
-                key={ws.label}
-                className="bg-[#0B0F17] border border-slate-800 rounded p-2 flex flex-col justify-between gap-1"
-              >
-                <div>
-                  <div className="font-semibold text-slate-200 truncate" title={ws.label}>
-                    {ws.label}
+            {/* Alt Bölüm: Üretim Parametreleri & Güvenlik Sınırları */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-5 border-t border-slate-800">
+              {/* Sol: Üretim & Sıklık */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-semibold text-slate-200">
+                  Üretim ve Sıklık Parametreleri
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Devir (RPM)</label>
+                    <input
+                      type="number"
+                      min="50"
+                      max="4000"
+                      step="10"
+                      value={machine.rpm || 750}
+                      onChange={(e) =>
+                        handleMachineFieldChange(
+                          'rpm',
+                          Math.max(50, parseInt(e.target.value, 10) || 750)
+                        )
+                      }
+                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
+                    />
                   </div>
-                  <div className="text-[10px] text-slate-400 font-mono">{ws.fillRatioText}</div>
-                </div>
-                <div className="flex items-center justify-between pt-1 border-t border-slate-800/70">
-                  <div className="font-mono">
-                    <div className="text-cyan-300 font-bold">{ws.requiredWidthCm} cm</div>
-                    <div className="text-[9px] text-slate-500">
-                      {ws.requiredWidthInch}" · {ws.neededNeedles}İ
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Verimlilik (%)</label>
+                    <input
+                      type="number"
+                      min="10"
+                      max="100"
+                      value={machine.efficiency || 85}
+                      onChange={(e) =>
+                        handleMachineFieldChange(
+                          'efficiency',
+                          Math.max(10, Math.min(100, parseInt(e.target.value, 10) || 85))
+                        )
+                      }
+                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Levent Adedi</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="16"
+                      value={beamSections}
+                      onChange={(e) =>
+                        handleMachineFieldChange(
+                          'beamSections',
+                          Math.max(1, Math.min(16, parseInt(e.target.value, 10) || 4))
+                        )
+                      }
+                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Kurs / cm</label>
+                    <input
+                      type="number"
+                      min="0.5"
+                      max="60"
+                      step="0.5"
+                      value={machine.coursesPerCm || 14}
+                      onChange={(e) =>
+                        handleMachineFieldChange(
+                          'coursesPerCm',
+                          Math.max(0.5, parseFloat(e.target.value) || 14)
+                        )
+                      }
+                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Sıra / cm</label>
+                    <input
+                      type="number"
+                      min="0.5"
+                      max="40"
+                      step="0.1"
+                      value={machine.walesPerCm || 9}
+                      onChange={(e) =>
+                        handleMachineFieldChange(
+                          'walesPerCm',
+                          Math.max(0.5, parseFloat(e.target.value) || 9)
+                        )
+                      }
+                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">kW</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="200"
+                        value={machine.powerKw || 22}
+                        onChange={(e) =>
+                          handleMachineFieldChange(
+                            'powerKw',
+                            Math.max(1, parseFloat(e.target.value) || 22)
+                          )
+                        }
+                        className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2 text-sm font-mono text-slate-200 tabular-nums focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">Volt</label>
+                      <input
+                        type="number"
+                        min="110"
+                        max="600"
+                        value={machine.voltageV || 380}
+                        onChange={(e) =>
+                          handleMachineFieldChange(
+                            'voltageV',
+                            Math.max(110, parseInt(e.target.value, 10) || 380)
+                          )
+                        }
+                        className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2 text-sm font-mono text-slate-200 tabular-nums focus:outline-none focus:border-blue-500"
+                      />
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleWidthCmChange(ws.requiredWidthCm);
-                      showToast(
-                        `Makine çalışma eni ${ws.requiredWidthCm} cm (${ws.neededNeedles} iğne) olarak güncellendi.`
-                      );
-                    }}
-                    className="px-1.5 py-0.5 bg-cyan-950 hover:bg-cyan-700 border border-cyan-700/80 text-cyan-200 hover:text-white rounded text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    Eni Uygula
-                  </button>
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
 
-      {/* 3. COMPACT SINGLE-BAR SAFETY LIMITS */}
-      <section className="bg-[#111827] border border-slate-800 rounded-lg p-2.5 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
-            <h2 className="text-xs font-bold text-white">Güvenlik Sınırları</h2>
-            {onNavigateToLogs && (
+              {/* Sağ: Güvenlik Sınırları */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-slate-200">Güvenlik Sınırları</h3>
+                  <button
+                    type="button"
+                    onClick={handleAutoClampJumps}
+                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Atlamaları Sınırla ({safety.maxSafeShoggingJump}İ)
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      Maks. Atlama (İğne)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="24"
+                      value={safety.maxSafeShoggingJump}
+                      onChange={(e) =>
+                        handleSafetyChange(
+                          'maxSafeShoggingJump',
+                          Math.max(1, parseInt(e.target.value, 10) || 1)
+                        )
+                      }
+                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs text-slate-400">Rapor Genişliği</label>
+                      <span className="text-xs font-mono text-slate-500">
+                        İndeks 0–{safety.maxAllowedNeedleNumber}
+                      </span>
+                    </div>
+                    <input
+                      type="number"
+                      min="4"
+                      max="300"
+                      value={safety.maxAllowedNeedleNumber + 1}
+                      onChange={(e) => {
+                        const cols = Math.max(4, Math.min(300, parseInt(e.target.value, 10) || 16));
+                        handleSafetyChange('maxAllowedNeedleNumber', cols - 1);
+                      }}
+                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-6 pt-1">
+                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={safety.enableClashDetection}
+                      onChange={(e) =>
+                        handleSafetyChange('enableClashDetection', e.target.checked)
+                      }
+                      className="w-4 h-4 rounded bg-[#0B0F17] border-slate-600 text-blue-600 cursor-pointer"
+                    />
+                    <span>Tarak çarpışma uyarısı</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={safety.warnOnEmptyNeedleKnitting}
+                      onChange={(e) =>
+                        handleSafetyChange('warnOnEmptyNeedleKnitting', e.target.checked)
+                      }
+                      className="w-4 h-4 rounded bg-[#0B0F17] border-slate-600 text-blue-600 cursor-pointer"
+                    />
+                    <span>Boş iğne uyarısı</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ============================================================
+          SEKME 2: HEDEF TEL & TAAR PLANLAYICI
+      ============================================================ */}
+      {subTab === 'planner' && (
+        <section className="bg-[#111827] border border-slate-800 rounded-lg p-4 sm:p-5 space-y-4">
+          {/* Başlık & Geri Al */}
+          <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-800">
+            <div>
+              <h2 className="text-sm font-semibold text-white">Hedef Tel & Taar Planlayıcı</h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Mevcut deseni mümkün olduğunca koruyarak hedef tel sayısına en yakın dizilimleri doluluk oranına göre sıralar.
+              </p>
+            </div>
+            {undoSnapshot && (
               <button
                 type="button"
-                onClick={onNavigateToLogs}
-                className="px-2 py-0.5 bg-blue-950/80 hover:bg-blue-900 border border-blue-700/80 text-blue-300 hover:text-white rounded text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                title="Erişim ve Güvenlik Loglarını Aç"
+                onClick={handleUndoPlanner}
+                className="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Lock className="w-3 h-3 text-blue-400 shrink-0" />
-                <span>Loglar</span>
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Önceki Dizilime Dön</span>
               </button>
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleAutoClampJumps}
-            className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
-            title="Aşırı Atlamaları Sınıra Uyarla"
-          >
-            Atlamaları Sınırla ({safety.maxSafeShoggingJump}İ)
-          </button>
-        </div>
+          {/* Sade Kontrol Alanı */}
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              {/* Hedef Tel */}
+              <div className="md:col-span-3">
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Hedef Tel (Tarak Başı)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max={Math.max(50000, targetYarnPlan.usableNeedles * 2)}
+                  value={targetYarnInput}
+                  onChange={(e) => {
+                    const val = parseInt(e.target.value, 10);
+                    setTargetYarnInput(isNaN(val) ? 1 : Math.max(1, val));
+                  }}
+                  className="w-full h-10 bg-[#0B0F17] border border-blue-500/70 rounded-md px-3 text-base font-mono font-bold text-white tabular-nums focus:outline-none focus:border-blue-400"
+                />
+              </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
-          {/* Max Shogging Jump */}
-          <div className="bg-[#0B0F17] p-2 rounded border border-slate-800 flex items-center justify-between gap-2">
-            <span className="font-semibold text-slate-300 whitespace-nowrap">Maks. Atlama:</span>
-            <div className="flex items-center gap-1">
-              {[1, 2, 3, 4, 5, 6].map((step) => (
-                <button
-                  key={step}
-                  type="button"
-                  onClick={() => handleSafetyChange('maxSafeShoggingJump', step)}
-                  className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-bold border transition-colors cursor-pointer tabular-nums ${
-                    safety.maxSafeShoggingJump === step
-                      ? 'bg-blue-600 text-white border-blue-500'
-                      : 'bg-[#111827] text-slate-400 border-slate-800 hover:text-white'
-                  }`}
-                >
-                  {step}
-                </button>
-              ))}
-              <input
-                type="number"
-                min="1"
-                max="24"
-                value={safety.maxSafeShoggingJump}
-                onChange={(e) =>
-                  handleSafetyChange(
-                    'maxSafeShoggingJump',
-                    Math.max(1, parseInt(e.target.value, 10) || 1)
-                  )
-                }
-                className="w-11 bg-[#111827] border border-slate-700 rounded px-1 py-0.5 text-center text-blue-400 font-mono font-bold focus:outline-none focus:border-blue-500 tabular-nums"
-              />
+              {/* Planlama Modu */}
+              <div className="md:col-span-5">
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Planlama Yöntemi
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex p-1 bg-[#0B0F17] border border-slate-800 rounded-md gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setPlannerMode('preserve')}
+                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        plannerMode === 'preserve'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Mevcut Rapor ({currentRepeatWidth}İ)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPlannerMode('alternate')}
+                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        plannerMode === 'alternate'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Alternatif Rapor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPlannerMode('width')}
+                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        plannerMode === 'width'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Çalışma Eni
+                    </button>
+                  </div>
+
+                  {plannerMode === 'alternate' && (
+                    <select
+                      value={plannerMaxRepeat}
+                      onChange={(e) => setPlannerMaxRepeat(parseInt(e.target.value, 10))}
+                      aria-label="Maksimum Rapor Genişliği"
+                      className="h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-blue-500 cursor-pointer"
+                    >
+                      <option value={32}>Maks 32İ</option>
+                      <option value={64}>Maks 64İ</option>
+                      <option value={96}>Maks 96İ</option>
+                      <option value={120}>Maks 120İ</option>
+                    </select>
+                  )}
+                </div>
+              </div>
+
+              {/* Blok / Kısma Stili */}
+              {plannerMode !== 'width' && (
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    Taar Blok Şekli
+                  </label>
+                  <div className="inline-flex p-1 bg-[#0B0F17] border border-slate-800 rounded-md gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setPlannerAdaptMode('grouped')}
+                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        plannerAdaptMode === 'grouped'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Büyük Bloklar (10–15D)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPlannerAdaptMode('trim_ends')}
+                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        plannerAdaptMode === 'trim_ends'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Baştan / Sondan Kıs
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Uygulanacak Taraklar — Varsayılan Tümü Seçili */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="text-xs font-medium text-slate-400 mr-1">Uygulanacak Taraklar:</span>
+              <button
+                type="button"
+                onClick={handleSelectAllActiveGbs}
+                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                  isAllActiveSelected
+                    ? 'bg-blue-600 text-white border-blue-500'
+                    : 'bg-[#0B0F17] text-slate-300 border-slate-700 hover:text-white'
+                }`}
+              >
+                Tümü ({activeGbIds.length})
+              </button>
+              {ALL_GB_IDS.map((gbId) => {
+                const gb = guideBars[gbId];
+                const m = gbMetricsMap[gbId];
+                const isSelected = effectiveSelectedGbs.includes(gbId);
+                return (
+                  <button
+                    key={gbId}
+                    type="button"
+                    onClick={() => togglePlannerGb(gbId)}
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-mono border inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      isSelected
+                        ? 'bg-slate-800 text-white border-blue-500/80 font-semibold'
+                        : 'bg-[#0B0F17] text-slate-400 border-slate-800 hover:text-slate-200'
+                    } ${!gb?.active ? 'opacity-55' : ''}`}
+                    title={
+                      gb?.active && m
+                        ? `${gbId}: ${m.requiredYarnCount} Tel (${gb.threading || 'Full'})`
+                        : `${gbId} (Pasif)`
+                    }
+                  >
+                    <span
+                      className="w-2 h-2 rounded-xs shrink-0"
+                      style={{ backgroundColor: gb?.color || '#6E9AC8' }}
+                    />
+                    <span>{gbId}</span>
+                    {gb?.active && m && (
+                      <span className="text-[11px] text-slate-400 font-normal">
+                        {m.requiredYarnCount}T
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Maximum Allowed Needle Span */}
-          <div className="bg-[#0B0F17] p-2 rounded border border-slate-800 flex items-center justify-between gap-2">
-            <span className="font-semibold text-slate-300 whitespace-nowrap">Maks. İğne İndeksi:</span>
-            <div className="flex items-center gap-1">
-              <input
-                type="number"
-                min="3"
-                max="299"
-                value={safety.maxAllowedNeedleNumber}
-                onChange={(e) =>
-                  handleSafetyChange(
-                    'maxAllowedNeedleNumber',
-                    Math.max(3, Math.min(299, parseInt(e.target.value, 10) || 18))
-                  )
-                }
-                className="w-14 bg-[#111827] border border-slate-700 rounded px-1.5 py-0.5 text-center text-white font-mono font-bold focus:outline-none focus:border-blue-500 tabular-nums"
-              />
-              <span className="text-slate-400 text-[11px] font-mono">
-                ({safety.maxAllowedNeedleNumber + 1}İ)
+          {/* Sade Hesap Özeti (Kutusuz Metin) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 font-mono tabular-nums pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                Etkin İğne: <strong className="text-slate-200">{targetYarnPlan.usableNeedles.toLocaleString('tr-TR')}</strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Hedef Doluluk: <strong className="text-emerald-400">%{targetYarnPlan.requiredFillPercent}</strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-sans">
+                Seçili: <strong className="text-slate-200 font-mono">{effectiveSelectedGbs.join(', ')}</strong>
               </span>
             </div>
+
+            {plannerMode === 'alternate' && (
+              <span className="font-sans text-slate-400">
+                Desen hareketi için min. güvenli rapor: <strong className="text-slate-200 font-mono">{targetYarnPlan.minSafeRepeatWidth} İğne</strong>
+              </span>
+            )}
           </div>
 
-          {/* Clash Detection */}
-          <label className="bg-[#0B0F17] p-2 rounded border border-slate-800 flex items-center justify-between gap-2 cursor-pointer">
-            <span className="font-semibold text-slate-300">Tarak Çarpışma Uyarısı</span>
-            <input
-              type="checkbox"
-              checked={safety.enableClashDetection}
-              onChange={(e) => handleSafetyChange('enableClashDetection', e.target.checked)}
-              className="w-4 h-4 rounded bg-[#111827] border-slate-700 text-blue-600 cursor-pointer"
-            />
-          </label>
+          {/* Kapasite Aşımı Uyarısı */}
+          {targetYarnPlan.isExceedingMachine && (
+            <div className="bg-rose-950/50 border border-rose-800/80 text-rose-200 rounded-md p-3 text-xs flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>
+                Hedeflenen <strong>{targetYarnPlan.targetYarnCount.toLocaleString('tr-TR')} Tel</strong>,
+                etkin iğne sayısını ({targetYarnPlan.usableNeedles.toLocaleString('tr-TR')}) aşıyor.
+                Makine enini artırabilir veya faynı yükseltebilirsiniz.
+              </span>
+            </div>
+          )}
 
-          {/* Empty Needle Warning */}
-          <label className="bg-[#0B0F17] p-2 rounded border border-slate-800 flex items-center justify-between gap-2 cursor-pointer">
-            <span className="font-semibold text-slate-300">Boş İğne Uyarısı</span>
-            <input
-              type="checkbox"
-              checked={safety.warnOnEmptyNeedleKnitting}
-              onChange={(e) => handleSafetyChange('warnOnEmptyNeedleKnitting', e.target.checked)}
-              className="w-4 h-4 rounded bg-[#111827] border-slate-700 text-blue-600 cursor-pointer"
-            />
-          </label>
-        </div>
-      </section>
+          {/* TABLO: Mevcut Raporu Koru veya Alternatif Raporlar (Doluluk Oranına Göre Sıralı) */}
+          {plannerMode !== 'width' ? (
+            <div className="overflow-x-auto border border-slate-800 rounded-lg bg-[#0B0F17]">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400 bg-[#111827]/80">
+                    <th className="py-2.5 px-3 font-semibold">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+                        }
+                        className="inline-flex items-center gap-1 text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
+                        title="Doluluk oranına göre sıralamayı değiştir"
+                      >
+                        <span>Doluluk %</span>
+                        <ArrowUpDown className="w-3.5 h-3.5 text-blue-400" />
+                        <span className="text-[11px] font-mono text-blue-400">
+                          {sortDirection === 'asc' ? '↑' : '↓'}
+                        </span>
+                      </button>
+                    </th>
+                    <th className="py-2.5 px-3 font-semibold">Dolu / Boş</th>
+                    <th className="py-2.5 px-3 font-semibold">Rapor</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">Tel / Tarak</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">Fark</th>
+                    <th className="py-2.5 px-3 font-semibold hidden sm:table-cell">Birleşik Taar Dizilimi</th>
+                    <th className="py-2.5 px-3 font-semibold text-right hidden lg:table-cell">
+                      Levent (÷{beamSections})
+                    </th>
+                    <th className="py-2.5 px-3 font-semibold text-right">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70 font-mono tabular-nums">
+                  {activeSuggestions.map((sug, idx) => {
+                    const isExact = sug.diff === 0;
+                    const rowKey = `${sug.repeatWidth}-${sug.filledCount}`;
+                    const isPreviewed =
+                      previewedSuggestion &&
+                      previewedSuggestion.repeatWidth === sug.repeatWidth &&
+                      previewedSuggestion.filledCount === sug.filledCount;
+                    return (
+                      <tr
+                        key={`${rowKey}-${idx}`}
+                        onClick={() => {
+                          setPreviewedRowKey(rowKey);
+                          setDiagramCompareMode('planned');
+                        }}
+                        className={`transition-colors cursor-pointer ${
+                          isPreviewed
+                            ? 'bg-blue-950/45 hover:bg-blue-950/55'
+                            : sug.isClosest
+                            ? 'bg-emerald-950/30 hover:bg-emerald-950/45'
+                            : 'hover:bg-slate-800/40'
+                        }`}
+                      >
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`font-bold ${
+                                sug.isClosest ? 'text-emerald-300' : 'text-white'
+                              }`}
+                            >
+                              %{sug.fillPercent.toFixed(1)}
+                            </span>
+                            {sug.isClosest && (
+                              <span className="text-[11px] font-sans font-semibold text-emerald-400">
+                                {isExact ? 'Tam İsabet' : 'En Yakın'}
+                              </span>
+                            )}
+                          </div>
+                        </td>
 
-      {/* 4. COMPACT GUIDE BARS (GB1 - GB6) CONFIGURATION */}
-      <section className="bg-[#111827] border border-slate-800 rounded-lg p-2.5 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
-          <div className="flex items-center gap-1.5">
-            <Sliders className="w-4 h-4 text-blue-400 shrink-0" />
-            <h3 className="text-xs font-bold text-white">Tarak & İplik Ayarları (GB1–GB6)</h3>
-          </div>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="text-emerald-400 font-semibold">{sug.filledCount}D</span>
+                          <span className="text-slate-500"> / </span>
+                          <span className="text-slate-300">{sug.emptyCount}B</span>
+                        </td>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
-              <Palette className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Soft Renk Öner:</span>
-            </span>
-            {SOFT_YARN_PALETTES.map((pal) => (
-              <button
-                key={pal.id}
-                type="button"
-                onClick={() => {
+                        <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+                          {sug.repeatWidth} İğne
+                        </td>
+
+                        <td className="py-2.5 px-3 text-right font-bold text-white whitespace-nowrap">
+                          {sug.actualYarnCount.toLocaleString('tr-TR')}
+                        </td>
+
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          {isExact ? (
+                            <span className="text-emerald-400 font-semibold">0 (Tam)</span>
+                          ) : (
+                            <span
+                              className={
+                                sug.absDiff <= 5
+                                  ? 'text-emerald-300 font-semibold'
+                                  : sug.absDiff <= 40
+                                  ? 'text-amber-300'
+                                  : 'text-slate-400'
+                              }
+                            >
+                              {sug.diff > 0 ? `+${sug.diff}` : sug.diff}
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-2.5 px-3 hidden sm:table-cell">
+                          <div className="flex items-center gap-2.5">
+                            <span className="text-slate-200 text-[11px] whitespace-nowrap min-w-[105px]">
+                              {sug.runSummary}
+                            </span>
+                            <div
+                              className="w-32 h-2.5 rounded-[2px] overflow-hidden bg-slate-800 flex shrink-0"
+                              title={`Detay şemada görmek için satıra tıklayın · ${sug.runSummary}`}
+                            >
+                              {sug.threadingArray.map((filled, i) => (
+                                <span
+                                  key={i}
+                                  className={`flex-1 h-full ${
+                                    filled ? 'bg-emerald-400' : 'bg-transparent'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="py-2.5 px-3 text-right text-slate-400 hidden lg:table-cell whitespace-nowrap">
+                          {sug.yarnsPerBeamSection}
+                        </td>
+
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleApplySuggestion(sug);
+                            }}
+                            className={`px-3 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                              sug.isClosest
+                                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                : 'bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white border border-slate-700'
+                            }`}
+                          >
+                            {effectiveSelectedGbs.length > 1
+                              ? `Uygula (${effectiveSelectedGbs.length})`
+                              : 'Uygula'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            /* TABLO: Çalışma Eni (cm) Önerileri (Doluluk Oranına Göre Sıralı) */
+            <div className="overflow-x-auto border border-slate-800 rounded-lg bg-[#0B0F17]">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400 bg-[#111827]/80">
+                    <th className="py-2.5 px-3 font-semibold">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+                        }
+                        className="inline-flex items-center gap-1 text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
+                      >
+                        <span>Doluluk %</span>
+                        <ArrowUpDown className="w-3.5 h-3.5 text-blue-400" />
+                        <span className="text-[11px] font-mono text-blue-400">
+                          {sortDirection === 'asc' ? '↑' : '↓'}
+                        </span>
+                      </button>
+                    </th>
+                    <th className="py-2.5 px-3 font-semibold">Dizilim</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">Gereken En (cm)</th>
+                    <th className="py-2.5 px-3 font-semibold text-right hidden sm:table-cell">
+                      İnç / İğne
+                    </th>
+                    <th className="py-2.5 px-3 font-semibold text-right">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70 font-mono tabular-nums">
+                  {targetYarnPlan.widthSuggestions.map((ws) => (
+                    <tr
+                      key={ws.label}
+                      className={`transition-colors ${
+                        ws.isCurrentBar
+                          ? 'bg-emerald-950/30 hover:bg-emerald-950/45'
+                          : 'hover:bg-slate-800/40'
+                      }`}
+                    >
+                      <td className="py-2.5 px-3 font-bold text-white whitespace-nowrap">
+                        {ws.fillRatioText}
+                      </td>
+                      <td className="py-2.5 px-3 font-sans text-slate-200 whitespace-nowrap">
+                        {ws.label}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-bold text-emerald-300 whitespace-nowrap">
+                        {ws.requiredWidthCm} cm
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-slate-400 hidden sm:table-cell whitespace-nowrap">
+                        {ws.requiredWidthInch}" · {ws.neededNeedles.toLocaleString('tr-TR')} İğne
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleApplyWidth(ws.requiredWidthCm, ws.neededNeedles)}
+                          className={`px-3 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            ws.isCurrentBar
+                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                              : 'bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white border border-slate-700'
+                          }`}
+                        >
+                          Eni Uygula
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* DETAYLI BİRLEŞİK TAAR ŞEMASI (TÜM AKTİF TARAKLAR İĞNE İĞNE) */}
+          {plannerMode !== 'width' && diagramData.bars.length > 0 && (
+            <div className="pt-4 border-t border-slate-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-xs font-semibold text-white">
+                    Detaylı Birleşik Taar Şeması (Tüm Aktif Taraklar)
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono tabular-nums mt-0.5">
+                    <span>{diagramData.repeatWidth} İğne Rapor</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{diagramData.bars.length} Tarak</span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Toplam <strong className="text-slate-200">{diagramData.totalTel.toLocaleString('tr-TR')} Tel</strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Örtülen İğne: <strong className="text-emerald-400">{diagramData.coveredNeedles}/{diagramData.repeatWidth}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex p-1 bg-[#0B0F17] border border-slate-800 rounded-md gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setDiagramCompareMode('planned')}
+                      className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        diagramCompareMode === 'planned'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Planlanan Öneri
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDiagramCompareMode('current')}
+                      className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        diagramCompareMode === 'current'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Mevcut Desen
+                    </button>
+                  </div>
+
+                  {diagramCompareMode === 'planned' && previewedSuggestion && (
+                    <button
+                      type="button"
+                      onClick={() => handleApplySuggestion(previewedSuggestion)}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Bu Şemayı Uygula
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* İğne Bazlı Çok-Taraklı Matris */}
+              <div className="overflow-x-auto border border-slate-800 rounded-lg bg-[#0B0F17]">
+                <div className="min-w-max">
+                  {/* Üst İğne Cetveli */}
+                  <div className="flex items-end border-b border-slate-800 bg-[#111827]/80">
+                    <div className="w-48 sm:w-56 shrink-0 sticky left-0 z-10 bg-[#111827] border-r border-slate-800 px-3 py-2 text-[11px] font-semibold text-slate-400 flex items-center justify-between">
+                      <span>Tarak / Blok Dizilimi</span>
+                      <span className="font-mono">Tel</span>
+                    </div>
+                    <div className="flex-1 flex items-end px-2 py-1.5 gap-[1px]">
+                      {Array.from({ length: diagramData.repeatWidth }, (_, i) => {
+                        const num = i + 1;
+                        const showEvery = diagramData.repeatWidth <= 24 ? 1 : 5;
+                        const showLabel = num === 1 || num % showEvery === 0 || num === diagramData.repeatWidth;
+                        const isFifth = num % 5 === 0 && num < diagramData.repeatWidth;
+                        return (
+                          <div
+                            key={i}
+                            className={`flex-1 min-w-[10px] text-center text-[9px] font-mono tabular-nums select-none ${
+                              showLabel ? 'text-slate-300 font-semibold' : 'text-transparent'
+                            } ${isFifth ? 'mr-[3px]' : ''}`}
+                          >
+                            {showLabel ? num : '.'}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Her Aktif Tarak Satırı */}
+                  <div className="divide-y divide-slate-800/70">
+                    {diagramData.bars.map((bar) => (
+                      <div key={bar.gbId} className="flex items-center hover:bg-slate-800/25">
+                        {/* Sol Sabit Bilgi */}
+                        <div className="w-48 sm:w-56 shrink-0 sticky left-0 z-10 bg-[#0B0F17] border-r border-slate-800 px-3 py-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-xs shrink-0"
+                                style={{ backgroundColor: bar.color }}
+                              />
+                              <span className="font-mono font-bold text-xs text-white">
+                                {bar.gbId}
+                              </span>
+                              <span className="text-[11px] font-mono text-slate-400">
+                                %{bar.fillPercent.toFixed(1)}
+                              </span>
+                            </div>
+                            <span className="font-mono font-semibold text-xs text-slate-200 tabular-nums whitespace-nowrap">
+                              {bar.tel.toLocaleString('tr-TR')}T
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 mt-0.5 text-[11px] font-mono">
+                            <span className="text-slate-400 truncate" title={bar.runSummary}>
+                              {bar.runSummary}
+                            </span>
+                            <span className="text-[10px] font-sans text-slate-500 shrink-0">
+                              {bar.willUpdate ? 'Öneri' : 'Mevcut'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* İğne Hücreleri */}
+                        <div className="flex-1 flex items-center px-2 py-1.5 gap-[1px]">
+                          {bar.threadingArray.map((filled, i) => {
+                            const num = i + 1;
+                            const isFifth = num % 5 === 0 && num < diagramData.repeatWidth;
+                            return (
+                              <div
+                                key={i}
+                                title={`${bar.gbId} · İğne ${num} · ${filled ? 'DOLU' : 'BOŞ'} (${bar.runSummary})`}
+                                className={`flex-1 min-w-[10px] h-5 rounded-[2px] transition-opacity ${
+                                  isFifth ? 'mr-[3px]' : ''
+                                }`}
+                                style={{
+                                  backgroundColor: filled ? bar.color : '#161f30',
+                                  opacity: filled ? 0.92 : 0.7,
+                                  boxShadow: filled ? 'inset 0 0 0 1px rgba(255,255,255,0.14)' : 'inset 0 0 0 1px rgba(51,65,85,0.35)',
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Alt Birleşik Yoğunluk Satırı (Tüm Taraklar Toplamı) */}
+                  <div className="flex items-center border-t border-slate-700/80 bg-[#111827]/70">
+                    <div className="w-48 sm:w-56 shrink-0 sticky left-0 z-10 bg-[#111827] border-r border-slate-800 px-3 py-2 flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-200">Birleşik Örtü</span>
+                      <span className="font-mono text-[11px] text-emerald-400 tabular-nums">
+                        {diagramData.coveredNeedles}/{diagramData.repeatWidth}İ
+                      </span>
+                    </div>
+                    <div className="flex-1 flex items-center px-2 py-1.5 gap-[1px]">
+                      {diagramData.combinedCoverage.map((cell, i) => {
+                        const num = i + 1;
+                        const isFifth = num % 5 === 0 && num < diagramData.repeatWidth;
+                        const maxBars = Math.max(1, diagramData.bars.length);
+                        const ratio = cell.count / maxBars;
+                        const alpha = cell.count === 0 ? 0 : 0.28 + ratio * 0.65;
+                        return (
+                          <div
+                            key={i}
+                            title={
+                              cell.count > 0
+                                ? `İğne ${num}: ${cell.count} tarak dolu (${cell.barNames.join(', ')})`
+                                : `İğne ${num}: Tüm taraklar boş`
+                            }
+                            className={`flex-1 min-w-[10px] h-5 rounded-[2px] flex items-center justify-center text-[9px] font-mono font-bold tabular-nums select-none ${
+                              isFifth ? 'mr-[3px]' : ''
+                            } ${cell.count === 0 ? 'text-slate-600 bg-slate-950/90' : 'text-white'}`}
+                            style={
+                              cell.count > 0
+                                ? { backgroundColor: `rgba(16, 185, 129, ${alpha.toFixed(2)})` }
+                                : undefined
+                            }
+                          >
+                            {diagramData.repeatWidth <= 64 ? cell.count : cell.count > 0 ? cell.count : ''}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ============================================================
+          SEKME 3: TARAK & İPLİKLER (GB1–GB6)
+      ============================================================ */}
+      {subTab === 'bars' && (
+        <section className="space-y-3">
+          {/* Üst Palet & Toplam Satırı */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-slate-400">
+              Aktif taraklar toplamı:{' '}
+              <strong className="text-white font-mono">
+                {totalActiveYarns.toLocaleString('tr-TR')} Tel
+              </strong>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-slate-400 whitespace-nowrap">Hazır Renk Paleti:</label>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const pal = SOFT_YARN_PALETTES.find((p) => p.id === e.target.value);
+                  if (!pal) return;
                   ALL_GB_IDS.forEach((gbId) => {
                     if (!guideBars[gbId]) return;
                     onChangeGuideBar(gbId, {
@@ -1194,217 +1786,231 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                       color: pal.colors[gbId],
                     });
                   });
-                  showToast(`"${pal.name}" soft ip renk paleti uygulandı.`);
+                  showToast(`"${pal.name}" renk paleti uygulandı.`);
+                  e.target.value = '';
                 }}
-                title={pal.description}
-                className="px-2 py-0.5 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 hover:border-cyan-500/70 rounded text-[11px] font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="h-9 bg-[#111827] border border-slate-700 rounded-md px-3 text-xs text-slate-200 focus:outline-none focus:border-blue-500 cursor-pointer"
               >
-                <span className="inline-flex items-center -space-x-1">
-                  {(['GB1', 'GB2', 'GB3', 'GB4'] as GuideBarId[]).map((gId) => (
-                    <span
-                      key={gId}
-                      className="w-2.5 h-2.5 rounded-full border border-[#0B0F17]"
-                      style={{ backgroundColor: pal.colors[gId] }}
-                    />
-                  ))}
-                </span>
-                <span>{pal.name}</span>
-              </button>
-            ))}
+                <option value="">Palet seç...</option>
+                {SOFT_YARN_PALETTES.map((pal) => (
+                  <option key={pal.id} value={pal.id}>
+                    {pal.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2">
-          {ALL_GB_IDS.map((id) => {
-            const gb = guideBars[id];
-            if (!gb) return null;
-            const metrics = gbMetricsMap[id];
-            return (
-              <div
-                key={id}
-                className={`rounded-lg border p-2.5 transition-colors ${
-                  gb.active
-                    ? 'bg-[#0B0F17] border-slate-800'
-                    : 'bg-[#0B0F17]/40 border-slate-900 opacity-50'
-                }`}
-              >
-                <div className="flex items-center justify-between pb-1.5 border-b border-slate-800">
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="color"
-                      value={gb.color}
-                      onChange={(e) => handleGbChange(id, 'color', e.target.value)}
-                      className="w-5 h-5 rounded border border-slate-700 bg-transparent cursor-pointer p-0"
-                      title="Özel Renk Seç"
-                    />
-                    <span className="font-bold text-xs text-white font-mono">{gb.id}</span>
-                  </div>
+          {/* Ferah 2 / 3 Sütun Tarak Kartları */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {ALL_GB_IDS.map((id) => {
+              const gb = guideBars[id];
+              if (!gb) return null;
+              const metrics = gbMetricsMap[id];
+              const isVisualOpen = Boolean(expandedVisualGb[id]);
 
-                  <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={gb.active}
-                      onChange={(e) => handleGbChange(id, 'active', e.target.checked)}
-                      className="w-3.5 h-3.5 rounded bg-[#111827] border-slate-700 text-blue-600 focus:ring-0"
-                    />
-                    <span>{gb.active ? 'Aktif' : 'Pasif'}</span>
-                  </label>
-                </div>
-
-                {/* Soft Önerilen İp Renkleri */}
-                <div className="flex flex-wrap items-center gap-1 pt-1.5">
-                  {SOFT_YARN_SWATCHES.map((swatch) => {
-                    const isActiveColor = gb.color?.toLowerCase() === swatch.hex.toLowerCase();
-                    return (
-                      <button
-                        key={swatch.hex}
-                        type="button"
-                        disabled={!gb.active}
-                        onClick={() => handleGbChange(id, 'color', swatch.hex)}
-                        title={`Soft Renk: ${swatch.name}`}
-                        className={`w-3.5 h-3.5 rounded-full transition-transform cursor-pointer disabled:opacity-30 ${
-                          isActiveColor
-                            ? 'ring-2 ring-white scale-110'
-                            : 'opacity-80 hover:opacity-100 hover:scale-110'
-                        }`}
-                        style={{ backgroundColor: swatch.hex }}
+              return (
+                <div
+                  key={id}
+                  className={`rounded-lg border p-4 space-y-3 transition-opacity ${
+                    gb.active
+                      ? 'bg-[#111827] border-slate-800'
+                      : 'bg-[#111827]/50 border-slate-900 opacity-60'
+                  }`}
+                >
+                  {/* Kart Başlığı */}
+                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+                    <div className="flex items-center gap-2.5">
+                      <input
+                        type="color"
+                        value={gb.color}
+                        onChange={(e) => handleGbChange(id, 'color', e.target.value)}
+                        className="w-6 h-6 rounded border border-slate-700 bg-transparent cursor-pointer p-0 shrink-0"
+                        title="İp Rengi Seç"
                       />
-                    );
-                  })}
-                </div>
+                      <div>
+                        <div className="text-sm font-mono font-bold text-white leading-none">
+                          {gb.id}
+                        </div>
+                        <div className="text-xs text-slate-400 font-mono mt-1 truncate max-w-[160px]">
+                          {gb.threading || 'Full'}
+                        </div>
+                      </div>
+                    </div>
 
-                <div className="space-y-1.5 pt-2 text-xs">
-                  <div className="flex items-center justify-between gap-1">
-                    <label className="text-slate-400 text-[11px]">Tür:</label>
-                    <select
-                      disabled={!gb.active}
-                      value={gb.yarnType}
-                      onChange={(e) => handleGbChange(id, 'yarnType', e.target.value)}
-                      className="bg-[#111827] border border-slate-700 rounded px-1.5 py-0.5 text-white text-[11px] focus:outline-none disabled:opacity-40 cursor-pointer"
-                    >
-                      <option value="Polyester">Polyester</option>
-                      <option value="Naylon">Naylon</option>
-                      <option value="Elastan">Elastan</option>
-                      <option value="Pamuk">Pamuk</option>
-                      <option value="Polipropilen">PP</option>
-                      <option value="Akrilik">Akrilik</option>
-                    </select>
+                    <label className="flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={gb.active}
+                        onChange={(e) => handleGbChange(id, 'active', e.target.checked)}
+                        className="w-4 h-4 rounded bg-[#0B0F17] border-slate-600 text-blue-600 cursor-pointer"
+                      />
+                      <span>{gb.active ? 'Aktif' : 'Pasif'}</span>
+                    </label>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5">
+                  {/* Temel 3 İplik Alanı */}
+                  <div className="grid grid-cols-3 gap-2.5">
                     <div>
-                      <label className="text-slate-400 text-[10px] block">dtex</label>
+                      <label className="block text-xs text-slate-400 mb-1">İplik Türü</label>
+                      <select
+                        disabled={!gb.active}
+                        value={gb.yarnType}
+                        onChange={(e) => handleGbChange(id, 'yarnType', e.target.value)}
+                        className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2 text-xs text-white focus:outline-none disabled:opacity-40 cursor-pointer"
+                      >
+                        <option value="Polyester">Polyester</option>
+                        <option value="Naylon">Naylon</option>
+                        <option value="Elastan">Elastan</option>
+                        <option value="Pamuk">Pamuk</option>
+                        <option value="Polipropilen">PP</option>
+                        <option value="Akrilik">Akrilik</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">dtex</label>
                       <input
                         type="number"
                         disabled={!gb.active}
                         value={gb.dtex}
                         onChange={(e) =>
-                          handleGbChange(id, 'dtex', parseInt(e.target.value) || 0)
+                          handleGbChange(id, 'dtex', parseInt(e.target.value, 10) || 0)
                         }
-                        className="w-full bg-[#111827] border border-slate-700 rounded px-1.5 py-0.5 text-white text-xs font-mono tabular-nums focus:outline-none disabled:opacity-40"
+                        className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-xs font-mono text-white tabular-nums focus:outline-none disabled:opacity-40"
                       />
                     </div>
 
                     <div>
-                      <label className="text-slate-400 text-[10px] block">cN</label>
+                      <label className="block text-xs text-slate-400 mb-1">Tansiyon (cN)</label>
                       <input
                         type="number"
                         disabled={!gb.active}
                         value={gb.tension}
                         onChange={(e) =>
-                          handleGbChange(id, 'tension', parseInt(e.target.value) || 0)
+                          handleGbChange(id, 'tension', parseInt(e.target.value, 10) || 0)
                         }
-                        className="w-full bg-[#111827] border border-slate-700 rounded px-1.5 py-0.5 text-white text-xs font-mono tabular-nums focus:outline-none disabled:opacity-40"
+                        className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-xs font-mono text-white tabular-nums focus:outline-none disabled:opacity-40"
                       />
                     </div>
                   </div>
 
-                  {/* Saydamlık (Opacity) & Katman Sırası (Layer Z-Index) */}
-                  <div className="grid grid-cols-2 gap-1.5 pt-1">
-                    <div>
-                      <div className="flex justify-between items-center text-[10px] text-slate-400 mb-0.5">
-                        <span>Saydamlık</span>
-                        <span className="font-mono text-emerald-400 font-bold">
-                          %{Math.round((gb.opacity ?? 1.0) * 100)}
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0.1"
-                        max="1.0"
-                        step="0.05"
-                        disabled={!gb.active}
-                        value={gb.opacity ?? 1.0}
-                        onChange={(e) =>
-                          handleGbChange(id, 'opacity', parseFloat(e.target.value))
-                        }
-                        className="w-full accent-blue-500 cursor-pointer h-1.5 disabled:opacity-40"
+                  {/* Canlı Tel Özeti + Görünüm Ayarları Aç/Kapa */}
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                    {gb.active && metrics ? (
+                      <GuideBarCalcBadge
+                        metrics={metrics}
+                        barColor={gb.color}
+                        compact={false}
                       />
-                    </div>
+                    ) : (
+                      <span className="text-xs text-slate-500">Pasif tarak</span>
+                    )}
 
-                    <div>
-                      <label className="text-slate-400 text-[10px] block mb-0.5">Katman (Sıra)</label>
-                      <select
-                        disabled={!gb.active}
-                        value={gb.zIndex ?? (parseInt(id.replace('GB', ''), 10) || 1)}
-                        onChange={(e) =>
-                          handleGbChange(id, 'zIndex', parseInt(e.target.value, 10))
-                        }
-                        className="w-full bg-[#111827] border border-slate-700 rounded px-1 py-0.5 text-white text-[11px] font-mono font-bold focus:outline-none disabled:opacity-40 cursor-pointer"
-                        title="Simülasyonda önde/arkada durma sırası (1: En arkada, 6: En önde)"
-                      >
-                        <option value={1}>1 (En Arka)</option>
-                        <option value={2}>2</option>
-                        <option value={3}>3</option>
-                        <option value={4}>4</option>
-                        <option value={5}>5</option>
-                        <option value={6}>6 (En Ön)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Çizgi Türü (Line Style) */}
-                  <div className="flex items-center justify-between gap-1 pt-0.5">
-                    <label className="text-slate-400 text-[10px] whitespace-nowrap">Çizgi Türü:</label>
-                    <select
+                    <button
+                      type="button"
                       disabled={!gb.active}
-                      value={gb.lineStyle || 'solid'}
-                      onChange={(e) =>
-                        handleGbChange(id, 'lineStyle', e.target.value as any)
+                      onClick={() =>
+                        setExpandedVisualGb((prev) => ({ ...prev, [id]: !prev[id] }))
                       }
-                      className="bg-[#111827] border border-slate-700 rounded px-1.5 py-0.5 text-white text-[11px] focus:outline-none disabled:opacity-40 cursor-pointer"
+                      className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
                     >
-                      <option value="solid">Düz (Solid)</option>
-                      <option value="dashed">Kesikli (Dashed)</option>
-                      <option value="long-dash">Geniş Kesikli (Long Dash)</option>
-                      <option value="dotted">Noktalı (Dotted)</option>
-                      <option value="dash-dot">Çizgi-Nokta (Dash-Dot)</option>
-                      <option value="dash-dot-dot">Çizgi-Çift Nokta (Dash-2Dots)</option>
-                    </select>
+                      <span>Görünüm</span>
+                      {isVisualOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                   </div>
-                </div>
 
-                <div className="mt-2 pt-1.5 border-t border-slate-800 flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400">Dizilim:</span>
-                  <strong className="text-blue-400 font-mono truncate max-w-[115px]" title={gb.threading || 'Full'}>
-                    {gb.threading || 'Full'}
-                  </strong>
-                </div>
+                  {/* Açılır Görünüm Ayarları (Renk Tonları, Saydamlık, Katman, Çizgi) */}
+                  {gb.active && isVisualOpen && (
+                    <div className="pt-2.5 border-t border-slate-800 space-y-2.5 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {SOFT_YARN_SWATCHES.map((swatch) => {
+                          const isActiveColor =
+                            gb.color?.toLowerCase() === swatch.hex.toLowerCase();
+                          return (
+                            <button
+                              key={swatch.hex}
+                              type="button"
+                              onClick={() => handleGbChange(id, 'color', swatch.hex)}
+                              title={swatch.name}
+                              className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
+                                isActiveColor
+                                  ? 'ring-2 ring-white scale-110'
+                                  : 'opacity-80 hover:opacity-100'
+                              }`}
+                              style={{ backgroundColor: swatch.hex }}
+                            />
+                          );
+                        })}
+                      </div>
 
-                {gb.active && metrics && (
-                  <div className="mt-1.5 pt-1.5 border-t border-slate-800/60 flex justify-center">
-                    <GuideBarCalcBadge
-                      metrics={metrics}
-                      barColor={gb.color}
-                      compact={false}
-                    />
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <div className="flex justify-between text-slate-400 mb-1">
+                            <span>Saydamlık</span>
+                            <span className="font-mono text-slate-200">
+                              %{Math.round((gb.opacity ?? 1.0) * 100)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min="0.1"
+                            max="1.0"
+                            step="0.05"
+                            value={gb.opacity ?? 1.0}
+                            onChange={(e) =>
+                              handleGbChange(id, 'opacity', parseFloat(e.target.value))
+                            }
+                            className="w-full accent-blue-500 cursor-pointer"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-slate-400 mb-1">Katman Sırası</label>
+                          <select
+                            value={gb.zIndex ?? (parseInt(id.replace('GB', ''), 10) || 1)}
+                            onChange={(e) =>
+                              handleGbChange(id, 'zIndex', parseInt(e.target.value, 10))
+                            }
+                            className="w-full h-8 bg-[#0B0F17] border border-slate-700 rounded-md px-2 text-xs font-mono text-white focus:outline-none cursor-pointer"
+                          >
+                            <option value={1}>1 (En Arka)</option>
+                            <option value={2}>2</option>
+                            <option value={3}>3</option>
+                            <option value={4}>4</option>
+                            <option value={5}>5</option>
+                            <option value={6}>6 (En Ön)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-slate-400 mb-1">Çizgi Türü</label>
+                        <select
+                          value={gb.lineStyle || 'solid'}
+                          onChange={(e) => handleGbChange(id, 'lineStyle', e.target.value as any)}
+                          className="w-full h-8 bg-[#0B0F17] border border-slate-700 rounded-md px-2 text-xs text-white focus:outline-none cursor-pointer"
+                        >
+                          <option value="solid">Düz</option>
+                          <option value="dashed">Kesikli</option>
+                          <option value="long-dash">Geniş Kesikli</option>
+                          <option value="dotted">Noktalı</option>
+                          <option value="dash-dot">Çizgi-Nokta</option>
+                          <option value="dash-dot-dot">Çizgi-Çift Nokta</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

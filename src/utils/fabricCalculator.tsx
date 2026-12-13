@@ -30,6 +30,7 @@ export interface GuideBarCalculationResult {
 }
 
 export type ThreadingDistributionStyle = 'balanced' | 'block';
+export type ThreadingAdaptMode = 'grouped' | 'trim_ends';
 
 export interface TargetYarnSuggestion {
   repeatWidth: number;
@@ -44,6 +45,21 @@ export interface TargetYarnSuggestion {
   yarnsPerBeamSection: number;
   threadingArray: boolean[];
   label: string;
+  runSummary: string;
+  changedNeedles: number;
+  preservedPercent: number;
+  isSameRepeat: boolean;
+  isClosest: boolean;
+}
+
+export interface TargetYarnWidthSuggestion {
+  label: string;
+  fillPercent: number;
+  fillRatioText: string;
+  requiredWidthCm: number;
+  requiredWidthInch: number;
+  neededNeedles: number;
+  isCurrentBar?: boolean;
 }
 
 export interface TargetYarnPlanResult {
@@ -54,15 +70,11 @@ export interface TargetYarnPlanResult {
   fabricWidthCm: number;
   requiredFillPercent: number;
   isExceedingMachine: boolean;
+  minSafeRepeatWidth: number;
   currentRepeatSuggestion: TargetYarnSuggestion | null;
+  sameRepeatSuggestions: TargetYarnSuggestion[];
   suggestions: TargetYarnSuggestion[];
-  widthSuggestions: Array<{
-    label: string;
-    fillRatioText: string;
-    requiredWidthCm: number;
-    requiredWidthInch: number;
-    neededNeedles: number;
-  }>;
+  widthSuggestions: TargetYarnWidthSuggestion[];
 }
 
 /**
@@ -79,9 +91,61 @@ export function parseMachineGauge(gaugeStr?: string): number {
 }
 
 /**
+ * Bir iğne dizilimini okunabilir taar blok özetine çevirir (Örn: "11D·37B (×2)", "2B·15D·3B", "Full").
+ */
+export function formatThreadingRuns(threadingArray: boolean[]): string {
+  if (!threadingArray || threadingArray.length === 0) return 'Boş';
+  const filledTotal = threadingArray.filter(Boolean).length;
+  if (filledTotal === 0) return 'Boş';
+  if (filledTotal === threadingArray.length) return 'Full';
+
+  const runs: Array<{ val: boolean; len: number }> = [];
+  for (const val of threadingArray) {
+    const last = runs[runs.length - 1];
+    if (last && last.val === val) {
+      last.len++;
+    } else {
+      runs.push({ val, len: 1 });
+    }
+  }
+
+  // Tam tekrar eden 2'li blok kalıbı kontrolü (örn. 11D·37B ×2)
+  if (runs.length >= 4 && runs.length % 2 === 0) {
+    const p0 = runs[0];
+    const p1 = runs[1];
+    let allSame = true;
+    for (let i = 2; i < runs.length; i += 2) {
+      if (runs[i].val !== p0.val || runs[i].len !== p0.len || runs[i + 1].val !== p1.val || runs[i + 1].len !== p1.len) {
+        allSame = false;
+        break;
+      }
+    }
+    if (allSame) {
+      const times = runs.length / 2;
+      return `${p0.len}${p0.val ? 'D' : 'B'}·${p1.len}${p1.val ? 'D' : 'B'} (×${times})`;
+    }
+  }
+
+  // Yaklaşık eşit gruplar (örn. 13D·6B ×4 + 13D·7B)
+  if (runs.length > 4) {
+    const filledRuns = runs.filter((r) => r.val).map((r) => r.len);
+    const emptyRuns = runs.filter((r) => !r.val).map((r) => r.len);
+    const minF = Math.min(...filledRuns);
+    const maxF = Math.max(...filledRuns);
+    const minE = Math.min(...emptyRuns);
+    const maxE = Math.max(...emptyRuns);
+    const fTxt = minF === maxF ? `${minF}D` : `${minF}-${maxF}D`;
+    const eTxt = minE === maxE ? `${minE}B` : `${minE}-${maxE}B`;
+    return `${fTxt}·${eTxt} (×${filledRuns.length})`;
+  }
+
+  return runs.map((r) => `${r.len}${r.val ? 'D' : 'B'}`).join('·');
+}
+
+/**
  * Verilen rapor genişliği ve dolu iğne sayısına göre 1/0 iğne dizilimi üretir.
- * - 'balanced': Dolu iğneleri rapor boyunca en dengeli şekilde dağıtır (0. iğneden başlar).
- * - 'block': İlk `filledCount` iğneyi dolu, kalanını boş yapar.
+ * - 'balanced': Büyük birleşik bloklar (10–15D hedefiyle) oluşturur; 1-0-1-0 parçalamaz.
+ * - 'block': Baştan ve sondan kısarak tek birleşik blok oluşturur.
  */
 export function generateTargetThreadingArray(
   repeatWidth: number,
@@ -90,23 +154,236 @@ export function generateTargetThreadingArray(
 ): boolean[] {
   const safeWidth = Math.max(1, Math.round(repeatWidth));
   const safeFilled = Math.max(0, Math.min(safeWidth, Math.round(filledCount)));
+  const emptyCount = safeWidth - safeFilled;
 
   if (safeFilled === 0) return Array.from({ length: safeWidth }, () => false);
   if (safeFilled === safeWidth) return Array.from({ length: safeWidth }, () => true);
 
-  if (style === 'block') {
-    return Array.from({ length: safeWidth }, (_, i) => i < safeFilled);
+  if (style === 'block' || safeFilled < 18 || emptyCount < 4) {
+    // Tek birleşik blok — baştan ve sondan simetrik kırpılmış
+    const trimStart = Math.floor(emptyCount / 2);
+    return Array.from(
+      { length: safeWidth },
+      (_, i) => i >= trimStart && i < trimStart + safeFilled
+    );
   }
 
-  // Bresenham / Euclidean even distribution starting with true at index 0
-  const arr: boolean[] = new Array(safeWidth);
-  let prevBucket = -1;
-  for (let i = 0; i < safeWidth; i++) {
-    const currBucket = Math.floor((i * safeFilled) / safeWidth);
-    arr[i] = currBucket > prevBucket;
-    prevBucket = currBucket;
+  // Büyük birleşik bloklar (her blokta yaklaşık 10–15 dolu iğne hedeflenir)
+  const targetBlockSize = 12;
+  const maxGroupsByEmpty = Math.max(1, Math.floor(emptyCount / 3));
+  const idealGroups = Math.max(1, Math.round(safeFilled / targetBlockSize));
+  const numGroups = Math.max(1, Math.min(idealGroups, maxGroupsByEmpty, Math.floor(safeFilled / 8)));
+
+  if (numGroups <= 1) {
+    const trimStart = Math.floor(emptyCount / 2);
+    return Array.from(
+      { length: safeWidth },
+      (_, i) => i >= trimStart && i < trimStart + safeFilled
+    );
+  }
+
+  const arr: boolean[] = [];
+  const baseF = Math.floor(safeFilled / numGroups);
+  const remF = safeFilled % numGroups;
+  const baseE = Math.floor(emptyCount / numGroups);
+  const remE = emptyCount % numGroups;
+
+  for (let g = 0; g < numGroups; g++) {
+    const gF = baseF + (g < remF ? 1 : 0);
+    const gE = baseE + (g < remE ? 1 : 0);
+    for (let k = 0; k < gF; k++) arr.push(true);
+    for (let k = 0; k < gE; k++) arr.push(false);
   }
   return arr;
+}
+
+/**
+ * Mevcut iğne dizilimini (deseni) bozmadan, blokları baştan ve sondan kısarak / genişleterek
+ * hedef dolu iğne sayısına uyarlar. Parçalı 1-0-1-0 dizilimi yerine büyük birleşik bloklar üretir.
+ */
+export function adaptThreadingPreservingPattern(
+  existingThreading: boolean[] | undefined,
+  repeatWidth: number,
+  targetFilled: number,
+  adaptMode: ThreadingAdaptMode = 'grouped'
+): {
+  threadingArray: boolean[];
+  changedNeedles: number;
+  preservedPercent: number;
+} {
+  const safeWidth = Math.max(1, Math.round(repeatWidth));
+  const safeTarget = Math.max(0, Math.min(safeWidth, Math.round(targetFilled)));
+
+  if (safeTarget === 0) {
+    const zeros = Array.from({ length: safeWidth }, () => false);
+    return { threadingArray: zeros, changedNeedles: 0, preservedPercent: 100 };
+  }
+  if (safeTarget === safeWidth) {
+    const ones = Array.from({ length: safeWidth }, () => true);
+    return { threadingArray: ones, changedNeedles: 0, preservedPercent: 100 };
+  }
+
+  const hasExisting = Array.isArray(existingThreading) && existingThreading.length > 0;
+  const base: boolean[] = hasExisting
+    ? Array.from({ length: safeWidth }, (_, i) =>
+        typeof existingThreading![i] === 'boolean'
+          ? existingThreading![i]
+          : Boolean(existingThreading![i % existingThreading!.length])
+      )
+    : generateTargetThreadingArray(safeWidth, safeTarget, adaptMode === 'trim_ends' ? 'block' : 'balanced');
+
+  const computeStats = (result: boolean[]) => {
+    let changedNeedles = 0;
+    for (let i = 0; i < safeWidth; i++) {
+      if (result[i] !== base[i]) changedNeedles++;
+    }
+    const preservedPercent = Math.round(((safeWidth - changedNeedles) / safeWidth) * 100);
+    return { threadingArray: result, changedNeedles, preservedPercent };
+  };
+
+  if (!hasExisting) {
+    return computeStats(base);
+  }
+
+  // Mevcut dizilimdeki bitişik dolu blokları bul
+  const filledRuns: Array<{ start: number; end: number }> = [];
+  let inRun = false;
+  let runStart = 0;
+  for (let i = 0; i < safeWidth; i++) {
+    if (base[i] && !inRun) {
+      inRun = true;
+      runStart = i;
+    } else if (!base[i] && inRun) {
+      filledRuns.push({ start: runStart, end: i - 1 });
+      inRun = false;
+    }
+  }
+  if (inRun) filledRuns.push({ start: runStart, end: safeWidth - 1 });
+
+  const curFilled = base.filter(Boolean).length;
+  const maxRunLen = filledRuns.reduce((m, r) => Math.max(m, r.end - r.start + 1), 0);
+
+  // Eğer mevcut dizilim zaten hedef doluluktaysa hiç bozma
+  if (curFilled === safeTarget) {
+    return computeStats([...base]);
+  }
+
+  // Tek Blok (baştan/sondan kıs) modu VEYA mevcut dizilim Full / Boş / 1D-1B ise büyük birleşik bloklar oluştur
+  if (adaptMode === 'trim_ends') {
+    if (curFilled === safeWidth || curFilled === 0 || maxRunLen <= 1) {
+      const singleBlock = generateTargetThreadingArray(safeWidth, safeTarget, 'block');
+      return computeStats(singleBlock);
+    }
+  } else {
+    if (curFilled === safeWidth || curFilled === 0 || maxRunLen <= 1) {
+      const groupedBlocks = generateTargetThreadingArray(safeWidth, safeTarget, 'balanced');
+      return computeStats(groupedBlocks);
+    }
+  }
+
+  // Mevcut çok-iğneli bloklar var: Her bloğu BAŞTAN ve SONDAN kısarak veya genişleterek koru!
+  const result = [...base];
+
+  if (curFilled > safeTarget) {
+    let toRemove = curFilled - safeTarget;
+    // Blokları kopyala
+    const runs = filledRuns.map((r) => ({ start: r.start, end: r.end, trimFromEndNext: true }));
+
+    // Eğer tüm blokları koruduğumuzda blok başına < 3 iğneye düşecekse, önce baştaki/sondaki uç blokları eksilt
+    const minDesiredRun = Math.min(3, maxRunLen);
+    let activeLeft = 0;
+    let activeRight = runs.length - 1;
+    let dropRightNext = true;
+
+    while (
+      toRemove > 0 &&
+      activeRight > activeLeft &&
+      safeTarget < (activeRight - activeLeft + 1) * minDesiredRun
+    ) {
+      const dropIdx = dropRightNext ? activeRight : activeLeft;
+      const run = runs[dropIdx];
+      const runLen = run.end - run.start + 1;
+      if (runLen <= toRemove) {
+        for (let i = run.start; i <= run.end; i++) result[i] = false;
+        toRemove -= runLen;
+        run.start = run.end + 1; // boşaltıldı
+        if (dropRightNext) activeRight--;
+        else activeLeft++;
+        dropRightNext = !dropRightNext;
+      } else {
+        break;
+      }
+    }
+
+    // Kalan eksiltmeyi aktif blokların SONUNDAN ve BAŞINDAN dönüşümlü kırparak uygula
+    let guard = 0;
+    while (toRemove > 0 && guard < safeWidth * 4) {
+      guard++;
+      let progressed = false;
+      for (let idx = activeLeft; idx <= activeRight && toRemove > 0; idx++) {
+        const run = runs[idx];
+        if (run.start > run.end) continue;
+        if (run.trimFromEndNext) {
+          result[run.end] = false;
+          run.end--;
+        } else {
+          result[run.start] = false;
+          run.start++;
+        }
+        run.trimFromEndNext = !run.trimFromEndNext;
+        toRemove--;
+        progressed = true;
+      }
+      if (!progressed) break;
+    }
+  } else {
+    // Mevcut dolu blokları SONUNDAN ve BAŞINDAN dışa doğru genişlet
+    let toAdd = safeTarget - curFilled;
+    const runs = filledRuns.map((r) => ({ start: r.start, end: r.end, expandEndNext: true }));
+
+    let guard = 0;
+    while (toAdd > 0 && guard < safeWidth * 4) {
+      guard++;
+      let progressed = false;
+      for (const run of runs) {
+        if (toAdd <= 0) break;
+        const tryEnd = () => {
+          if (run.end + 1 < safeWidth && !result[run.end + 1]) {
+            run.end++;
+            result[run.end] = true;
+            toAdd--;
+            return true;
+          }
+          return false;
+        };
+        const tryStart = () => {
+          if (run.start - 1 >= 0 && !result[run.start - 1]) {
+            run.start--;
+            result[run.start] = true;
+            toAdd--;
+            return true;
+          }
+          return false;
+        };
+
+        const did = run.expandEndNext ? tryEnd() || tryStart() : tryStart() || tryEnd();
+        run.expandEndNext = !run.expandEndNext;
+        if (did) progressed = true;
+      }
+      if (!progressed) {
+        // Kalan boşluklara sondan/baştan ekle
+        for (let i = 0; i < safeWidth && toAdd > 0; i++) {
+          if (!result[i]) {
+            result[i] = true;
+            toAdd--;
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  return computeStats(result);
 }
 
 /**
@@ -263,46 +540,65 @@ export function calculateGuideBarMetrics(
 }
 
 /**
- * Hedef tel sayısına (örn. 815 tel) göre en uygun rapor genişliği ve dolu/boş iğne dizilimlerini planlar.
+ * Hedef tel sayısına (örn. 815 tel) göre mevcut deseni bozmadan en yakın çözümleri üretir
+ * ve önerileri doluluk oranına (%) göre sıralar.
  */
 export function planTargetYarnCount(params: {
   targetYarnCount: number;
   fabricWidthCm: number;
   gaugeStr?: string;
   selvageNeedles?: number;
+  barMovementDeduction?: number;
   currentRepeatWidth: number;
+  existingThreadingArray?: boolean[];
+  minSafeRepeatWidth?: number;
   currentBarFillRatio?: number;
   maxRepeatWidth?: number;
   distributionStyle?: ThreadingDistributionStyle;
+  adaptMode?: ThreadingAdaptMode;
   beamSections?: number;
+  sortDirection?: 'asc' | 'desc';
 }): TargetYarnPlanResult {
   const {
     targetYarnCount,
     fabricWidthCm,
     gaugeStr,
     selvageNeedles = 0,
+    barMovementDeduction = 0,
     currentRepeatWidth,
+    existingThreadingArray,
+    minSafeRepeatWidth = 4,
     currentBarFillRatio,
     maxRepeatWidth = 96,
-    distributionStyle = 'balanced',
+    adaptMode = 'grouped',
     beamSections = 4,
+    sortDirection = 'asc',
   } = params;
 
   const safeTarget = Math.max(1, Math.round(targetYarnCount || 1));
   const safeWidthCm = Math.max(1, fabricWidthCm || 410);
   const gaugeNumber = parseMachineGauge(gaugeStr);
   const machineTotalNeedles = Math.max(1, Math.round((safeWidthCm / 2.54) * gaugeNumber));
-  const usableNeedles = Math.max(1, machineTotalNeedles - Math.max(0, Math.round(selvageNeedles)));
+  const totalDeduction = Math.max(0, Math.round(selvageNeedles)) + Math.max(0, Math.round(barMovementDeduction));
+  const usableNeedles = Math.max(1, machineTotalNeedles - totalDeduction);
   const safeBeams = Math.max(1, Math.round(beamSections || 4));
+  const safeCurWidth = Math.max(4, Math.min(300, Math.round(currentRepeatWidth || 16)));
+  const effectiveMinRepeat = Math.max(4, Math.min(safeCurWidth, Math.round(minSafeRepeatWidth || 4)));
 
   const requiredFillPercent = Math.round((safeTarget / usableNeedles) * 10000) / 100;
   const isExceedingMachine = safeTarget > usableNeedles;
 
   const buildSuggestion = (repeatWidth: number, filledCount: number): TargetYarnSuggestion => {
     const safeF = Math.max(0, Math.min(repeatWidth, filledCount));
-    const arr = generateTargetThreadingArray(repeatWidth, safeF, distributionStyle);
-    const counted = countExactYarnsForThreading(arr, usableNeedles);
+    const adapted = adaptThreadingPreservingPattern(
+      existingThreadingArray,
+      repeatWidth,
+      safeF,
+      adaptMode
+    );
+    const counted = countExactYarnsForThreading(adapted.threadingArray, usableNeedles);
     const diff = counted.exactYarnCount - safeTarget;
+    const runSummary = formatThreadingRuns(adapted.threadingArray);
     return {
       repeatWidth,
       filledCount: safeF,
@@ -314,28 +610,57 @@ export function planTargetYarnCount(params: {
       fullRepeats: counted.fullRepeats,
       remainingNeedles: counted.remainingNeedles,
       yarnsPerBeamSection: Math.round((counted.exactYarnCount / safeBeams) * 10) / 10,
-      threadingArray: arr,
-      label:
-        safeF === repeatWidth
-          ? 'Full'
-          : safeF === 0
-          ? 'Boş'
-          : `${safeF} Dolu / ${repeatWidth - safeF} Boş (${repeatWidth}İ)`,
+      threadingArray: adapted.threadingArray,
+      label: runSummary,
+      runSummary,
+      changedNeedles: adapted.changedNeedles,
+      preservedPercent: adapted.preservedPercent,
+      isSameRepeat: repeatWidth === safeCurWidth,
+      isClosest: false,
     };
   };
 
-  // 1. Mevcut rapor genişliğini değiştirmeden en yakın çözüm
-  const safeCurWidth = Math.max(4, Math.min(300, Math.round(currentRepeatWidth || 16)));
-  const idealCurFill = (safeTarget / usableNeedles) * safeCurWidth;
-  const curCandA = buildSuggestion(safeCurWidth, Math.floor(idealCurFill));
-  const curCandB = buildSuggestion(safeCurWidth, Math.ceil(idealCurFill));
-  const currentRepeatSuggestion = curCandA.absDiff <= curCandB.absDiff ? curCandA : curCandB;
+  const sortByFillRatio = (list: TargetYarnSuggestion[]) => {
+    const factor = sortDirection === 'desc' ? -1 : 1;
+    return [...list].sort((a, b) => {
+      if (a.fillPercent !== b.fillPercent) return (a.fillPercent - b.fillPercent) * factor;
+      if (a.absDiff !== b.absDiff) return a.absDiff - b.absDiff;
+      return a.repeatWidth - b.repeatWidth;
+    });
+  };
 
-  // 2. Tüm rapor genişlikleri (4..maxRepeatWidth) arasında en isabetli öneriler
-  const safeMaxRepeat = Math.max(8, Math.min(200, Math.round(maxRepeatWidth)));
+  // 1. MEVCUT RAPORU KORUYARAK (DESENİ BOZMADAN) EN YAKIN SEÇENEKLER
+  const idealCurFill = Math.max(
+    1,
+    Math.min(safeCurWidth, Math.round((safeTarget / usableNeedles) * safeCurWidth))
+  );
+  const fMin = Math.max(1, idealCurFill - 3);
+  const fMax = Math.min(safeCurWidth, idealCurFill + 3);
+  const rawSameRepeat: TargetYarnSuggestion[] = [];
+  for (let f = fMin; f <= fMax; f++) {
+    rawSameRepeat.push(buildSuggestion(safeCurWidth, f));
+  }
+
+  let bestSameRepeat: TargetYarnSuggestion | null = null;
+  for (const item of rawSameRepeat) {
+    if (
+      !bestSameRepeat ||
+      item.absDiff < bestSameRepeat.absDiff ||
+      (item.absDiff === bestSameRepeat.absDiff && item.preservedPercent > bestSameRepeat.preservedPercent)
+    ) {
+      bestSameRepeat = item;
+    }
+  }
+  if (bestSameRepeat) bestSameRepeat.isClosest = true;
+
+  const sameRepeatSuggestions = sortByFillRatio(rawSameRepeat);
+  const currentRepeatSuggestion = bestSameRepeat;
+
+  // 2. GÜVENLİ ALTERNATİF RAPOR GENİŞLİKLERİ (desendeki maksimum iğne hareketinin altına inmez)
+  const safeMaxRepeat = Math.max(effectiveMinRepeat, Math.min(200, Math.round(maxRepeatWidth)));
   const allCandidates: TargetYarnSuggestion[] = [];
 
-  for (let r = 4; r <= safeMaxRepeat; r++) {
+  for (let r = effectiveMinRepeat; r <= safeMaxRepeat; r++) {
     const exactFill = (safeTarget / usableNeedles) * r;
     const fLow = Math.max(1, Math.min(r, Math.floor(exactFill)));
     const fHigh = Math.max(1, Math.min(r, Math.ceil(exactFill)));
@@ -346,16 +671,17 @@ export function planTargetYarnCount(params: {
     allCandidates.push(bestForR);
   }
 
-  // Sıralama: Önce hedefe en yakın (absDiff), eşitse daha pratik/küçük rapor genişliği
+  // Önce en yakın ve mevcut deseni en çok koruyan ilk 8 benzersiz adayı seç
   allCandidates.sort((a, b) => {
     if (a.absDiff !== b.absDiff) return a.absDiff - b.absDiff;
+    if (a.isSameRepeat !== b.isSameRepeat) return a.isSameRepeat ? -1 : 1;
+    if (a.preservedPercent !== b.preservedPercent) return b.preservedPercent - a.preservedPercent;
     return a.repeatWidth - b.repeatWidth;
   });
 
-  // Aynı indirgenmiş oranı tekrarlayan kaba katları filtrele (ancak daha iyi absDiff varsa tut)
   const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y));
   const seenSignatures = new Set<string>();
-  const suggestions: TargetYarnSuggestion[] = [];
+  const topCandidates: TargetYarnSuggestion[] = [];
 
   for (const cand of allCandidates) {
     const g = gcd(cand.filledCount, cand.repeatWidth);
@@ -363,39 +689,53 @@ export function planTargetYarnCount(params: {
     const key = `${ratioSig}@${cand.actualYarnCount}`;
     if (seenSignatures.has(key)) continue;
     seenSignatures.add(key);
-    suggestions.push(cand);
-    if (suggestions.length >= 8) break;
+    topCandidates.push(cand);
+    if (topCandidates.length >= 8) break;
   }
 
-  // 3. Alternatif: Standart dizilimlerle tam hedef tel için gereken çalışma eni (cm)
-  const widthPresets: Array<{ label: string; ratio: number; ratioText: string }> = [];
+  if (topCandidates.length > 0) {
+    topCandidates[0].isClosest = true;
+  }
+
+  // Nihai tabloyu DOLULUK ORANINA (%) göre sırala
+  const suggestions = sortByFillRatio(topCandidates);
+
+  // 3. ALTERNATİF: STANDART DİZİLİMLERLE TAM HEDEF TEL İÇİN GEREKEN ÇALIŞMA ENİ (cm)
+  const widthPresets: Array<{ label: string; ratio: number; ratioText: string; isCurrentBar?: boolean }> = [];
   if (currentBarFillRatio && currentBarFillRatio > 0 && currentBarFillRatio <= 1) {
     widthPresets.push({
-      label: 'Seçili Tarak Mevcut Dizilimi',
+      label: 'Seçili Tarak (Mevcut Desen)',
       ratio: currentBarFillRatio,
-      ratioText: `%${(currentBarFillRatio * 100).toFixed(1)} Dolu`,
+      ratioText: `%${(currentBarFillRatio * 100).toFixed(1)}`,
+      isCurrentBar: true,
     });
   }
   widthPresets.push(
-    { label: 'Full (Tam Dolu)', ratio: 1, ratioText: '%100 (1D/0B)' },
-    { label: '1 Dolu / 1 Boş', ratio: 0.5, ratioText: '%50 (1D/1B)' },
-    { label: '1 Dolu / 2 Boş', ratio: 1 / 3, ratioText: '%33.3 (1D/2B)' },
-    { label: '1 Dolu / 3 Boş', ratio: 0.25, ratioText: '%25 (1D/3B)' },
-    { label: '1 Dolu / 4 Boş', ratio: 0.2, ratioText: '%20 (1D/4B)' }
+    { label: '1 Dolu / 4 Boş', ratio: 0.2, ratioText: '%20.0' },
+    { label: '1 Dolu / 3 Boş', ratio: 0.25, ratioText: '%25.0' },
+    { label: '1 Dolu / 2 Boş', ratio: 1 / 3, ratioText: '%33.3' },
+    { label: '1 Dolu / 1 Boş', ratio: 0.5, ratioText: '%50.0' },
+    { label: 'Full (Tam Dolu)', ratio: 1, ratioText: '%100.0' }
   );
 
-  const widthSuggestions = widthPresets.map((preset) => {
-    const neededNeedles = Math.round(safeTarget / preset.ratio) + Math.max(0, Math.round(selvageNeedles));
-    const requiredWidthInch = neededNeedles / gaugeNumber;
-    const requiredWidthCm = requiredWidthInch * 2.54;
-    return {
-      label: preset.label,
-      fillRatioText: preset.ratioText,
-      requiredWidthCm: Math.round(requiredWidthCm * 10) / 10,
-      requiredWidthInch: Math.round(requiredWidthInch * 10) / 10,
-      neededNeedles,
-    };
-  });
+  const widthSuggestions: TargetYarnWidthSuggestion[] = widthPresets
+    .map((preset) => {
+      const neededNeedles = Math.round(safeTarget / preset.ratio) + totalDeduction;
+      const requiredWidthInch = neededNeedles / gaugeNumber;
+      const requiredWidthCm = requiredWidthInch * 2.54;
+      return {
+        label: preset.label,
+        fillPercent: Math.round(preset.ratio * 1000) / 10,
+        fillRatioText: preset.ratioText,
+        requiredWidthCm: Math.round(requiredWidthCm * 10) / 10,
+        requiredWidthInch: Math.round(requiredWidthInch * 10) / 10,
+        neededNeedles,
+        isCurrentBar: preset.isCurrentBar,
+      };
+    })
+    .sort((a, b) =>
+      sortDirection === 'desc' ? b.fillPercent - a.fillPercent : a.fillPercent - b.fillPercent
+    );
 
   return {
     targetYarnCount: safeTarget,
@@ -405,7 +745,9 @@ export function planTargetYarnCount(params: {
     fabricWidthCm: safeWidthCm,
     requiredFillPercent,
     isExceedingMachine,
+    minSafeRepeatWidth: effectiveMinRepeat,
     currentRepeatSuggestion,
+    sameRepeatSuggestions,
     suggestions,
     widthSuggestions,
   };
