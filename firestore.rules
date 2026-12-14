@@ -53,6 +53,8 @@ service cloud.firestore {
         data.type is string && data.type in [
           'visit',
           'exit',
+          'login_screen_viewed',
+          'login_abandoned',
           'login_success',
           'login_failed',
           'manual_logout',
@@ -76,6 +78,8 @@ service cloud.firestore {
         isOptionalString(data, 'duration', 60) &&
         isOptionalString(data, 'actionTitle', 200) &&
         isOptionalString(data, 'details', 500) &&
+        (!('severity' in data) || (data.severity is string && data.severity in ['info', 'warning', 'danger'])) &&
+        (!('isWarning' in data) || data.isWarning is bool) &&
         isOptionalString(data, 'tabName', 60) &&
         isOptionalString(data, 'entryUrl', 300) &&
         isOptionalString(data, 'referrer', 300) &&

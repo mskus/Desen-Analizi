@@ -15,6 +15,8 @@ import { PatternData } from '../types';
 export type AccessLogType =
   | 'visit'
   | 'exit'
+  | 'login_screen_viewed'
+  | 'login_abandoned'
   | 'login_success'
   | 'login_failed'
   | 'manual_logout'
@@ -69,6 +71,8 @@ export interface AccessLogItem {
   duration?: string;
   actionTitle?: string;
   details?: string;
+  severity?: 'info' | 'warning' | 'danger';
+  isWarning?: boolean;
   tabName?: string;
   entryUrl?: string;
   referrer?: string;
@@ -862,6 +866,8 @@ export async function logActivityEvent(params: {
   type: AccessLogType;
   actionTitle: string;
   details?: string;
+  severity?: 'info' | 'warning' | 'danger';
+  isWarning?: boolean;
   tabName?: string;
   patternId?: string;
   patternTitle?: string;
@@ -882,6 +888,8 @@ export async function logActivityEvent(params: {
     clientId,
     actionTitle: clampStr(params.actionTitle, 160),
     details: clampStr(params.details, 400),
+    severity: params.severity,
+    isWarning: params.isWarning,
     tabName: clampStr(params.tabName || presenceContext.currentTab, 60),
     patternId: clampStr(params.patternId, 128),
     patternTitle: clampStr(params.patternTitle, 150),
@@ -1019,6 +1027,126 @@ export async function logSiteExit(): Promise<void> {
     deleteDoc(doc(db, 'active_users', sessionId)).catch(() => {});
     await setDoc(doc(db, 'access_logs', logId), logItem);
     appendLocalCachedLog(logItem);
+  } catch {
+    // Ignore teardown errors
+  }
+}
+
+// Log when someone lands on the initial site password gate screen
+let lastLoginScreenLogId: string | null = null;
+let hasLoggedLoginAbandon = false;
+
+export function resetLoginAbandonGuard(): void {
+  hasLoggedLoginAbandon = false;
+}
+
+export async function logLoginScreenViewed(): Promise<void> {
+  hasLoggedLoginAbandon = false;
+  getSessionStartTime();
+  const sessionId = getSessionId();
+  const clientId = getPersistentClientId();
+
+  updatePresenceContext({
+    currentTab: 'Şifre Ekranı (Giriş Bekliyor)',
+    lastAction: 'İlk şifre ekranına girdi',
+  });
+  sendPresencePing(true);
+
+  const [device, location] = await Promise.all([
+    hydrateDetailedDeviceInfo(),
+    fetchLocationInfo(),
+  ]);
+
+  const entryUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.pathname}${window.location.search}`.slice(0, 200)
+      : '/';
+  const referrer =
+    typeof document !== 'undefined' && document.referrer
+      ? document.referrer.slice(0, 200)
+      : 'Doğrudan Giriş';
+
+  const logId = `log-gate-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+  lastLoginScreenLogId = logId;
+
+  const logItem: AccessLogItem = {
+    id: logId,
+    type: 'login_screen_viewed',
+    timestamp: new Date().toISOString(),
+    sessionId,
+    clientId,
+    severity: 'info',
+    isWarning: false,
+    actionTitle: 'Şifre Ekranına Girildi',
+    tabName: 'Şifre Ekranı',
+    entryUrl,
+    referrer,
+    details: `İlk şifre ekranı açıldı · ${device.deviceModel || device.os} · ${device.browser} · ${location.displayLocation}`,
+    device,
+    location,
+  };
+
+  try {
+    await setDoc(doc(db, 'access_logs', logId), logItem);
+    appendLocalCachedLog(logItem);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `access_logs/${logId}`);
+  }
+
+  sendPresencePing(true);
+}
+
+// Log WARNING when someone leaves the password screen without logging in (or after failed attempts)
+export function logLoginScreenAbandoned(params: {
+  failedAttempts: number;
+  enteredAtMs: number;
+}): void {
+  if (hasLoggedLoginAbandon) return;
+  hasLoggedLoginAbandon = true;
+
+  const sessionId = getSessionId();
+  const clientId = getPersistentClientId();
+  const elapsedSecs = Math.max(1, Math.round((Date.now() - params.enteredAtMs) / 1000));
+  const mins = Math.floor(elapsedSecs / 60);
+  const secs = elapsedSecs % 60;
+  const duration = mins > 0 ? `${mins} dk ${secs} sn` : `${secs} sn`;
+
+  const device = detectDeviceInfo();
+  const location = cachedLocation || getQuickFallbackLocation();
+  const logId = `log-abandon-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+
+  const hadFailures = params.failedAttempts > 0;
+  const logItem: AccessLogItem = {
+    id: logId,
+    type: 'login_abandoned',
+    timestamp: new Date().toISOString(),
+    sessionId,
+    clientId,
+    duration,
+    severity: hadFailures ? 'danger' : 'warning',
+    isWarning: true,
+    actionTitle: hadFailures
+      ? 'UYARI: Giriş Yapamadan Çıktı'
+      : 'UYARI: Şifre Girmeden Çıktı',
+    tabName: 'Şifre Ekranı',
+    details: hadFailures
+      ? `UYARI: ${params.failedAttempts} kez hatalı şifre denedi ve giriş yapamadan sayfadan ayrıldı · Bekleme: ${duration}`
+      : `UYARI: Şifre ekranını açtı ancak şifre girmeden sayfadan ayrıldı · Bekleme: ${duration}`,
+    device,
+    location,
+  };
+
+  try {
+    deleteDoc(doc(db, 'active_users', sessionId)).catch(() => {});
+    setDoc(doc(db, 'access_logs', logId), logItem).catch(() => {});
+    appendLocalCachedLog(logItem);
+    if (lastLoginScreenLogId) {
+      setDoc(
+        doc(db, 'access_logs', lastLoginScreenLogId),
+        { isWarning: true, severity: hadFailures ? 'danger' : 'warning' },
+        { merge: true }
+      ).catch(() => {});
+    }
   } catch {
     // Ignore teardown errors
   }

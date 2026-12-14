@@ -72,6 +72,8 @@
           "enum": [
             "visit",
             "exit",
+            "login_screen_viewed",
+            "login_abandoned",
             "login_success",
             "login_failed",
             "manual_logout",
@@ -96,6 +98,8 @@
         "duration": { "type": "string", "maxLength": 60 },
         "actionTitle": { "type": "string", "maxLength": 200 },
         "details": { "type": "string", "maxLength": 500 },
+        "severity": { "type": "string", "enum": ["info", "warning", "danger"] },
+        "isWarning": { "type": "boolean" },
         "tabName": { "type": "string", "maxLength": 60 },
         "entryUrl": { "type": "string", "maxLength": 300 },
         "referrer": { "type": "string", "maxLength": 300 },

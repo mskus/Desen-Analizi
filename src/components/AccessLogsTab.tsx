@@ -54,11 +54,22 @@ interface AccessLogsTabProps {
 type LogsSubTab = 'events' | 'people' | 'ips';
 type EventCategoryFilter =
   | 'all'
+  | 'warnings'
   | 'entry_exit'
   | 'patterns'
   | 'machine'
   | 'shares'
   | 'navigation';
+
+function isWarningLog(log: AccessLogItem): boolean {
+  return Boolean(
+    log.isWarning ||
+      log.severity === 'warning' ||
+      log.severity === 'danger' ||
+      log.type === 'login_failed' ||
+      log.type === 'login_abandoned'
+  );
+}
 
 // SHA-256 digest of the access passcode (avoids storing literal plaintext secret in source)
 const PASSCODE_SHA256 =
@@ -259,6 +270,20 @@ function getLogTypeMeta(type: AccessLogType | string): LogTypeMeta {
         badgeClass: 'bg-rose-950 text-rose-300 border-rose-800',
         icon: <LogOut className="w-3 h-3" />,
       };
+    case 'login_screen_viewed':
+      return {
+        label: 'Şifre Ekranına Girildi',
+        category: 'entry_exit',
+        badgeClass: 'bg-sky-950 text-sky-200 border-sky-700',
+        icon: <Lock className="w-3 h-3" />,
+      };
+    case 'login_abandoned':
+      return {
+        label: 'UYARI: Giriş Yapmadan Çıktı',
+        category: 'entry_exit',
+        badgeClass: 'bg-amber-950 text-amber-200 border-amber-600',
+        icon: <AlertTriangle className="w-3 h-3" />,
+      };
     case 'login_success':
       return {
         label: 'Şifreli Giriş Başarılı',
@@ -268,9 +293,9 @@ function getLogTypeMeta(type: AccessLogType | string): LogTypeMeta {
       };
     case 'login_failed':
       return {
-        label: 'Hatalı Şifre Denemesi',
+        label: 'UYARI: Hatalı Şifre Denemesi',
         category: 'entry_exit',
-        badgeClass: 'bg-red-950 text-red-200 border-red-700',
+        badgeClass: 'bg-red-950 text-red-200 border-red-600',
         icon: <ShieldAlert className="w-3 h-3" />,
       };
     case 'manual_logout':
@@ -418,6 +443,7 @@ interface PersonSummary {
   editedCount: number;
   machineCount: number;
   shareCount: number;
+  warningCount: number;
   recentPatterns: Array<{ id?: string; title: string }>;
 }
 
@@ -603,6 +629,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
           editedCount: 0,
           machineCount: 0,
           shareCount: 0,
+          warningCount: 0,
           recentPatterns: [],
         };
         map.set(key, entry);
@@ -692,8 +719,11 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
         location: log.location,
       });
       entry.totalActions++;
-      if (log.type === 'visit') entry.visitCount++;
-      else if (log.type === 'exit') entry.exitCount++;
+      if (isWarningLog(log)) {
+        entry.warningCount++;
+      }
+      if (log.type === 'visit' || log.type === 'login_screen_viewed') entry.visitCount++;
+      else if (log.type === 'exit' || log.type === 'login_abandoned') entry.exitCount++;
       else if (log.type === 'pattern_saved') entry.savedCount++;
       else if (log.type === 'pattern_deleted') entry.deletedCount++;
       else if (log.type === 'pattern_opened') entry.openedCount++;
@@ -836,7 +866,9 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
       if (filterIp && (log.location?.ip || 'Bilinmiyor') !== filterIp) {
         return false;
       }
-      if (categoryFilter !== 'all') {
+      if (categoryFilter === 'warnings') {
+        if (!isWarningLog(log)) return false;
+      } else if (categoryFilter !== 'all') {
         const meta = getLogTypeMeta(log.type);
         if (meta.category !== categoryFilter) return false;
       }
@@ -920,9 +952,11 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
     let visits = 0;
     let exits = 0;
     let patternOps = 0;
+    let warnings = 0;
     for (const l of logs) {
-      if (l.type === 'visit') visits++;
-      else if (l.type === 'exit') exits++;
+      if (isWarningLog(l)) warnings++;
+      if (l.type === 'visit' || l.type === 'login_screen_viewed') visits++;
+      else if (l.type === 'exit' || l.type === 'login_abandoned') exits++;
       else if (
         l.type === 'pattern_saved' ||
         l.type === 'pattern_deleted' ||
@@ -934,7 +968,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
         patternOps++;
       }
     }
-    return { visits, exits, patternOps };
+    return { visits, exits, patternOps, warnings };
   }, [logs]);
 
   const handleExportCsv = () => {
@@ -1244,17 +1278,41 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
             <Save className="w-4 h-4 text-purple-400 shrink-0" />
           </div>
 
-          <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSubTab('events');
+              setCategoryFilter((prev) => (prev === 'warnings' ? 'all' : 'warnings'));
+            }}
+            className={`p-2.5 rounded-lg border flex items-center justify-between text-left transition-colors cursor-pointer ${
+              stats.warnings > 0
+                ? 'bg-amber-950/35 border-amber-700/80 hover:border-amber-500'
+                : 'bg-[#0B0F17] border-slate-800 hover:border-slate-700'
+            }`}
+            title="Güvenlik uyarılarını filtrele"
+          >
             <div>
-              <span className="text-slate-400 text-[11px] font-medium block">Giriş / Çıkış</span>
-              <strong className="text-sm font-bold font-mono tabular-nums">
-                <span className="text-emerald-400">{stats.visits}</span>
-                <span className="text-slate-600 mx-1">/</span>
-                <span className="text-rose-400">{stats.exits}</span>
+              <span
+                className={`text-[11px] font-medium block ${
+                  stats.warnings > 0 ? 'text-amber-300' : 'text-slate-400'
+                }`}
+              >
+                Güvenlik Uyarısı
+              </span>
+              <strong
+                className={`text-base font-bold font-mono tabular-nums ${
+                  stats.warnings > 0 ? 'text-amber-300' : 'text-slate-300'
+                }`}
+              >
+                {stats.warnings}
               </strong>
             </div>
-            <LogIn className="w-4 h-4 text-emerald-400 shrink-0" />
-          </div>
+            <AlertTriangle
+              className={`w-4 h-4 shrink-0 ${
+                stats.warnings > 0 ? 'text-amber-400' : 'text-slate-500'
+              }`}
+            />
+          </button>
         </div>
 
         {/* Live Online Users Panel (Always Visible) */}
@@ -1283,11 +1341,17 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                   u.device?.deviceModel ||
                   (u.device?.isMobile ? 'Mobil Cihaz' : 'Bilgisayar');
 
+                const isOnPasswordGate = Boolean(
+                  u.currentTab && u.currentTab.toLowerCase().includes('şifre ekranı')
+                );
+
                 return (
                   <div
                     key={u.sessionId}
                     className={`p-2.5 rounded-lg border space-y-1.5 transition-colors ${
-                      isMe
+                      isOnPasswordGate
+                        ? 'bg-amber-950/25 border-amber-700/80'
+                        : isMe
                         ? 'bg-emerald-950/25 border-emerald-700/80'
                         : 'bg-[#111827] border-slate-800 hover:border-slate-700'
                     }`}
@@ -1300,6 +1364,11 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 shrink-0">
                           {u.device?.deviceType || (u.device?.isMobile ? 'Telefon' : 'Masaüstü')}
                         </span>
+                        {isOnPasswordGate && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700 shrink-0 font-semibold">
+                            Şifre Bekliyor
+                          </span>
+                        )}
                         {isMe && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700 shrink-0 font-semibold">
                             Bu Cihaz
@@ -1464,6 +1533,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
               {(
                 [
                   { id: 'all', label: 'Tümü' },
+                  { id: 'warnings', label: `Uyarılar (${stats.warnings})` },
                   { id: 'entry_exit', label: 'Giriş / Çıkış' },
                   { id: 'patterns', label: 'Desen İşlemleri' },
                   { id: 'machine', label: 'Makine & Planlayıcı' },
@@ -1477,7 +1547,11 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                   onClick={() => setCategoryFilter(cat.id)}
                   className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
                     categoryFilter === cat.id
-                      ? 'bg-slate-200 text-slate-950'
+                      ? cat.id === 'warnings'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-200 text-slate-950'
+                      : cat.id === 'warnings' && stats.warnings > 0
+                      ? 'bg-amber-950/70 text-amber-200 hover:text-white border border-amber-700'
                       : 'bg-[#0B0F17] text-slate-300 hover:text-white border border-slate-800'
                   }`}
                 >
@@ -1553,14 +1627,36 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                   log.device?.deviceModel ||
                   (log.device?.isMobile ? 'Mobil Cihaz' : 'Masaüstü Cihaz');
 
+                const warningFlag = isWarningLog(log);
+                const isDanger = log.severity === 'danger' || log.type === 'login_failed';
+
                 return (
                   <div
                     key={log.id}
-                    className="bg-[#111827] border border-slate-800 hover:border-slate-700 rounded-xl p-3 transition-colors text-xs space-y-2"
+                    className={`rounded-xl p-3 transition-colors text-xs space-y-2 border ${
+                      isDanger
+                        ? 'bg-rose-950/15 border-rose-700/80 hover:border-rose-600'
+                        : warningFlag
+                        ? 'bg-amber-950/15 border-amber-700/80 hover:border-amber-600'
+                        : 'bg-[#111827] border-slate-800 hover:border-slate-700'
+                    }`}
                   >
                     {/* Header Row */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-800/80">
                       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        {warningFlag && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-bold text-[10px] tracking-wide border inline-flex items-center gap-1 ${
+                              isDanger
+                                ? 'bg-rose-600 text-white border-rose-500'
+                                : 'bg-amber-500 text-slate-950 border-amber-400'
+                            }`}
+                          >
+                            <AlertTriangle className="w-3 h-3" />
+                            <span>UYARI</span>
+                          </span>
+                        )}
+
                         <span
                           className={`px-2 py-0.5 rounded font-bold text-[11px] border inline-flex items-center gap-1 ${meta.badgeClass}`}
                         >
@@ -1963,6 +2059,11 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
 
                     {/* Activity Breakdown Badges */}
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                      {person.warningCount > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-amber-950 border border-amber-600 text-amber-200 font-bold">
+                          UYARI: {person.warningCount}
+                        </span>
+                      )}
                       <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-white">
                         Toplam: {person.totalActions}
                       </span>

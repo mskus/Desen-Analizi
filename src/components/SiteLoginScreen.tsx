@@ -9,7 +9,7 @@ import {
 
 interface SiteLoginScreenProps {
   onAuthenticated: () => void;
-  onFailedAttempt?: (failedCount: number) => void;
+  onFailedAttempt?: (failedCount: number, isLocked: boolean) => void;
   noticeMessage?: string | null;
 }
 
@@ -69,7 +69,7 @@ export const SiteLoginScreen: React.FC<SiteLoginScreenProps> = ({
         const nextLimit = recordFailedLoginAttempt();
         setPasscode('');
         if (onFailedAttempt) {
-          onFailedAttempt(nextLimit.failedCount);
+          onFailedAttempt(nextLimit.failedCount, nextLimit.isLocked);
         }
         if (nextLimit.isLocked) {
           setLockSeconds(nextLimit.remainingSeconds);

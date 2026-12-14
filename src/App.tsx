@@ -23,6 +23,10 @@ import {
   logPatternEditedDebounced,
   updatePresenceContext,
   removeCurrentPresenceDoc,
+  logLoginScreenViewed,
+  logLoginScreenAbandoned,
+  resetLoginAbandonGuard,
+  sendPresencePing,
 } from './services/loggingService';
 import {
   MIN_SITE_AUTH_EPOCH,
@@ -197,6 +201,9 @@ export default function App() {
   const didMountTabRef = useRef(false);
   const currentPatternRef = useRef(currentPattern);
   currentPatternRef.current = currentPattern;
+  const loginScreenEnteredAtRef = useRef<number>(Date.now());
+  const loginFailedCountRef = useRef<number>(0);
+  const loginScreenLoggedRef = useRef<boolean>(false);
 
   // Real-time global security epoch check: kicks out stale sessions and cleans cookies/cache while preserving all patterns & settings
   useEffect(() => {
@@ -239,7 +246,50 @@ export default function App() {
     };
   }, []);
 
+  // Track anyone landing on the initial password screen + mark leaving without logging in as a WARNING
+  useEffect(() => {
+    if (!authChecked || isSiteAuthenticated) {
+      loginScreenLoggedRef.current = false;
+      return;
+    }
+
+    loginScreenEnteredAtRef.current = Date.now();
+    loginFailedCountRef.current = 0;
+    resetLoginAbandonGuard();
+
+    if (!loginScreenLoggedRef.current) {
+      loginScreenLoggedRef.current = true;
+      logLoginScreenViewed().catch(() => {});
+    }
+
+    const heartbeat = window.setInterval(() => {
+      sendPresencePing(false);
+    }, 25000);
+
+    const handleAbandon = () => {
+      if (isSiteAuthRef.current) return;
+      logLoginScreenAbandoned({
+        failedAttempts: loginFailedCountRef.current,
+        enteredAtMs: loginScreenEnteredAtRef.current,
+      });
+    };
+
+    window.addEventListener('beforeunload', handleAbandon);
+    window.addEventListener('pagehide', handleAbandon);
+
+    return () => {
+      window.clearInterval(heartbeat);
+      window.removeEventListener('beforeunload', handleAbandon);
+      window.removeEventListener('pagehide', handleAbandon);
+    };
+  }, [authChecked, isSiteAuthenticated]);
+
   const handleSiteAuthenticated = useCallback(async () => {
+    resetLoginAbandonGuard();
+    loginScreenLoggedRef.current = false;
+    const failedBeforeSuccess = loginFailedCountRef.current;
+    loginFailedCountRef.current = 0;
+
     await saveAuthenticatedSession(requiredAuthEpochRef.current);
     setAuthNotice(null);
     setIsSiteAuthenticated(true);
@@ -248,20 +298,32 @@ export default function App() {
     logActivityEvent({
       type: 'login_success',
       actionTitle: 'Şifreli Giriş Başarılı',
-      details: `Erişim şifresi doğrulandı · ${tabLabel}`,
+      details:
+        failedBeforeSuccess > 0
+          ? `Erişim şifresi doğrulandı (${failedBeforeSuccess} hatalı deneme sonrası) · ${tabLabel}`
+          : `Erişim şifresi doğrulandı · ${tabLabel}`,
+      severity: 'info',
+      isWarning: false,
       tabName: tabLabel,
       patternId: pat?.id,
       patternTitle: pat?.title,
     }).catch(() => {});
   }, [activeTab]);
 
-  const handleFailedSiteLogin = useCallback((failedCount: number) => {
+  const handleFailedSiteLogin = useCallback((failedCount: number, isLocked: boolean) => {
+    loginFailedCountRef.current = failedCount;
     logActivityEvent({
       type: 'login_failed',
-      actionTitle: 'Hatalı Şifre Denemesi',
-      details: `Site giriş ekranında ${failedCount}. hatalı şifre denemesi`,
-      tabName: 'Giriş Ekranı',
-      updatePresence: false,
+      actionTitle: isLocked
+        ? 'UYARI: Çoklu Hatalı Şifre (Kilitlendi)'
+        : 'UYARI: Hatalı Şifre Denemesi',
+      details: isLocked
+        ? `UYARI: İlk şifre ekranında ${failedCount}. hatalı deneme yapıldı — güvenlik kilidi (30 sn) devreye girdi`
+        : `UYARI: İlk şifre ekranında ${failedCount}. hatalı şifre denemesi yapıldı`,
+      severity: isLocked ? 'danger' : 'warning',
+      isWarning: true,
+      tabName: 'Şifre Ekranı',
+      updatePresence: true,
     }).catch(() => {});
   }, []);
 
