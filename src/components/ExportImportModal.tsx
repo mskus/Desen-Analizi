@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { PatternData } from '../types';
 import { X, FileJson, FileSpreadsheet, Check, AlertCircle } from 'lucide-react';
+import { logActivityEvent } from '../services/loggingService';
 
 interface ExportImportModalProps {
   isOpen: boolean;
@@ -38,6 +39,13 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
     document.body.appendChild(dlAnchor);
     dlAnchor.click();
     dlAnchor.remove();
+    logActivityEvent({
+      type: 'pattern_exported',
+      actionTitle: 'Desen Dışa Aktarıldı (JSON)',
+      details: `${currentPattern.rows.length} kurs JSON profili indirildi`,
+      patternId: currentPattern.id,
+      patternTitle: currentPattern.title,
+    }).catch(() => {});
   };
 
   const exportCsv = () => {
@@ -55,6 +63,13 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
     document.body.appendChild(dlAnchor);
     dlAnchor.click();
     dlAnchor.remove();
+    logActivityEvent({
+      type: 'pattern_exported',
+      actionTitle: 'Desen Dışa Aktarıldı (CSV)',
+      details: `${currentPattern.rows.length} kurs hareket tablosu CSV indirildi`,
+      patternId: currentPattern.id,
+      patternTitle: currentPattern.title,
+    }).catch(() => {});
   };
 
   const handleImportJson = () => {

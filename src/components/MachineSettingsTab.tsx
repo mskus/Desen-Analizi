@@ -44,6 +44,7 @@ import {
   deleteMachineProfileFromCloud,
   createMachineSlugId,
 } from '../services/machineSyncService';
+import { logActivityEvent } from '../services/loggingService';
 
 interface MachineSettingsTabProps {
   machine: MachineProfile;
@@ -359,6 +360,12 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
           ? `"${saved.name}" makinesi güncellendi (${saved.machine.totalNeedles?.toLocaleString('tr-TR')} İğne).`
           : `"${saved.name}" makinesi kaydedildi (${saved.machine.totalNeedles?.toLocaleString('tr-TR')} İğne).`
       );
+      logActivityEvent({
+        type: 'machine_saved',
+        actionTitle: existing ? 'Makine Güncellendi' : 'Yeni Makine Kaydedildi',
+        details: `"${saved.name}" · ${saved.widthCm} cm · ${saved.machine.gauge} · ${saved.machine.totalNeedles?.toLocaleString('tr-TR') || '-'} İğne`,
+        tabName: 'Makine',
+      }).catch(() => {});
     } catch {
       showToast('Makine kaydedilemedi.');
     } finally {
@@ -373,6 +380,12 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     await deleteMachineProfileFromCloud(id);
     if (target) {
       showToast(`"${target.name}" silindi.`);
+      logActivityEvent({
+        type: 'machine_deleted',
+        actionTitle: 'Makine Silindi',
+        details: `"${target.name}" (${target.widthCm} cm · ${target.machine.gauge}) makinesi silindi`,
+        tabName: 'Makine',
+      }).catch(() => {});
     }
   };
 
@@ -935,6 +948,12 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     showToast(
       `${targetLabel} güncellendi (${sug.repeatWidth}İ · ${appliedSummary}) → ~${appliedTel.toLocaleString('tr-TR')} Tel${ratioNote}${overlapNote}.`
     );
+    logActivityEvent({
+      type: 'planner_applied',
+      actionTitle: 'Hedef Tel & Taar Planı Uygulandı',
+      details: `Hedef ${targetYarnInput} Tel · ${sug.repeatWidth}İ rapor · ${targetLabel} → ~${appliedTel.toLocaleString('tr-TR')} Tel${ratioNote}${overlapNote}`,
+      tabName: 'Makine',
+    }).catch(() => {});
   };
 
   const handleApplyWidth = (widthCm: number, neededNeedles: number) => {

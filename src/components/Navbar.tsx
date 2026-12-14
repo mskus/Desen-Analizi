@@ -13,6 +13,7 @@ import {
   Activity,
   Table2,
   MoreVertical,
+  LogOut,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -30,6 +31,7 @@ interface NavbarProps {
   fabricWidthCm?: number;
   onChangeFabricWidth?: (widthCm: number) => void;
   isSyncing?: boolean;
+  onLogout?: () => void;
 }
 
 const NAV_TABS: {
@@ -89,6 +91,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   isFullscreen,
   fabricWidthCm = 410,
   onChangeFabricWidth,
+  onLogout,
 }) => {
   const [widthDraft, setWidthDraft] = useState<string>(String(fabricWidthCm));
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -265,6 +268,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
               </button>
             )}
+
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Güvenli Çıkış"
+                className="p-1.5 bg-[#111827] hover:bg-rose-950/80 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-800 rounded-lg transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -376,6 +390,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <Maximize2 className="w-4 h-4 text-slate-400" />
                     )}
                     <span>{isFullscreen ? 'Tam Ekrandan Çık' : 'Tam Ekran'}</span>
+                  </button>
+                )}
+                {onLogout && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onLogout();
+                    }}
+                    className="w-full px-3 py-2.5 text-left text-xs font-medium text-rose-300 hover:bg-rose-950/60 border-t border-slate-800 flex items-center gap-2.5"
+                  >
+                    <LogOut className="w-4 h-4 text-rose-400" />
+                    <span>Güvenli Çıkış</span>
                   </button>
                 )}
               </div>

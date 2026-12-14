@@ -16,8 +16,8 @@ service cloud.firestore {
       return request.resource.data;
     }
 
-    function existing() {
-      return resource.data;
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
     }
 
     // Pattern entity validation blueprint
@@ -27,9 +27,9 @@ service cloud.firestore {
         data.authorId is string && isValidId(data.authorId) &&
         data.title is string && data.title.size() > 0 && data.title.size() <= 150 &&
         data.category is string && data.category.size() <= 60 &&
-        (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
-        (!('difficulty' in data) || (data.difficulty is string && data.difficulty.size() <= 30)) &&
-        (!('thumbnail' in data) || (data.thumbnail is string && data.thumbnail.size() <= 100000)) &&
+        isOptionalString(data, 'description', 1000) &&
+        isOptionalString(data, 'difficulty', 30) &&
+        isOptionalString(data, 'thumbnail', 100000) &&
         (!('repeatX' in data) || (data.repeatX is number && data.repeatX >= 1 && data.repeatX <= 8)) &&
         (!('repeatY' in data) || (data.repeatY is number && data.repeatY >= 1 && data.repeatY <= 8));
     }
@@ -41,9 +41,85 @@ service cloud.firestore {
         data.name is string && data.name.size() > 0 && data.name.size() <= 120 &&
         data.widthCm is number && data.widthCm >= 10 && data.widthCm <= 2000 &&
         data.createdAt is string && data.createdAt.size() <= 60 &&
-        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 60)) &&
+        isOptionalString(data, 'updatedAt', 60) &&
         data.machine is map &&
         (!('totalNeedles' in data.machine) || (data.machine.totalNeedles is number && data.machine.totalNeedles >= 1 && data.machine.totalNeedles <= 50000));
+    }
+
+    // Access Log validation blueprint
+    function isValidAccessLog(data) {
+      return data.keys().hasAll(['id', 'type', 'timestamp']) &&
+        data.id is string && isValidId(data.id) &&
+        data.type is string && data.type in [
+          'visit',
+          'exit',
+          'login_success',
+          'login_failed',
+          'manual_logout',
+          'forced_logout',
+          'share_created',
+          'share_opened',
+          'pattern_saved',
+          'pattern_deleted',
+          'pattern_opened',
+          'pattern_edited',
+          'pattern_exported',
+          'pattern_imported',
+          'machine_saved',
+          'machine_deleted',
+          'planner_applied',
+          'tab_changed'
+        ] &&
+        data.timestamp is string && data.timestamp.size() <= 60 &&
+        isOptionalString(data, 'sessionId', 128) &&
+        isOptionalString(data, 'clientId', 128) &&
+        isOptionalString(data, 'duration', 60) &&
+        isOptionalString(data, 'actionTitle', 200) &&
+        isOptionalString(data, 'details', 500) &&
+        isOptionalString(data, 'tabName', 60) &&
+        isOptionalString(data, 'entryUrl', 300) &&
+        isOptionalString(data, 'referrer', 300) &&
+        isOptionalString(data, 'patternId', 128) &&
+        isOptionalString(data, 'patternTitle', 200) &&
+        isOptionalString(data, 'shareToken', 128) &&
+        (!('device' in data) || data.device is map) &&
+        (!('location' in data) || data.location is map) &&
+        (!('shareOrigin' in data) || data.shareOrigin is map);
+    }
+
+    // Shared Link validation blueprint
+    function isValidSharedLink(data) {
+      return data.keys().hasAll(['stoken', 'patternId', 'createdAt']) &&
+        data.stoken is string && isValidId(data.stoken) &&
+        data.patternId is string && data.patternId.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        isOptionalString(data, 'patternTitle', 200) &&
+        (!('createdLocation' in data) || data.createdLocation is map) &&
+        (!('createdDevice' in data) || data.createdDevice is map);
+    }
+
+    // Real-time Active User Presence validation blueprint
+    function isValidActiveUser(data) {
+      return data.keys().hasAll(['sessionId', 'lastActiveAt']) &&
+        data.sessionId is string && isValidId(data.sessionId) &&
+        data.lastActiveAt is string && data.lastActiveAt.size() <= 60 &&
+        isOptionalString(data, 'clientId', 128) &&
+        isOptionalString(data, 'startedAt', 60) &&
+        isOptionalString(data, 'currentTab', 60) &&
+        isOptionalString(data, 'currentPatternId', 128) &&
+        isOptionalString(data, 'currentPatternTitle', 200) &&
+        isOptionalString(data, 'lastAction', 250) &&
+        isOptionalString(data, 'pageUrl', 300) &&
+        (!('device' in data) || data.device is map) &&
+        (!('location' in data) || data.location is map);
+    }
+
+    // Site-wide security gate epoch validation blueprint
+    function isValidSiteSecurity(data) {
+      return data.keys().hasAll(['authEpoch', 'updatedAt']) &&
+        data.authEpoch is number && data.authEpoch >= 1 &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        isOptionalString(data, 'reason', 200);
     }
 
     // Shared community patterns collection (common library accessible to all users)
@@ -64,19 +140,38 @@ service cloud.firestore {
       allow delete: if isValidId(machineId);
     }
 
-    // Access Logs collection (Device, Location, Visit, Exit & Link Tracking)
+    // Access Logs collection (Cross-device audit logs — allow list without wildcard ID check)
     match /access_logs/{logId} {
-      allow get, list, create, delete: if isValidId(logId);
+      allow get, list: if true;
+      allow create, update: if isValidId(logId) &&
+                               incoming().id == logId &&
+                               isValidAccessLog(incoming());
+      allow delete: if isValidId(logId);
     }
 
     // Shared Links metadata collection
     match /shared_links/{linkId} {
-      allow get, list, create, delete: if isValidId(linkId);
+      allow get, list: if true;
+      allow create: if isValidId(linkId) &&
+                       incoming().stoken == linkId &&
+                       isValidSharedLink(incoming());
+      allow delete: if isValidId(linkId);
     }
 
-    // Real-time Active User Presence collection
+    // Real-time Active User Presence collection (Cross-device live online users)
     match /active_users/{userId} {
-      allow get, list, create, update, delete: if isValidId(userId);
+      allow get, list: if true;
+      allow create, update: if isValidId(userId) &&
+                               incoming().sessionId == userId &&
+                               isValidActiveUser(incoming());
+      allow delete: if isValidId(userId);
+    }
+
+    // Site-wide security gate epoch control (enforces cross-device forced logout without deleting patterns/settings)
+    match /site_security/{docId} {
+      allow get: if docId == 'gate';
+      allow create, update: if docId == 'gate' && isValidSiteSecurity(incoming());
+      allow delete: if false;
     }
 
     // Read-only connection testing document

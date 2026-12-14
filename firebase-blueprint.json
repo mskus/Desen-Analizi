@@ -63,13 +63,45 @@
     },
     "AccessLog": {
       "title": "AccessLog",
-      "description": "Log entry tracking visit, share created, share opened, or session exit.",
+      "description": "Comprehensive audit log tracking visits, exits, pattern saves/deletes/edits/opens/exports/imports, machine saves/deletes, planner applications, shares, and navigation across devices.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
-        "type": { "type": "string", "enum": ["visit", "share_created", "share_opened", "exit"] },
+        "type": {
+          "type": "string",
+          "enum": [
+            "visit",
+            "exit",
+            "login_success",
+            "login_failed",
+            "manual_logout",
+            "forced_logout",
+            "share_created",
+            "share_opened",
+            "pattern_saved",
+            "pattern_deleted",
+            "pattern_opened",
+            "pattern_edited",
+            "pattern_exported",
+            "pattern_imported",
+            "machine_saved",
+            "machine_deleted",
+            "planner_applied",
+            "tab_changed"
+          ]
+        },
         "timestamp": { "type": "string", "maxLength": 60 },
-        "sessionId": { "type": "string", "maxLength": 128 }
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "duration": { "type": "string", "maxLength": 60 },
+        "actionTitle": { "type": "string", "maxLength": 200 },
+        "details": { "type": "string", "maxLength": 500 },
+        "tabName": { "type": "string", "maxLength": 60 },
+        "entryUrl": { "type": "string", "maxLength": 300 },
+        "referrer": { "type": "string", "maxLength": 300 },
+        "patternId": { "type": "string", "maxLength": 128 },
+        "patternTitle": { "type": "string", "maxLength": 200 },
+        "shareToken": { "type": "string", "maxLength": 128 }
       },
       "required": ["id", "type", "timestamp"]
     },
@@ -80,18 +112,25 @@
       "properties": {
         "stoken": { "type": "string", "maxLength": 128 },
         "patternId": { "type": "string", "maxLength": 128 },
-        "patternTitle": { "type": "string", "maxLength": 150 },
+        "patternTitle": { "type": "string", "maxLength": 200 },
         "createdAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["stoken", "patternId", "createdAt"]
     },
     "ActiveUser": {
       "title": "ActiveUser",
-      "description": "Real-time presence record for currently active online user session.",
+      "description": "Real-time presence record for currently active online user session across all devices.",
       "type": "object",
       "properties": {
         "sessionId": { "type": "string", "maxLength": 128 },
-        "lastActiveAt": { "type": "string", "maxLength": 60 }
+        "clientId": { "type": "string", "maxLength": 128 },
+        "startedAt": { "type": "string", "maxLength": 60 },
+        "lastActiveAt": { "type": "string", "maxLength": 60 },
+        "currentTab": { "type": "string", "maxLength": 60 },
+        "currentPatternId": { "type": "string", "maxLength": 128 },
+        "currentPatternTitle": { "type": "string", "maxLength": 200 },
+        "lastAction": { "type": "string", "maxLength": 250 },
+        "pageUrl": { "type": "string", "maxLength": 300 }
       },
       "required": ["sessionId", "lastActiveAt"]
     },
@@ -107,6 +146,17 @@
         "updatedAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["id", "name", "widthCm", "createdAt"]
+    },
+    "SiteSecurity": {
+      "title": "SiteSecurity",
+      "description": "Global site authentication epoch used to force re-login and clear browser caches across all connected devices.",
+      "type": "object",
+      "properties": {
+        "authEpoch": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 60 },
+        "reason": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["authEpoch", "updatedAt"]
     }
   },
   "firestore": {
@@ -120,7 +170,7 @@
     },
     "/access_logs/{logId}": {
       "schema": "AccessLog",
-      "description": "Access, visit, exit, and link open logging entries."
+      "description": "Comprehensive cross-device access, visit, exit, login, pattern, machine, planner, and link audit logs."
     },
     "/shared_links/{linkId}": {
       "schema": "SharedLink",
@@ -128,7 +178,11 @@
     },
     "/active_users/{userId}": {
       "schema": "ActiveUser",
-      "description": "Live active user heartbeats."
+      "description": "Live active user heartbeats and current screen context across all devices."
+    },
+    "/site_security/{docId}": {
+      "schema": "SiteSecurity",
+      "description": "Global session epoch gate document for site-wide login enforcement."
     }
   }
 }

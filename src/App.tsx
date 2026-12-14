@@ -14,7 +14,27 @@ import {
   sortPatternsBySaveTime,
   normalizePatternData,
 } from './services/patternSyncService';
-import { logSiteVisit, logSiteExit, trackSharedLinkOpened, startPresencePing } from './services/loggingService';
+import {
+  logSiteVisit,
+  logSiteExit,
+  trackSharedLinkOpened,
+  startPresencePing,
+  logActivityEvent,
+  logPatternEditedDebounced,
+  updatePresenceContext,
+  removeCurrentPresenceDoc,
+} from './services/loggingService';
+import {
+  MIN_SITE_AUTH_EPOCH,
+  subscribeToSiteSecurityEpoch,
+  enforceEpochCleanupIfNeeded,
+  isSessionValidForEpoch,
+  saveAuthenticatedSession,
+  clearAuthenticatedSession,
+  clearBrowserCacheAndCookiesPreservingData,
+  triggerGlobalForceLogout,
+} from './services/siteAuthService';
+import { SiteLoginScreen } from './components/SiteLoginScreen';
 import { Check } from 'lucide-react';
 
 const MachineSettingsTab = lazy(() =>
@@ -55,6 +75,16 @@ const TabLoadingFallback = () => (
 );
 
 const MAX_UNDO_HISTORY = 60;
+
+const TAB_LABELS: Record<ActiveTab, string> = {
+  simulation: 'Simülasyon',
+  editor: 'Editör',
+  machine: 'Makine',
+  library: 'Kütüphane',
+  analysis: 'Analiz',
+  table: 'Tablo',
+  logs: 'Loglar',
+};
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
@@ -155,13 +185,134 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [customPatterns]);
 
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [isSiteAuthenticated, setIsSiteAuthenticated] = useState<boolean>(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const requiredAuthEpochRef = useRef<number>(MIN_SITE_AUTH_EPOCH);
+  const isSiteAuthRef = useRef<boolean>(false);
+  isSiteAuthRef.current = isSiteAuthenticated;
+
   const hasCheckedSeedRef = useRef(false);
   const handledShareIdRef = useRef<string | null>(null);
+  const didMountTabRef = useRef(false);
+  const currentPatternRef = useRef(currentPattern);
+  currentPatternRef.current = currentPattern;
 
-  // Log site visit after initial render & start presence heartbeat on boot
+  // Real-time global security epoch check: kicks out stale sessions and cleans cookies/cache while preserving all patterns & settings
   useEffect(() => {
+    let active = true;
+    const unsubEpoch = subscribeToSiteSecurityEpoch(async (cfg) => {
+      if (!active) return;
+      requiredAuthEpochRef.current = cfg.authEpoch;
+
+      const didCleanup = await enforceEpochCleanupIfNeeded(cfg.authEpoch);
+      const valid = await isSessionValidForEpoch(cfg.authEpoch);
+      if (!active) return;
+
+      if (!valid) {
+        if (isSiteAuthRef.current) {
+          await removeCurrentPresenceDoc();
+          await clearBrowserCacheAndCookiesPreservingData();
+          if (!active) return;
+          setIsSiteAuthenticated(false);
+          setAuthNotice(
+            cfg.reason ||
+              'Tüm oturumlar kapatıldı ve önbellek temizlendi. Lütfen şifre ile tekrar giriş yapın.'
+          );
+        } else if (didCleanup) {
+          setIsSiteAuthenticated(false);
+          setAuthNotice(
+            'Tarayıcı önbelleği ve çerezler temizlendi. Devam etmek için erişim şifresiyle giriş yapın.'
+          );
+        } else {
+          setIsSiteAuthenticated(false);
+        }
+      } else {
+        setIsSiteAuthenticated(true);
+      }
+      setAuthChecked(true);
+    });
+
+    return () => {
+      active = false;
+      unsubEpoch();
+    };
+  }, []);
+
+  const handleSiteAuthenticated = useCallback(async () => {
+    await saveAuthenticatedSession(requiredAuthEpochRef.current);
+    setAuthNotice(null);
+    setIsSiteAuthenticated(true);
+    const tabLabel = TAB_LABELS[activeTab] || 'Simülasyon';
+    const pat = currentPatternRef.current;
+    logActivityEvent({
+      type: 'login_success',
+      actionTitle: 'Şifreli Giriş Başarılı',
+      details: `Erişim şifresi doğrulandı · ${tabLabel}`,
+      tabName: tabLabel,
+      patternId: pat?.id,
+      patternTitle: pat?.title,
+    }).catch(() => {});
+  }, [activeTab]);
+
+  const handleFailedSiteLogin = useCallback((failedCount: number) => {
+    logActivityEvent({
+      type: 'login_failed',
+      actionTitle: 'Hatalı Şifre Denemesi',
+      details: `Site giriş ekranında ${failedCount}. hatalı şifre denemesi`,
+      tabName: 'Giriş Ekranı',
+      updatePresence: false,
+    }).catch(() => {});
+  }, []);
+
+  const handleManualLogout = useCallback(async () => {
+    const tabLabel = TAB_LABELS[activeTab] || 'Simülasyon';
+    await logActivityEvent({
+      type: 'manual_logout',
+      actionTitle: 'Oturum Kapatıldı',
+      details: `Kullanıcı güvenli çıkış yaptı (${tabLabel})`,
+      tabName: tabLabel,
+      updatePresence: false,
+    }).catch(() => {});
+    await removeCurrentPresenceDoc();
+    clearAuthenticatedSession();
+    setIsSiteAuthenticated(false);
+    setAuthNotice('Güvenli çıkış yapıldı. Tekrar girmek için şifreyi girin.');
+  }, [activeTab]);
+
+  const handleForceLogoutAll = useCallback(async () => {
+    await logActivityEvent({
+      type: 'forced_logout',
+      actionTitle: 'Herkes Siteden Çıkarıldı',
+      details: 'Yönetici tüm cihazların oturumunu kapattı ve önbellek/çerez temizliği başlattı (desen ve ayarlar korundu)',
+      tabName: 'Loglar',
+      updatePresence: false,
+    }).catch(() => {});
+    await triggerGlobalForceLogout(
+      'Tüm cihazların oturumu kapatıldı ve önbellek/çerezler temizlendi. Devam etmek için şifre ile giriş yapın.'
+    );
+    await clearBrowserCacheAndCookiesPreservingData();
+    setIsSiteAuthenticated(false);
+    setAuthNotice(
+      'Tüm cihazlardan çıkış yaptırıldı ve önbellek/çerezler temizlendi. Şifre ile tekrar giriş yapabilirsiniz.'
+    );
+  }, []);
+
+  // Log site visit & start presence heartbeat ONLY when authenticated
+  useEffect(() => {
+    if (!isSiteAuthenticated) return;
+
+    const initialTabLabel = TAB_LABELS[activeTab] || 'Simülasyon';
+    const initialPat = currentPatternRef.current;
+    updatePresenceContext({
+      currentTab: initialTabLabel,
+      currentPatternId: initialPat?.id,
+      currentPatternTitle: initialPat?.title,
+      lastAction: 'Siteye giriş yaptı',
+    });
+
     const visitTimer = setTimeout(() => {
-      logSiteVisit().catch(() => {});
+      logSiteVisit(initialTabLabel, initialPat?.title).catch(() => {});
     }, 600);
     const stopPresence = startPresencePing();
 
@@ -178,10 +329,35 @@ export default function App() {
       window.removeEventListener('beforeunload', handleExit);
       window.removeEventListener('pagehide', handleExit);
     };
-  }, []);
+  }, [isSiteAuthenticated]);
 
-  // Real-time synchronization of universal shared community patterns
+  // Track live tab navigation in presence + activity logs ONLY when authenticated
   useEffect(() => {
+    if (!isSiteAuthenticated) return;
+    const tabLabel = TAB_LABELS[activeTab] || activeTab;
+    const pat = currentPatternRef.current;
+    updatePresenceContext({
+      currentTab: tabLabel,
+      currentPatternId: pat?.id,
+      currentPatternTitle: pat?.title,
+    });
+    if (!didMountTabRef.current) {
+      didMountTabRef.current = true;
+      return;
+    }
+    logActivityEvent({
+      type: 'tab_changed',
+      actionTitle: 'Sekme Değiştirildi',
+      details: `${tabLabel} ekranına geçildi`,
+      tabName: tabLabel,
+      patternId: pat?.id,
+      patternTitle: pat?.title,
+    }).catch(() => {});
+  }, [activeTab, isSiteAuthenticated]);
+
+  // Real-time synchronization of universal shared community patterns ONLY when authenticated
+  useEffect(() => {
+    if (!isSiteAuthenticated) return;
     setIsSyncing(true);
 
     const unsub = subscribeToCloudPatterns((cloudPatterns, syncedDeletedIds) => {
@@ -199,7 +375,7 @@ export default function App() {
     return () => {
       unsub();
     };
-  }, []);
+  }, [isSiteAuthenticated]);
 
   // Memoized merged pattern list: cloud patterns + non-deleted defaults, newest save first
   const allPatterns = useMemo(() => {
@@ -211,21 +387,38 @@ export default function App() {
     return sortPatternsBySaveTime([...customPatterns, ...missingDefaults]);
   }, [customPatterns, deletedPatternIds]);
 
-  const applySelectedPattern = useCallback((pattern: PatternData, switchToSimulation: boolean) => {
-    const safePat = normalizePatternData(pattern) || patternLibrary[0];
-    setCurrentPattern(safePat);
-    setHistory([safePat.rows]);
-    setHistoryIndex(0);
-    if (safePat.machine?.workingWidthMm && safePat.machine.workingWidthMm > 0) {
-      setFabricWidthCm(Math.round((safePat.machine.workingWidthMm / 10) * 10) / 10);
-    }
-    if (switchToSimulation) {
-      setActiveTab('simulation');
-    }
-  }, []);
+  const applySelectedPattern = useCallback(
+    (pattern: PatternData, switchToSimulation: boolean, shouldLogOpen = false) => {
+      const safePat = normalizePatternData(pattern) || patternLibrary[0];
+      setCurrentPattern(safePat);
+      setHistory([safePat.rows]);
+      setHistoryIndex(0);
+      if (safePat.machine?.workingWidthMm && safePat.machine.workingWidthMm > 0) {
+        setFabricWidthCm(Math.round((safePat.machine.workingWidthMm / 10) * 10) / 10);
+      }
+      if (switchToSimulation) {
+        setActiveTab('simulation');
+      }
+      updatePresenceContext({
+        currentPatternId: safePat.id,
+        currentPatternTitle: safePat.title,
+      });
+      if (shouldLogOpen) {
+        logActivityEvent({
+          type: 'pattern_opened',
+          actionTitle: 'Desen Açıldı',
+          details: `${safePat.category || 'Genel'} · ${safePat.rows.length} kurs · ${safePat.machine?.gauge || 'E18'}`,
+          patternId: safePat.id,
+          patternTitle: safePat.title,
+        }).catch(() => {});
+      }
+    },
+    []
+  );
 
-  // Handle URL share parameters (?patId=xxx&stoken=yyy) once per patId
+  // Handle URL share parameters (?patId=xxx&stoken=yyy) once per patId (only after site login)
   useEffect(() => {
+    if (!isSiteAuthenticated) return;
     if (typeof window === 'undefined') return;
     const urlParams = new URLSearchParams(window.location.search);
     const patId = urlParams.get('patId');
@@ -236,7 +429,7 @@ export default function App() {
     const found = allPatterns.find((p) => p.id === patId);
     if (found) {
       handledShareIdRef.current = patId;
-      applySelectedPattern(found, true);
+      applySelectedPattern(found, true, false);
       setShareLoadedNotice(`Paylaşılan desen yüklendi: ${found.title}`);
       const t = window.setTimeout(() => setShareLoadedNotice(null), 3800);
       if (stoken) {
@@ -246,14 +439,15 @@ export default function App() {
       }
       return () => window.clearTimeout(t);
     }
-  }, [allPatterns, applySelectedPattern]);
+  }, [allPatterns, applySelectedPattern, isSiteAuthenticated]);
 
   const handleSelectPattern = useCallback(
-    (pattern: PatternData) => applySelectedPattern(pattern, true),
+    (pattern: PatternData) => applySelectedPattern(pattern, true, true),
     [applySelectedPattern]
   );
 
   const handleSavePatternToLibrary = (newPattern: PatternData) => {
+    const isUpdate = allPatterns.some((p) => p.id === newPattern.id);
     setCurrentPattern(newPattern);
     setDeletedPatternIds((prev) => prev.filter((id) => id !== newPattern.id));
     setCustomPatterns((prev) =>
@@ -263,9 +457,19 @@ export default function App() {
     savePatternToCloud(newPattern)
       .catch((err) => console.error('Cloud save error:', err))
       .finally(() => setIsSyncing(false));
+
+    const repeatCols = (newPattern.safety?.maxAllowedNeedleNumber ?? 15) + 1;
+    logActivityEvent({
+      type: 'pattern_saved',
+      actionTitle: isUpdate ? 'Desen Güncellendi' : 'Yeni Desen Kaydedildi',
+      details: `Kategori: ${newPattern.category || 'Genel'} · ${newPattern.rows.length} kurs · ${repeatCols}İ rapor`,
+      patternId: newPattern.id,
+      patternTitle: newPattern.title,
+    }).catch(() => {});
   };
 
   const handleDeleteCustomPattern = (id: string) => {
+    const target = allPatterns.find((p) => p.id === id);
     setDeletedPatternIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
     setCustomPatterns((prev) => prev.filter((p) => p.id !== id));
 
@@ -282,6 +486,16 @@ export default function App() {
     deletePatternFromCloud(id).catch((err) => {
       console.error('Cloud delete error:', err);
     });
+
+    logActivityEvent({
+      type: 'pattern_deleted',
+      actionTitle: 'Desen Silindi',
+      details: target
+        ? `"${target.title}" (${target.category || 'Genel'}) kütüphaneden silindi`
+        : `ID: ${id} kütüphaneden silindi`,
+      patternId: id,
+      patternTitle: target?.title || id,
+    }).catch(() => {});
   };
 
   const handleUpdateRows = (newRows: PatternRow[]) => {
@@ -298,6 +512,13 @@ export default function App() {
       ...prev,
       rows: newRows,
     }));
+
+    const pat = currentPatternRef.current;
+    logPatternEditedDebounced(
+      pat.id,
+      pat.title,
+      `${newRows.length} kurs · Hareket tablosu düzenlendi`
+    );
   };
 
   const handleUndo = () => {
@@ -411,6 +632,27 @@ export default function App() {
     }
   };
 
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-[#070A12] text-slate-400 flex items-center justify-center font-sans text-xs">
+        <div className="flex items-center gap-2.5 bg-[#111827] border border-slate-800 px-4 py-2.5 rounded-lg">
+          <span className="w-3.5 h-3.5 rounded-full border-2 border-slate-700 border-t-blue-500 animate-spin" />
+          <span>Oturum kontrol ediliyor...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isSiteAuthenticated) {
+    return (
+      <SiteLoginScreen
+        onAuthenticated={handleSiteAuthenticated}
+        onFailedAttempt={handleFailedSiteLogin}
+        noticeMessage={authNotice}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#070A12] text-slate-100 flex flex-col font-sans selection:bg-blue-600 selection:text-white">
       {/* Share Link Loaded Toast Banner */}
@@ -426,7 +668,7 @@ export default function App() {
         setActiveTab={setActiveTab}
         currentPattern={currentPattern}
         allPatterns={allPatterns}
-        onSelectPattern={(pat) => applySelectedPattern(pat, false)}
+        onSelectPattern={(pat) => applySelectedPattern(pat, false, true)}
         onOpenExport={() => setModalMode('export')}
         onOpenImport={() => setModalMode('import')}
         onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
@@ -436,6 +678,7 @@ export default function App() {
         fabricWidthCm={fabricWidthCm}
         onChangeFabricWidth={handleChangeFabricWidth}
         isSyncing={isSyncing}
+        onLogout={handleManualLogout}
       />
 
       <main className="flex-1 pb-20 sm:pb-3">
@@ -524,6 +767,7 @@ export default function App() {
                 const found = allPatterns.find((p) => p.id === patId);
                 if (found) handleSelectPattern(found);
               }}
+              onForceLogoutAll={handleForceLogoutAll}
             />
           )}
         </Suspense>
@@ -541,6 +785,13 @@ export default function App() {
               setCurrentPattern(safePat);
               setHistory([safePat.rows]);
               setHistoryIndex(0);
+              logActivityEvent({
+                type: 'pattern_imported',
+                actionTitle: 'Desen İçe Aktarıldı',
+                details: `${safePat.rows.length} kurs JSON profili yüklendi`,
+                patternId: safePat.id,
+                patternTitle: safePat.title,
+              }).catch(() => {});
             }}
           />
         )}
