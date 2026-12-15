@@ -51,7 +51,7 @@ fn vs_main(in : VSIn) -> VSOut {
   let vid = in.vid;
   let p0 = in.p0p1.xy;
   let p1 = in.p0p1.zw;
-  let halfW = max(0.65, in.meta.x);
+  let halfW = max(0.32, in.meta.x);
   let kind = in.meta.y;
 
   let delta = p1 - p0;
@@ -283,6 +283,7 @@ export interface WebGpu2DDrawParams {
   paperTheme: 'dark' | 'white';
   canvasBackdropStyle?: CanvasBackdropStyle;
   canvasStepInterval?: 1 | 2 | 4 | 8;
+  yarnThicknessScale?: number;
 }
 
 export interface WebGpu2DRenderResult {
@@ -843,13 +844,17 @@ export class WebGpu2DRenderer {
       const loopHalfW = Math.min(needlePitch * 0.27, 5.4);
       const loopH = Math.min(coursePitch * 0.32, 6.4);
 
+      const yarnScale = Math.max(0.2, Math.min(2.0, params.yarnThicknessScale ?? 0.55));
       for (const gbId of sortedBars) {
         const gb = guideBars[gbId];
         if (!gb) continue;
         const isEdited = editingGbId === gbId;
         const barOpacity = Math.max(0.15, Math.min(1.0, gb.opacity ?? 1.0));
-        const yarnRadius = Math.max(2.5, Math.min(6.0, (gb.dtex || 150) / 40 + (isEdited ? 1.8 : 1.0)));
-        const halfW = yarnRadius * 1.05;
+        const yarnRadius = Math.max(
+          0.65,
+          Math.min(4.2, (0.85 + (gb.dtex || 150) / 140 + (isEdited ? 0.3 : 0)) * yarnScale)
+        );
+        const halfW = yarnRadius * 0.85;
         const lineStyle = gb.lineStyle || 'solid';
         const [r, g, b, a] = hexToRgba(gb.color, barOpacity);
 
@@ -882,7 +887,7 @@ export class WebGpu2DRenderer {
                   const prevX = padX + prevNeedle * needlePitch;
                   const prevY = startY + (c - 1) * coursePitch + coursePitch * 0.5;
 
-                  const segHalfW = isSkip ? Math.max(1.2, halfW * 0.58) : halfW;
+                  const segHalfW = isSkip ? Math.max(0.5, halfW * 0.56) : halfW;
                   const segAlpha = isSkip ? 0.36 : a;
 
                   // Subtle drop shadow for crisp layered yarn separation
@@ -933,7 +938,7 @@ export class WebGpu2DRenderer {
                 const baseLy = py + loopH * 0.35;
                 const midLy = py - loopH * 0.45;
                 const topLy = py - loopH * 0.85;
-                const crownW = Math.max(1.25, halfW * 0.72);
+                const crownW = Math.max(0.55, halfW * 0.68);
                 instances.push(
                   { x0: lx0, y0: baseLy, x1: px - loopHalfW * 0.75, y1: midLy, r, g, b, a: a * 0.95, halfWidth: crownW, kind: 0 },
                   { x0: px - loopHalfW * 0.75, y0: midLy, x1: px - loopHalfW * 0.3, y1: topLy, r, g, b, a, halfWidth: crownW, kind: 0 },
@@ -945,7 +950,7 @@ export class WebGpu2DRenderer {
 
               // Active stitch circular needle node dot (when showNeedleDots is enabled)
               if (showNeedleDots) {
-                const nodeRadius = Math.max(3.1, yarnRadius * 0.85);
+                const nodeRadius = Math.max(1.5, Math.min(3.4, yarnRadius * 0.88));
                 instances.push({
                   x0: px,
                   y0: py,
@@ -1186,13 +1191,17 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
   const loopHalfW = Math.min(needlePitch * 0.27, 5.4);
   const loopH = Math.min(coursePitch * 0.32, 6.4);
 
+  const yarnScale = Math.max(0.2, Math.min(2.0, params.yarnThicknessScale ?? 0.55));
   for (const gbId of sortedBars) {
     const gb = guideBars[gbId];
     if (!gb) continue;
     const isEdited = editingGbId === gbId;
     const barOpacity = Math.max(0.15, Math.min(1.0, gb.opacity ?? 1.0));
-    const yarnRadius = Math.max(2.5, Math.min(6.0, (gb.dtex || 150) / 40 + (isEdited ? 1.8 : 1.0)));
-    const halfW = yarnRadius * 1.05;
+    const yarnRadius = Math.max(
+      0.65,
+      Math.min(4.2, (0.85 + (gb.dtex || 150) / 140 + (isEdited ? 0.3 : 0)) * yarnScale)
+    );
+    const halfW = yarnRadius * 0.85;
     const lineStyle = gb.lineStyle || 'solid';
     const [r, g, b, a] = hexToRgba(gb.color, barOpacity);
 
@@ -1223,7 +1232,7 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
             if (prevNeedle >= 0 && prevNeedle < totalNeedles) {
               const prevX = padX + prevNeedle * needlePitch;
               const prevY = startY + (c - 1) * coursePitch + coursePitch * 0.5;
-              const segHalfW = isSkip ? Math.max(1.2, halfW * 0.58) : halfW;
+              const segHalfW = isSkip ? Math.max(0.5, halfW * 0.56) : halfW;
               const segAlpha = isSkip ? 0.36 : a;
 
               if (!isSkip && !isWhite) {
@@ -1272,7 +1281,7 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
             const baseLy = py + loopH * 0.35;
             const midLy = py - loopH * 0.45;
             const topLy = py - loopH * 0.85;
-            const crownW = Math.max(1.25, halfW * 0.72);
+            const crownW = Math.max(0.55, halfW * 0.68);
             instances.push(
               { x0: lx0, y0: baseLy, x1: px - loopHalfW * 0.75, y1: midLy, r, g, b, a: a * 0.95, halfWidth: crownW, kind: 0 },
               { x0: px - loopHalfW * 0.75, y0: midLy, x1: px - loopHalfW * 0.3, y1: topLy, r, g, b, a, halfWidth: crownW, kind: 0 },
@@ -1283,7 +1292,7 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
           }
 
           if (showNeedleDots) {
-            const nodeRadius = Math.max(3.1, yarnRadius * 0.85);
+            const nodeRadius = Math.max(1.5, Math.min(3.4, yarnRadius * 0.88));
             instances.push({
               x0: px,
               y0: py,
@@ -1343,7 +1352,7 @@ void main() {
   int vid = gl_VertexID;
   vec2 p0 = a_p0p1.xy;
   vec2 p1 = a_p0p1.zw;
-  float halfW = max(0.65, a_meta.x);
+  float halfW = max(0.32, a_meta.x);
   float kind = a_meta.y;
 
   vec2 delta = p1 - p0;

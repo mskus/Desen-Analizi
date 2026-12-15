@@ -148,8 +148,8 @@ export function isNeedleThreaded(
 
 export function dtexToRadius(dtex: number, scaleMultiplier = 1): number {
   const safeDtex = Math.max(20, Math.min(2400, dtex || 150));
-  const base = 0.065 + Math.sqrt(safeDtex / 150) * 0.072;
-  return Math.max(0.045, Math.min(0.32, base * scaleMultiplier));
+  const base = 0.036 + Math.sqrt(safeDtex / 150) * 0.044;
+  return Math.max(0.014, Math.min(0.26, base * scaleMultiplier));
 }
 
 /**

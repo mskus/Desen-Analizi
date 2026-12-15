@@ -177,6 +177,22 @@ service cloud.firestore {
         isOptionalString(data, 'reason', 200);
     }
 
+    // Site-wide brand identity, logo/favicon, SEO metadata & search console verification
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll(['brandName', 'seoTitle', 'seoDescription', 'updatedAt']) &&
+        data.keys().hasOnly(['brandName', 'logoUrl', 'faviconUrl', 'seoTitle', 'seoDescription', 'googleVerification', 'yandexVerification', 'bingVerification', 'updatedAt', 'updatedBy']) &&
+        data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 80 &&
+        isOptionalString(data, 'logoUrl', 90000) &&
+        isOptionalString(data, 'faviconUrl', 90000) &&
+        data.seoTitle is string && data.seoTitle.size() >= 1 && data.seoTitle.size() <= 140 &&
+        data.seoDescription is string && data.seoDescription.size() >= 1 && data.seoDescription.size() <= 320 &&
+        isOptionalString(data, 'googleVerification', 120) &&
+        isOptionalString(data, 'yandexVerification', 120) &&
+        isOptionalString(data, 'bingVerification', 120) &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        isOptionalString(data, 'updatedBy', 200);
+    }
+
     // User profile & RBAC validation
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'plan', 'status', 'permissions', 'createdAt']) &&
@@ -228,14 +244,14 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'activeTab', 'fabricWidthCm', 'activePatternId', 'simulation', 'machinePrefs', 'updatedAt']) &&
         data.keys().hasOnly(['uid', 'activeTab', 'fabricWidthCm', 'activePatternId', 'currentPatternSnapshot', 'simulation', 'machinePrefs', 'uiTheme', 'uiScale', 'highContrastBorders', 'deletedPatternIds', 'updatedAt']) &&
         data.uid is string && isValidId(data.uid) &&
-        data.activeTab in ['simulation', 'editor', 'library', 'machine', 'analysis', 'table', 'settings', 'logs', 'admin'] &&
+        data.activeTab in ['simulation', 'editor', 'library', 'machine', 'planner', 'combs', 'analysis', 'table', 'settings', 'logs', 'admin'] &&
         data.fabricWidthCm is number && data.fabricWidthCm >= 10 && data.fabricWidthCm <= 2000 &&
         data.activePatternId is string && data.activePatternId.size() <= 128 &&
         (!('currentPatternSnapshot' in data) || data.currentPatternSnapshot is map) &&
         data.simulation is map &&
         data.machinePrefs is map &&
         (!('uiTheme' in data) || (data.uiTheme is string && data.uiTheme in ['standard', 'vscode_dark_plus', 'nord_polar', 'tokyo_night', 'catppuccin_mocha', 'one_dark_soft', 'gruvbox_soft', 'quiet_light'])) &&
-        (!('uiScale' in data) || (data.uiScale is string && data.uiScale in ['compact', 'standard', 'comfortable'])) &&
+        (!('uiScale' in data) || (data.uiScale is string && data.uiScale in ['xs_compact', 'compact', 'standard', 'comfortable', 'large'])) &&
         (!('highContrastBorders' in data) || data.highContrastBorders is bool) &&
         (!('deletedPatternIds' in data) || (data.deletedPatternIds is list && data.deletedPatternIds.size() <= 500)) &&
         data.updatedAt is string && data.updatedAt.size() <= 60;
@@ -491,6 +507,13 @@ service cloud.firestore {
     match /site_security/{docId} {
       allow get: if docId == 'gate';
       allow create, update: if docId == 'gate' && isAdmin() && isValidSiteSecurity(incoming());
+      allow delete: if false;
+    }
+
+    // Publicly readable brand identity, logo, favicon & SEO verification metadata (admin-editable)
+    match /site_config/{docId} {
+      allow get: if docId == 'public';
+      allow create, update: if docId == 'public' && isAdmin() && isValidSiteConfig(incoming());
       allow delete: if false;
     }
 

@@ -113,9 +113,9 @@ const BUTTON_VARIANT_STYLES: Record<StudioButtonVariant, string> = {
 };
 
 const BUTTON_SIZE_STYLES: Record<StudioButtonSize, string> = {
-  xs: 'h-8 px-2.5 text-xs rounded-lg gap-1.5',
-  sm: 'h-9 sm:h-8 px-3 text-xs rounded-lg gap-1.5',
-  md: 'h-10 px-4 text-sm rounded-lg gap-2',
+  xs: 'h-7 px-2 text-xs rounded-lg gap-1.5',
+  sm: 'h-8 px-2.5 text-xs rounded-lg gap-1.5',
+  md: 'h-9 px-3.5 text-sm rounded-lg gap-2',
 };
 
 export const StudioButton: React.FC<StudioButtonProps> = ({
@@ -281,10 +281,10 @@ export const CadSidebarSection: React.FC<CadSidebarSectionProps> = ({
   children,
   className = '',
 }) => (
-  <div className={`p-3 space-y-2 ${className}`}>
+  <div className={`p-2.5 space-y-1.5 ${className}`}>
     {(title || right) && (
       <div className="flex items-center justify-between gap-2">
-        {title && <span className="text-[13px] font-semibold text-[#98C1D9]">{title}</span>}
+        {title && <span className="text-xs font-semibold text-[#98C1D9]">{title}</span>}
         {right && <div className="shrink-0">{right}</div>}
       </div>
     )}
@@ -314,7 +314,7 @@ export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
   topStrip,
   children,
   defaultCollapsed = false,
-  sidebarWidthClass = 'lg:w-[264px] xl:w-[276px]',
+  sidebarWidthClass = 'lg:w-[244px] xl:w-[254px]',
   className = '',
 }) => {
   const [collapsed, setCollapsed] = React.useState(defaultCollapsed);
@@ -325,7 +325,7 @@ export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
       {topStrip}
 
       {/* Mobile / Tablet compact CAD trigger bar (< lg) */}
-      <div className="flex lg:hidden items-center justify-between gap-2 bg-[#1D2432] border border-[#324056] rounded-xl px-3 py-2">
+      <div className="flex lg:hidden items-center justify-between gap-2 bg-[#1D2432] border border-[#324056] rounded-xl px-2.5 py-1.5">
         <div className="min-w-0 flex-1">
           <div className="text-xs font-bold text-[#F1F5F9] truncate">{title}</div>
           {meta && <div className="text-[11px] font-mono text-[#98C1D9] truncate tabular-nums">{meta}</div>}
@@ -333,7 +333,7 @@ export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="h-9 px-3 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          className="h-8 px-2.5 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
         >
           <svg
             className="w-3.5 h-3.5 shrink-0"
@@ -361,12 +361,12 @@ export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
       {/* Desktop CAD split: Left collapsible inspector sidebar + Right full-bleed workspace */}
       <div className="flex flex-col lg:flex-row items-start gap-2.5">
         {collapsed ? (
-          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-10 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px]">
+          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-9 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-16px)] lg:sticky lg:top-2">
             <button
               type="button"
               onClick={() => setCollapsed(false)}
               title={`${title} Panelini Aç`}
-              className="w-8 h-8 rounded-lg bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] flex items-center justify-center cursor-pointer transition-colors"
+              className="w-7 h-7 rounded-lg bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] flex items-center justify-center cursor-pointer transition-colors"
             >
               <svg
                 className="w-4 h-4"
@@ -391,12 +391,12 @@ export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
           </aside>
         ) : (
           <aside
-            className={`hidden lg:flex lg:flex-col ${sidebarWidthClass} shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px] overflow-hidden`}
+            className={`hidden lg:flex lg:flex-col ${sidebarWidthClass} shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-16px)] lg:sticky lg:top-2 overflow-hidden`}
           >
             {/* CAD Inspector Header */}
-            <div className="px-3.5 py-2.5 bg-[#293241]/80 border-b border-[#324056] flex items-center justify-between gap-2 shrink-0">
+            <div className="px-3 py-2 bg-[#293241]/80 border-b border-[#324056] flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
-                <div className="text-[13px] font-bold text-[#F1F5F9] truncate">{title}</div>
+                <div className="text-xs font-bold text-[#F1F5F9] truncate">{title}</div>
                 {meta ? (
                   <div className="text-[11px] font-mono text-[#98C1D9] truncate tabular-nums mt-0.5">
                     {meta}

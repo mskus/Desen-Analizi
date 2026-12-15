@@ -7,6 +7,7 @@ import {
   MailLogRecord,
   PlanTier,
   PricingCatalog,
+  SiteBrandingSeoConfig,
   SubscriptionRequest,
   SupportTicket,
   SupportTicketStatus,
@@ -51,6 +52,12 @@ import {
   logActivityEvent,
   subscribeToAccessLogs,
 } from '../../services/loggingService';
+import {
+  compressBrandImageToDataUrl,
+  DEFAULT_SITE_CONFIG,
+  extractMetaContentToken,
+  saveSiteConfig,
+} from '../../services/siteConfigService';
 import { AccessLogsTab } from '../AccessLogsTab';
 import { CadWorkspaceLayout, CadSidebarSection } from '../ui/StudioPrimitives';
 import {
@@ -74,16 +81,21 @@ import {
   LifeBuoy,
   MessageSquare,
   BarChart3,
+  Globe,
+  Upload,
+  Image as ImageIcon,
+  RotateCcw,
 } from 'lucide-react';
 
 interface AdminConsoleTabProps {
   currentProfile: UserProfile;
   pricingCatalog: PricingCatalog;
+  siteConfig?: SiteBrandingSeoConfig;
   onSelectPatternById?: (patternId: string) => void;
   onForceLogoutAll?: () => Promise<void>;
 }
 
-type AdminSection = 'users' | 'stats' | 'support' | 'gmail' | 'billing' | 'logs';
+type AdminSection = 'users' | 'stats' | 'support' | 'gmail' | 'billing' | 'branding' | 'logs';
 
 const ROLE_LABELS: Record<UserRole, string> = {
   super_admin: 'Süper Yönetici',
@@ -114,6 +126,7 @@ const PERMISSION_LABELS: { key: keyof UserPermissions; label: string }[] = [
 export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
   currentProfile,
   pricingCatalog,
+  siteConfig = DEFAULT_SITE_CONFIG,
   onSelectPatternById,
   onForceLogoutAll,
 }) => {
@@ -179,9 +192,18 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
   const [statsActivitySearch, setStatsActivitySearch] = useState('');
   const [statsActivityTypeFilter, setStatsActivityTypeFilter] = useState<'all' | 'patterns' | 'auth' | 'admin'>('all');
 
+  // Branding, Logo, Favicon & Search Console SEO config
+  const [siteConfigDraft, setSiteConfigDraft] = useState<SiteBrandingSeoConfig>(siteConfig);
+  const [savingSiteConfig, setSavingSiteConfig] = useState(false);
+  const [uploadingImageField, setUploadingImageField] = useState<'logoUrl' | 'faviconUrl' | null>(null);
+
   useEffect(() => {
     setCatalogDraft(pricingCatalog);
   }, [pricingCatalog]);
+
+  useEffect(() => {
+    setSiteConfigDraft(siteConfig);
+  }, [siteConfig]);
 
   useEffect(() => {
     const unsubUsers = subscribeToAllUsers(setUsers);
@@ -478,6 +500,44 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
     }
   };
 
+  const handleBrandImageUpload = async (
+    file: File | undefined,
+    field: 'logoUrl' | 'faviconUrl'
+  ) => {
+    if (!file) return;
+    setUploadingImageField(field);
+    try {
+      const maxDim = field === 'faviconUrl' ? 96 : 180;
+      const dataUrl = await compressBrandImageToDataUrl(file, maxDim);
+      setSiteConfigDraft((prev) => ({ ...prev, [field]: dataUrl }));
+      showToast(field === 'logoUrl' ? 'Logo görseli hazırlandı.' : 'Sekme ikonu hazırlandı.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Görsel yüklenemedi.');
+    } finally {
+      setUploadingImageField(null);
+    }
+  };
+
+  const handleSaveSiteConfig = async () => {
+    setSavingSiteConfig(true);
+    try {
+      await saveSiteConfig(
+        {
+          ...siteConfigDraft,
+          googleVerification: extractMetaContentToken(siteConfigDraft.googleVerification),
+          yandexVerification: extractMetaContentToken(siteConfigDraft.yandexVerification),
+          bingVerification: extractMetaContentToken(siteConfigDraft.bingVerification),
+        },
+        currentProfile.email
+      );
+      showToast('Marka logosu, site ikonu ve arama motoru SEO doğrulama bilgileri yayınlandı.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Marka ve SEO ayarları kaydedilemedi.');
+    } finally {
+      setSavingSiteConfig(false);
+    }
+  };
+
   const applyTemplate = (type: MailLogRecord['templateType']) => {
     const matched = users.find((u) => u.email.toLowerCase() === mailTo.trim().toLowerCase());
     const tpl = generateEmailTemplate(type, {
@@ -527,6 +587,12 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                 icon: CreditCard,
                 count: pendingReqCount > 0 ? pendingReqCount : undefined,
                 highlight: pendingReqCount > 0,
+              },
+              {
+                id: 'branding',
+                label: 'Marka, Logo & SEO',
+                icon: Globe,
+                count: undefined,
               },
               {
                 id: 'logs',
@@ -2170,6 +2236,283 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
               )}
               <span>Fiyat ve IBAN Bilgilerini Yayınla</span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION: SITE BRANDING, LOGO, FAVICON & SEARCH CONSOLE SEO */}
+      {section === 'branding' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          {/* Left 6 cols: Marka Adı, Logo & Sekme İkonu */}
+          <div className="xl:col-span-6 bg-[#1D2432] border border-[#324056] rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#253042]">
+              <div>
+                <h2 className="text-sm font-bold text-[#F1F5F9] flex items-center gap-2">
+                  <ImageIcon className="w-4 h-4 text-[#98C1D9]" />
+                  <span>Marka Kimliği, Logo &amp; Site İkonu</span>
+                </h2>
+                <p className="text-xs text-[#A7B7CC] mt-0.5">
+                  Sol CAD çubuğu, ana portal üst menüsü ve tarayıcı sekmesi ikonu (favicon) buradan yönetilir.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSiteConfigDraft({ ...DEFAULT_SITE_CONFIG })}
+                className="h-8 px-2.5 rounded-lg bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-xs font-semibold text-[#A7B7CC] hover:text-white inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Varsayılana Dön</span>
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs">
+              <div>
+                <label className="block text-[#A7B7CC] font-semibold mb-1">Marka / Platform Adı</label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={siteConfigDraft.brandName}
+                  onChange={(e) =>
+                    setSiteConfigDraft((prev) => ({ ...prev, brandName: e.target.value }))
+                  }
+                  placeholder="WARPKNITT"
+                  className="w-full h-9 bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3 text-[#F1F5F9] font-semibold focus:outline-none"
+                />
+              </div>
+
+              {/* Site Logo */}
+              <div className="p-3.5 rounded-xl bg-[#151B26] border border-[#253042] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-[#F1F5F9]">Ana Logo (Portal &amp; Sol Menü)</div>
+                    <div className="text-[11px] text-[#7C90AA]">PNG, SVG veya WebP yükleyin ya da görsel URL yapıştırın</div>
+                  </div>
+                  <div className="w-11 h-11 rounded-lg bg-[#293241] border border-[#324056] flex items-center justify-center overflow-hidden shrink-0">
+                    {siteConfigDraft.logoUrl ? (
+                      <img
+                        src={siteConfigDraft.logoUrl}
+                        alt="Logo Önizleme"
+                        className="w-9 h-9 object-contain"
+                      />
+                    ) : (
+                      <span className="font-mono text-xs font-bold text-[#98C1D9]">
+                        {(siteConfigDraft.brandName || 'WK').slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="h-8 px-3 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                    {uploadingImageField === 'logoUrl' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>Logo Yükle</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      className="hidden"
+                      onChange={(e) => {
+                        handleBrandImageUpload(e.target.files?.[0], 'logoUrl');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {siteConfigDraft.logoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setSiteConfigDraft((prev) => ({ ...prev, logoUrl: '' }))}
+                      className="h-8 px-2.5 rounded-lg bg-[#293241] hover:bg-rose-950/60 border border-[#324056] text-[#A7B7CC] hover:text-rose-300 font-semibold cursor-pointer"
+                    >
+                      Logoyu Kaldır
+                    </button>
+                  )}
+                </div>
+
+                <input
+                  type="text"
+                  value={siteConfigDraft.logoUrl}
+                  onChange={(e) =>
+                    setSiteConfigDraft((prev) => ({ ...prev, logoUrl: e.target.value }))
+                  }
+                  placeholder="https://... veya yüklenen veri URL'si"
+                  className="w-full h-8 bg-[#10151F] border border-[#324056] rounded-lg px-2.5 font-mono text-[11px] text-[#A7B7CC] focus:outline-none focus:border-[#98C1D9]"
+                />
+              </div>
+
+              {/* Favicon / Site Icon */}
+              <div className="p-3.5 rounded-xl bg-[#151B26] border border-[#253042] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-[#F1F5F9]">Sekme İkonu (Favicon)</div>
+                    <div className="text-[11px] text-[#7C90AA]">Tarayıcı sekmesi, Google &amp; Yandex arama sonuçlarında görünür</div>
+                  </div>
+                  <div className="w-10 h-10 rounded-lg bg-[#293241] border border-[#324056] flex items-center justify-center overflow-hidden shrink-0">
+                    <img
+                      src={siteConfigDraft.faviconUrl || './favicon.svg'}
+                      alt="Favicon Önizleme"
+                      className="w-7 h-7 object-contain"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="h-8 px-3 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                    {uploadingImageField === 'faviconUrl' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>İkon Yükle</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon"
+                      className="hidden"
+                      onChange={(e) => {
+                        handleBrandImageUpload(e.target.files?.[0], 'faviconUrl');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {siteConfigDraft.faviconUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setSiteConfigDraft((prev) => ({ ...prev, faviconUrl: '' }))}
+                      className="h-8 px-2.5 rounded-lg bg-[#293241] hover:bg-rose-950/60 border border-[#324056] text-[#A7B7CC] hover:text-rose-300 font-semibold cursor-pointer"
+                    >
+                      Varsayılan SVG
+                    </button>
+                  )}
+                </div>
+
+                <input
+                  type="text"
+                  value={siteConfigDraft.faviconUrl}
+                  onChange={(e) =>
+                    setSiteConfigDraft((prev) => ({ ...prev, faviconUrl: e.target.value }))
+                  }
+                  placeholder="./favicon.svg veya özel ikon URL'si"
+                  className="w-full h-8 bg-[#10151F] border border-[#324056] rounded-lg px-2.5 font-mono text-[11px] text-[#A7B7CC] focus:outline-none focus:border-[#98C1D9]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Right 6 cols: Google / Yandex / Bing Search Console & SEO Meta */}
+          <div className="xl:col-span-6 bg-[#1D2432] border border-[#324056] rounded-xl p-5 space-y-4">
+            <div className="pb-3 border-b border-[#253042]">
+              <h2 className="text-sm font-bold text-[#F1F5F9] flex items-center gap-2">
+                <Globe className="w-4 h-4 text-[#EE6C4D]" />
+                <span>Arama Motorları (SEO) &amp; Doğrulama Kodları</span>
+              </h2>
+              <p className="text-xs text-[#A7B7CC] mt-0.5">
+                Google Search Console, Yandex Webmaster ve Bing Webmaster Tools HTML etiket doğrulama kodlarını doğrudan girin (tam meta etiketi yapıştırırsanız kod otomatik ayıklanır).
+              </p>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-[#A7B7CC] font-semibold mb-1">
+                  SEO Sayfa Başlığı (&lt;title&gt;)
+                </label>
+                <input
+                  type="text"
+                  maxLength={140}
+                  value={siteConfigDraft.seoTitle}
+                  onChange={(e) =>
+                    setSiteConfigDraft((prev) => ({ ...prev, seoTitle: e.target.value }))
+                  }
+                  className="w-full h-9 bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3 text-[#F1F5F9] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[#A7B7CC] font-semibold mb-1">
+                  SEO Açıklaması (&lt;meta name=&quot;description&quot;&gt;)
+                </label>
+                <textarea
+                  rows={3}
+                  maxLength={320}
+                  value={siteConfigDraft.seoDescription}
+                  onChange={(e) =>
+                    setSiteConfigDraft((prev) => ({ ...prev, seoDescription: e.target.value }))
+                  }
+                  className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg p-2.5 text-[#F1F5F9] focus:outline-none resize-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 pt-1">
+                <div>
+                  <label className="block text-[#E0FBFC] font-semibold mb-1">
+                    Google Search Console (google-site-verification)
+                  </label>
+                  <input
+                    type="text"
+                    value={siteConfigDraft.googleVerification}
+                    onChange={(e) =>
+                      setSiteConfigDraft((prev) => ({
+                        ...prev,
+                        googleVerification: extractMetaContentToken(e.target.value),
+                      }))
+                    }
+                    placeholder='Örn. xYz123... veya <meta name="google-site-verification" content="..." />'
+                    className="w-full h-9 bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3 font-mono text-xs text-[#E0FBFC] placeholder:text-[#7C90AA] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[#E0FBFC] font-semibold mb-1">
+                    Yandex Webmaster (yandex-verification)
+                  </label>
+                  <input
+                    type="text"
+                    value={siteConfigDraft.yandexVerification}
+                    onChange={(e) =>
+                      setSiteConfigDraft((prev) => ({
+                        ...prev,
+                        yandexVerification: extractMetaContentToken(e.target.value),
+                      }))
+                    }
+                    placeholder='Örn. 7a8b9c... veya <meta name="yandex-verification" content="..." />'
+                    className="w-full h-9 bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3 font-mono text-xs text-[#E0FBFC] placeholder:text-[#7C90AA] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[#E0FBFC] font-semibold mb-1">
+                    Bing Webmaster Tools (msvalidate.01)
+                  </label>
+                  <input
+                    type="text"
+                    value={siteConfigDraft.bingVerification}
+                    onChange={(e) =>
+                      setSiteConfigDraft((prev) => ({
+                        ...prev,
+                        bingVerification: extractMetaContentToken(e.target.value),
+                      }))
+                    }
+                    placeholder='Örn. A1B2C3... veya <meta name="msvalidate.01" content="..." />'
+                    className="w-full h-9 bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3 font-mono text-xs text-[#E0FBFC] placeholder:text-[#7C90AA] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={savingSiteConfig}
+                onClick={handleSaveSiteConfig}
+                className="w-full h-10 px-4 rounded-lg bg-[#EE6C4D] hover:bg-[#F27D60] disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                {savingSiteConfig ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4" />
+                )}
+                <span>Marka, Logo &amp; SEO Ayarlarını Yayınla</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -57,7 +57,8 @@ export const DEFAULT_SIMULATION_PREFS: SimulationWorkspacePrefs = {
   gpu2dZoomFactor: 1,
   // 3D Fabric viewer
   fabric3dRenderStyle: 'realistic',
-  fabric3dThickness: 1.12,
+  yarnThicknessScale: 0.55,
+  fabric3dThickness: 0.55,
   fabric3dZDepth: 1.2,
   fabric3dLightAngle: 42,
   fabric3dLightBackdrop: false,
@@ -87,7 +88,7 @@ export const DEFAULT_SIMULATION_PREFS: SimulationWorkspacePrefs = {
 export const DEFAULT_MACHINE_PREFS: MachineWorkspacePrefs = {
   subTab: 'machine',
   targetYarnInput: 815,
-  selectedPlannerGbs: ['GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6'],
+  selectedPlannerGbs: [],
   plannerMode: 'proportional',
   plannerAdaptMode: 'trim_ends',
   plannerMaxRepeat: 96,
@@ -175,6 +176,8 @@ export function mergeWithWorkspaceDefaults(
     'editor',
     'library',
     'machine',
+    'planner',
+    'combs',
     'analysis',
     'table',
     'settings',
@@ -272,7 +275,18 @@ export function mergeWithWorkspaceDefaults(
         simRaw.fabric3dRenderStyle && VALID_3D_STYLES.includes(simRaw.fabric3dRenderStyle)
           ? simRaw.fabric3dRenderStyle
           : base.simulation.fabric3dRenderStyle,
-      fabric3dThickness: clampNum(simRaw.fabric3dThickness, 0.5, 2.5, base.simulation.fabric3dThickness),
+      yarnThicknessScale: clampNum(
+        simRaw.yarnThicknessScale ?? simRaw.fabric3dThickness,
+        0.2,
+        2.0,
+        base.simulation.yarnThicknessScale
+      ),
+      fabric3dThickness: clampNum(
+        simRaw.fabric3dThickness ?? simRaw.yarnThicknessScale,
+        0.2,
+        2.0,
+        base.simulation.fabric3dThickness
+      ),
       fabric3dZDepth: clampNum(simRaw.fabric3dZDepth, 0.4, 3.0, base.simulation.fabric3dZDepth),
       fabric3dLightAngle: clampNum(simRaw.fabric3dLightAngle, 0, 360, base.simulation.fabric3dLightAngle),
       fabric3dLightBackdrop: Boolean(simRaw.fabric3dLightBackdrop),
@@ -333,7 +347,7 @@ export function mergeWithWorkspaceDefaults(
           ? Math.round(machineRaw.targetYarnInput)
           : base.machinePrefs.targetYarnInput,
       selectedPlannerGbs:
-        Array.isArray(machineRaw.selectedPlannerGbs) && machineRaw.selectedPlannerGbs.length > 0
+        Array.isArray(machineRaw.selectedPlannerGbs)
           ? (machineRaw.selectedPlannerGbs.filter((gb) =>
               VALID_GB_IDS.includes(gb)
             ) as GuideBarId[])

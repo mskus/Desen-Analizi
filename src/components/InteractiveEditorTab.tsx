@@ -1559,7 +1559,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                 key={gbId}
                 type="button"
                 onClick={() => setActiveGbId(gbId)}
-                className={`h-8.5 px-2.5 rounded-lg text-xs font-mono font-bold border flex items-center gap-2 transition-colors cursor-pointer ${
+                className={`h-7.5 px-2 rounded-lg text-xs font-mono font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
                   isSelected
                     ? 'bg-[#3D5A80]/55 border-[#98C1D9] text-[#E0FBFC]'
                     : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
@@ -1641,9 +1641,9 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             type="button"
             onClick={onOpenSafetySettings}
             title="Emniyet & Sınır Ayarları"
-            className="h-8.5 w-8.5 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#98C1D9] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            className="h-8 w-8 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#98C1D9] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
           >
-            <ShieldCheck className="w-4 h-4" />
+            <ShieldCheck className="w-3.5 h-3.5" />
           </button>
         </div>
       </CadSidebarSection>
@@ -1654,7 +1654,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
           <button
             type="button"
             onClick={addRow}
-            className="h-8.5 px-2.5 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+            className="h-7.5 px-2 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Kurs Ekle</span>
@@ -1663,7 +1663,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             type="button"
             onClick={deleteLastRow}
             disabled={rows.length <= 1}
-            className="h-8.5 px-2.5 bg-rose-950/50 hover:bg-rose-900/60 border border-rose-700/70 text-rose-200 disabled:opacity-30 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+            className="h-7.5 px-2 bg-rose-950/50 hover:bg-rose-900/60 border border-rose-700/70 text-rose-200 disabled:opacity-30 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5 text-rose-400" />
             <span>Sonu Sil</span>
@@ -1671,7 +1671,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
           <button
             type="button"
             onClick={duplicatePattern}
-            className="h-8 px-2 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+            className="h-7.5 px-2 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
             title="Deseni 2x Çoğalt"
           >
             <CopyPlus className="w-3.5 h-3.5 text-[#98C1D9]" />
@@ -1680,7 +1680,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
           <button
             type="button"
             onClick={mirrorPattern}
-            className="h-8 px-2 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+            className="h-7.5 px-2 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
             title="Simetrik Aynala"
           >
             <FlipVertical className="w-3.5 h-3.5 text-[#98C1D9]" />
@@ -1689,7 +1689,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
           <button
             type="button"
             onClick={handleGenerateRandomPattern}
-            className="h-8 px-2 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+            className="h-7.5 px-2 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
             title="Otomatik Desen Üret"
           >
             <Dices className="w-3.5 h-3.5 text-[#98C1D9]" />
@@ -1700,7 +1700,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               type="button"
               onClick={onUndo}
               disabled={!canUndo}
-              className="h-8 bg-[#151B26] border border-[#324056] text-[#F1F5F9] disabled:opacity-30 rounded-lg hover:bg-[#293241] transition-colors flex items-center justify-center cursor-pointer"
+              className="h-7.5 bg-[#151B26] border border-[#324056] text-[#F1F5F9] disabled:opacity-30 rounded-lg hover:bg-[#293241] transition-colors flex items-center justify-center cursor-pointer"
               title="Geri Al"
             >
               <Undo2 className="w-3.5 h-3.5" />
@@ -1709,7 +1709,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               type="button"
               onClick={onRedo}
               disabled={!canRedo}
-              className="h-8 bg-[#151B26] border border-[#324056] text-[#F1F5F9] disabled:opacity-30 rounded-lg hover:bg-[#293241] transition-colors flex items-center justify-center cursor-pointer"
+              className="h-7.5 bg-[#151B26] border border-[#324056] text-[#F1F5F9] disabled:opacity-30 rounded-lg hover:bg-[#293241] transition-colors flex items-center justify-center cursor-pointer"
               title="İleri Al"
             >
               <Redo2 className="w-3.5 h-3.5" />
@@ -1971,7 +1971,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             <button
               type="button"
               onClick={resetRowsToSingle}
-              className="h-8.5 px-2.5 bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-700/70 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1 shrink-0"
+              className="h-8 px-2.5 bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-700/70 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1 shrink-0"
               title="Tabloyu Sıfırla"
             >
               <Trash2 className="w-3 h-3" />
@@ -1993,7 +1993,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
       <div className="space-y-2.5">
         {/* Feedback Toast */}
         {actionMsg && (
-          <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 fixed top-14 right-4 z-50 shadow-2xl">
+          <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 fixed top-3 right-4 z-50 shadow-2xl">
             <Check className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
             <span>{actionMsg}</span>
           </div>
@@ -2108,7 +2108,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               style={{
                 position: 'fixed',
                 left: `${Math.max(8, Math.min(previewWindow.x, (typeof window !== 'undefined' ? window.innerWidth : 400) - Math.min(previewWindow.width, 300)))}px`,
-                top: `${Math.max(52, previewWindow.y)}px`,
+                top: `${Math.max(12, previewWindow.y)}px`,
                 width: `${previewWindow.width}px`,
                 maxWidth: 'calc(100vw - 16px)',
                 height: `${previewWindow.height}px`,

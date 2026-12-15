@@ -44,6 +44,7 @@ export interface TechnicalDossierPdfParams {
   autoSummary: string;
   technicalNotes: string;
   barCalculations?: Partial<Record<GuideBarId, GuideBarCalculationResult>>;
+  userEmail?: string;
 }
 
 const PAGE_W = 1240;
@@ -112,7 +113,8 @@ function drawFooter(
   ctx: CanvasRenderingContext2D,
   pageNum: number,
   totalPages: number,
-  dateStr: string
+  dateStr: string,
+  userEmail?: string
 ): void {
   const lineY = PAGE_H - FOOTER_H;
   ctx.strokeStyle = '#253247';
@@ -122,11 +124,12 @@ function drawFooter(
   ctx.lineTo(PAGE_W - PAD_X, lineY);
   ctx.stroke();
 
+  const accountPart = userEmail?.trim() ? `Hesap: ${userEmail.trim()}` : 'Teknik Üretim Raporu';
   ctx.fillStyle = '#94A3B8';
   ctx.font = '600 11.5px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(
-    'TMK TEKSTİL  •  Otomatik Teknik Üretim & İplik Tüketim Raporu',
+    `TMK TEKSTİL  •  ${accountPart}`,
     PAD_X,
     PAGE_H - 16
   );
@@ -343,6 +346,7 @@ export async function buildTechnicalDossierPdf(params: TechnicalDossierPdfParams
     alerts,
     autoSummary,
     technicalNotes,
+    userEmail,
   } = params;
 
   const activeBars = ALL_GB_IDS.filter((id) => Boolean(pattern.guideBars?.[id]?.active));
@@ -748,7 +752,7 @@ export async function buildTechnicalDossierPdf(params: TechnicalDossierPdfParams
   const totalPages = pageCanvases.length;
   pageCanvases.forEach((canvas, idx) => {
     const pCtx = canvas.getContext('2d');
-    if (pCtx) drawFooter(pCtx, idx + 1, totalPages, dateStr);
+    if (pCtx) drawFooter(pCtx, idx + 1, totalPages, dateStr, userEmail);
     if (idx > 0) pdf.addPage('a4', 'portrait');
     const imgData = canvas.toDataURL('image/png', 1.0);
     pdf.addImage(imgData, 'PNG', 0, 0, 210, 297, undefined, 'FAST');

@@ -72,6 +72,7 @@ interface MachineSettingsTabProps {
   machinePrefs?: MachineWorkspacePrefs;
   onChangeMachinePrefs?: (partial: Partial<MachineWorkspacePrefs>) => void;
   maxActiveGuideBars?: number;
+  initialSubTab?: 'machine' | 'planner' | 'bars';
 }
 
 interface MachinePreset {
@@ -264,8 +265,17 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   machinePrefs,
   onChangeMachinePrefs,
   maxActiveGuideBars = 6,
+  initialSubTab,
 }) => {
-  const [subTab, setSubTab] = useState<MachineSubTab>(machinePrefs?.subTab ?? 'machine');
+  const [subTab, setSubTab] = useState<MachineSubTab>(
+    initialSubTab ?? machinePrefs?.subTab ?? 'machine'
+  );
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Hedef Tel Planlayıcı durumları — varsayılan olarak kayıtlı kullanıcı tercihleri veya aktif taraklar gelir
@@ -273,11 +283,17 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     machinePrefs?.targetYarnInput ?? 815
   );
   const [selectedPlannerGbs, setSelectedPlannerGbs] = useState<GuideBarId[]>(() => {
-    if (machinePrefs?.selectedPlannerGbs && machinePrefs.selectedPlannerGbs.length > 0) {
-      return [...machinePrefs.selectedPlannerGbs];
-    }
     const activeIds = ALL_GB_IDS.filter((id) => guideBars[id]?.active);
-    return activeIds.length > 0 ? activeIds : [...ALL_GB_IDS];
+    const saved = machinePrefs?.selectedPlannerGbs;
+    if (saved && saved.length > 0) {
+      // Eski varsayılan 6 taraklı kayıt varsa fakat desende daha az aktif tarak varsa aktif taraklara hizala
+      if (saved.length === ALL_GB_IDS.length && activeIds.length > 0 && activeIds.length < ALL_GB_IDS.length) {
+        return activeIds;
+      }
+      const activeSaved = saved.filter((id) => guideBars[id]?.active);
+      return activeSaved.length > 0 ? activeSaved : activeIds.length > 0 ? activeIds : [...saved];
+    }
+    return activeIds.length > 0 ? activeIds : ['GB1'];
   });
   const [plannerMode, setPlannerMode] = useState<PlannerMode>(
     machinePrefs?.plannerMode ?? 'proportional'
@@ -818,6 +834,17 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     [guideBars]
   );
 
+  const activeGbKey = activeGbIds.join(',');
+  const prevActiveGbKeyRef = useRef<string>(activeGbKey);
+  useEffect(() => {
+    if (prevActiveGbKeyRef.current !== activeGbKey) {
+      prevActiveGbKeyRef.current = activeGbKey;
+      if (activeGbIds.length > 0) {
+        setSelectedPlannerGbs([...activeGbIds]);
+      }
+    }
+  }, [activeGbKey, activeGbIds]);
+
   const effectiveSelectedGbs = useMemo(() => {
     const valid = selectedPlannerGbs.filter((id) => Boolean(guideBars[id]));
     if (valid.length > 0) return valid;
@@ -831,11 +858,12 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
 
   const togglePlannerGb = (id: GuideBarId) => {
     setSelectedPlannerGbs((prev) => {
-      if (prev.includes(id)) {
-        const next = prev.filter((item) => item !== id);
-        return next.length > 0 ? next : prev;
+      const base = prev.length > 0 ? prev : activeGbIds;
+      if (base.includes(id)) {
+        const next = base.filter((item) => item !== id);
+        return next.length > 0 ? next : base;
       }
-      return [...prev, id];
+      return [...base, id];
     });
   };
 
@@ -1467,38 +1495,6 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
 
   const machineSidebar = (
     <>
-      <CadSidebarSection title="Makine Bölümleri">
-        <div className="space-y-1" role="tablist" aria-label="Makine Bölümleri">
-          {(
-            [
-              { id: 'machine', label: 'Makine Profili', icon: Cpu },
-              { id: 'planner', label: 'Hedef Tel Planlayıcı', icon: SlidersHorizontal },
-              { id: 'bars', label: 'Tarak & İplikler', icon: Layers },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            const active = subTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSubTab(item.id)}
-                className={`w-full h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                    : 'bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-[#F1F5F9] border border-[#324056]'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </CadSidebarSection>
-
       <CadSidebarSection title="Canlı Makine Özeti">
         <div className="space-y-1.5 text-xs">
           <div className="flex items-center justify-between gap-2">
@@ -1581,7 +1577,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       <div className="space-y-3 sm:space-y-4">
         {/* Bildirim Bandı */}
         {toastMsg && (
-          <div className="bg-emerald-950/95 border border-emerald-700 text-emerald-100 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 sticky top-12 z-40">
+          <div className="bg-emerald-950/95 border border-emerald-700 text-emerald-100 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 sticky top-2 z-40">
             <Check className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{toastMsg}</span>
           </div>
@@ -2242,7 +2238,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                   return (
                     <div
                       key={sm.id}
-                      className={`rounded-xl border p-3 flex items-center justify-between gap-2 transition-colors ${
+                      className={`group rounded-xl border p-3 flex items-center justify-between gap-2 transition-colors ${
                         isCurrent
                           ? 'bg-[#3D5A80]/20 border-[#98C1D9]'
                           : 'bg-[#151B26] border-[#253042] hover:border-[#324056]'
@@ -2258,43 +2254,51 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          disabled={isSavingMachine}
-                          onClick={() => handleDuplicateSavedMachine(sm)}
-                          title="Bu makine profilini çoğalt"
-                          className="w-8 h-8 flex items-center justify-center rounded-md border border-[#324056] text-[#98C1D9] hover:text-white hover:bg-[#293241] transition-colors cursor-pointer disabled:opacity-50"
+                        <div
+                          className={`flex items-center gap-1 transition-opacity ${
+                            confirmDeleteMachineId === sm.id
+                              ? 'opacity-100'
+                              : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
+                          }`}
                         >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
-
-                        {confirmDeleteMachineId === sm.id ? (
-                          <div className="flex items-center gap-1 bg-rose-950/90 border border-rose-700 rounded-md px-2 h-8">
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteSavedMachine(sm.id)}
-                              className="text-xs font-bold text-rose-200 hover:text-white cursor-pointer"
-                            >
-                              Sil
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteMachineId(null)}
-                              className="text-xs text-[#A7B7CC] hover:text-white pl-1.5 border-l border-rose-800 cursor-pointer"
-                            >
-                              İptal
-                            </button>
-                          </div>
-                        ) : (
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteMachineId(sm.id)}
-                            title="Sil"
-                            className="w-8 h-8 flex items-center justify-center rounded-md border border-[#324056] text-[#7C90AA] hover:text-rose-400 hover:bg-[#293241] transition-colors cursor-pointer"
+                            disabled={isSavingMachine}
+                            onClick={() => handleDuplicateSavedMachine(sm)}
+                            title="Bu makine profilini çoğalt"
+                            className="w-8 h-8 flex items-center justify-center rounded-md border border-[#324056] text-[#98C1D9] hover:text-white hover:bg-[#293241] transition-colors cursor-pointer disabled:opacity-50"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Copy className="w-3.5 h-3.5" />
                           </button>
-                        )}
+
+                          {confirmDeleteMachineId === sm.id ? (
+                            <div className="flex items-center gap-1 bg-rose-950/90 border border-rose-700 rounded-md px-2 h-8">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSavedMachine(sm.id)}
+                                className="text-xs font-bold text-rose-200 hover:text-white cursor-pointer"
+                              >
+                                Sil
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteMachineId(null)}
+                                className="text-xs text-[#A7B7CC] hover:text-white pl-1.5 border-l border-rose-800 cursor-pointer"
+                              >
+                                İptal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteMachineId(sm.id)}
+                              title="Sil"
+                              className="w-8 h-8 flex items-center justify-center rounded-md border border-[#324056] text-[#7C90AA] hover:text-rose-400 hover:bg-[#293241] transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
 
                         <button
                           type="button"
@@ -2302,7 +2306,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                           className={`h-8 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                             isCurrent
                               ? 'bg-[#293241] border border-[#98C1D9]/60 text-[#E0FBFC]'
-                              : 'bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC]'
+                              : 'bg-[#EE6C4D] hover:bg-[#F27D60] text-white'
                           }`}
                         >
                           {isCurrent ? 'Aktif' : 'Uygula'}
@@ -2810,7 +2814,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                           setPreviewedRowKey(rowKey);
                           setDiagramCompareMode('planned');
                         }}
-                        className={`transition-colors cursor-pointer ${
+                        className={`group transition-colors cursor-pointer ${
                           isPreviewed
                             ? 'bg-blue-950/45 hover:bg-blue-950/55'
                             : sug.isClosest
@@ -2941,10 +2945,10 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                                 );
                               }}
                               title="Yan yana karşılaştırmaya ekle / çıkar (En fazla 4)"
-                              className={`px-2 py-1.5 rounded-md text-[11px] font-sans font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                              className={`px-2 py-1.5 rounded-md text-[11px] font-sans font-semibold border transition-all cursor-pointer whitespace-nowrap ${
                                 pinnedCompareKeys.includes(rowKey)
-                                  ? 'bg-[#3D5A80] border-[#98C1D9] text-[#E0FBFC]'
-                                  : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white'
+                                  ? 'bg-[#3D5A80] border-[#98C1D9] text-[#E0FBFC] opacity-100'
+                                  : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
                               }`}
                             >
                               {pinnedCompareKeys.includes(rowKey) ? 'Seçili' : 'Karşılaştır'}
@@ -2957,8 +2961,8 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                               }}
                               className={`px-3 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                                 sug.isClosest
-                                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                                  : 'bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white border border-slate-700'
+                                  ? 'bg-[#EE6C4D] hover:bg-[#F27D60] text-white'
+                                  : 'bg-[#1D2432] hover:bg-[#3D5A80] text-[#E0FBFC] border border-[#324056]'
                               }`}
                             >
                               {effectiveSelectedGbs.length > 1
@@ -3030,8 +3034,8 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                           onClick={() => handleApplyWidth(ws.requiredWidthCm, ws.neededNeedles)}
                           className={`px-3 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                             ws.isCurrentBar
-                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                              : 'bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white border border-slate-700'
+                              ? 'bg-[#EE6C4D] hover:bg-[#F27D60] text-white'
+                              : 'bg-[#1D2432] hover:bg-[#3D5A80] text-[#E0FBFC] border border-[#324056]'
                           }`}
                         >
                           Eni Uygula

@@ -157,7 +157,7 @@ export interface PatternTableExtrasData {
   insertedStepsAfter?: Record<string, CustomTableStepSnapshot[]>;
 }
 
-export type ActiveTab = 'simulation' | 'editor' | 'library' | 'machine' | 'analysis' | 'table' | 'settings' | 'logs' | 'admin';
+export type ActiveTab = 'simulation' | 'editor' | 'library' | 'machine' | 'planner' | 'combs' | 'analysis' | 'table' | 'settings' | 'logs' | 'admin';
 
 export type ThemePaletteId =
   | 'standard'
@@ -169,7 +169,7 @@ export type ThemePaletteId =
   | 'gruvbox_soft'
   | 'quiet_light';
 
-export type UiScaleMode = 'compact' | 'standard' | 'comfortable';
+export type UiScaleMode = 'xs_compact' | 'compact' | 'standard' | 'comfortable' | 'large';
 
 export type PortalView = 'landing' | 'pricing' | 'wiki' | 'login' | 'register' | 'reset';
 
@@ -340,6 +340,7 @@ export interface SimulationWorkspacePrefs {
   gpu2dZoomFactor: number;
   // 3D Fabric viewer state (including Topoloji!)
   fabric3dRenderStyle: Fabric3DRenderStyle;
+  yarnThicknessScale: number;
   fabric3dThickness: number;
   fabric3dZDepth: number;
   fabric3dLightAngle: number;
@@ -448,4 +449,17 @@ export interface SupportTicket {
   repliedBy?: string;
   repliedAt?: string;
   replies?: SupportTicketReply[];
+}
+
+export interface SiteBrandingSeoConfig {
+  brandName: string;
+  logoUrl: string;
+  faviconUrl: string;
+  seoTitle: string;
+  seoDescription: string;
+  googleVerification: string;
+  yandexVerification: string;
+  bingVerification: string;
+  updatedAt: string;
+  updatedBy?: string;
 }

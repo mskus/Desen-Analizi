@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { PatternData, GuideBarId } from '../types';
 import {
   Search,
@@ -14,6 +14,7 @@ import {
   Star,
   Tag,
   Plus,
+  MoreHorizontal,
 } from 'lucide-react';
 import { PatternThumbnail } from './PatternThumbnail';
 import { createSharedPatternLink } from '../services/loggingService';
@@ -78,9 +79,27 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
   const [ownerFilter, setOwnerFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('recent');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [openMenuPatternId, setOpenMenuPatternId] = useState<string | null>(null);
   const [shareToast, setShareToast] = useState<{ msg: string; link?: string } | null>(null);
   const [tagDraftByPattern, setTagDraftByPattern] = useState<Record<string, string>>({});
   const [addingTagForId, setAddingTagForId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openMenuPatternId) return;
+    const closeMenu = () => {
+      setOpenMenuPatternId(null);
+      setConfirmDeleteId(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeMenu();
+    };
+    document.addEventListener('mousedown', closeMenu);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', closeMenu);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenuPatternId]);
 
   const handleSharePattern = (pat: PatternData) => {
     try {
@@ -278,7 +297,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
           <button
             type="button"
             onClick={onSaveCurrentToLibrary}
-            className="w-full h-9 px-3 bg-[#EE6C4D] hover:bg-[#E05A3B] text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full h-8 px-2.5 bg-[#EE6C4D] hover:bg-[#E05A3B] text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
             <span>Aktif Deseni Kaydet</span>
@@ -286,7 +305,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
           <button
             type="button"
             onClick={() => setOnlyFavorites((prev) => !prev)}
-            className={`w-full h-8 px-2.5 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+            className={`w-full h-7.5 px-2.5 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
               onlyFavorites
                 ? 'bg-amber-950/60 text-amber-200 border-amber-600/80'
                 : 'bg-[#151B26] text-[#A7B7CC] hover:text-white border-[#324056]'
@@ -306,7 +325,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
       </CadSidebarSection>
 
       <CadSidebarSection title="Gelişmiş Arama & Filtre">
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-[#7C90AA] absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
@@ -314,7 +333,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Ad, etiket, fayn, açıklama..."
-              className="w-full h-8.5 bg-[#151B26] border border-[#324056] rounded-lg pl-8 pr-7 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
+              className="w-full h-8 bg-[#151B26] border border-[#324056] rounded-lg pl-8 pr-7 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
             />
             {searchTerm && (
               <button
@@ -475,7 +494,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
       mobileTriggerLabel="Filtre & Arama"
     >
       {shareToast && (
-        <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 fixed top-14 right-3 z-50 shadow-2xl max-w-sm">
+        <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between gap-2 fixed top-3 right-3 z-50 shadow-2xl max-w-sm">
           <div className="flex items-center gap-2 min-w-0">
             <Check className="w-4 h-4 text-[#98C1D9] shrink-0" />
             <span className="truncate">{shareToast.msg}</span>
@@ -690,55 +709,95 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                     {pat.createdAt || ''}
                   </span>
 
-                  <div className="flex items-center gap-1.5">
-                    {isCustomCloud && onOpenVersionHistory && (
+                  <div className="flex items-center gap-1.5 relative">
+                    <div
+                      className="relative"
+                      onMouseDown={(e) => e.stopPropagation()}
+                    >
                       <button
                         type="button"
-                        onClick={() => onOpenVersionHistory(pat)}
-                        className="w-8 h-8 flex items-center justify-center text-[#98C1D9] hover:text-white bg-[#151B26] hover:bg-[#293241] border border-[#324056] rounded-lg transition-colors cursor-pointer"
-                        title="Sürüm Geçmişi"
+                        onClick={() => {
+                          setConfirmDeleteId(null);
+                          setOpenMenuPatternId((prev) => (prev === pat.id ? null : pat.id));
+                        }}
+                        aria-expanded={openMenuPatternId === pat.id}
+                        aria-label="Desen seçenekleri"
+                        title="Diğer işlemler (Sürümler, Paylaş, Sil)"
+                        className={`w-8 h-8 flex items-center justify-center rounded-lg border transition-all cursor-pointer ${
+                          openMenuPatternId === pat.id
+                            ? 'bg-[#293241] border-[#98C1D9] text-white opacity-100'
+                            : 'bg-[#151B26] hover:bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white opacity-100 sm:opacity-65 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
+                        }`}
                       >
-                        <History className="w-3.5 h-3.5" />
+                        <MoreHorizontal className="w-4 h-4" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleSharePattern(pat)}
-                      className="h-8 px-2.5 text-[#A7B7CC] hover:text-white bg-[#151B26] hover:bg-[#293241] border border-[#324056] rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-xs font-medium"
-                      title="Paylaş"
-                    >
-                      <Share2 className="w-3.5 h-3.5" />
-                      <span className="hidden xs:inline">Paylaş</span>
-                    </button>
 
-                    {onDeletePattern &&
-                      (confirmDeleteId === pat.id ? (
-                        <div className="flex items-center gap-1 bg-rose-950/90 border border-rose-700 rounded-lg px-2 h-8">
+                      {openMenuPatternId === pat.id && (
+                        <div className="absolute right-0 bottom-9 z-30 w-44 bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl py-1 text-xs wk-animate-fade">
+                          {isCustomCloud && onOpenVersionHistory && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuPatternId(null);
+                                onOpenVersionHistory(pat);
+                              }}
+                              className="w-full px-3 py-2 text-left text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                            >
+                              <History className="w-3.5 h-3.5 text-[#98C1D9]" />
+                              <span>Sürüm Geçmişi</span>
+                            </button>
+                          )}
+
                           <button
                             type="button"
-                            onClick={() => handleConfirmDelete(pat)}
-                            className="text-xs font-bold text-rose-200 hover:text-white px-1 cursor-pointer"
+                            onClick={() => {
+                              setOpenMenuPatternId(null);
+                              handleSharePattern(pat);
+                            }}
+                            className="w-full px-3 py-2 text-left text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
                           >
-                            Sil
+                            <Share2 className="w-3.5 h-3.5 text-[#98C1D9]" />
+                            <span>Bağlantıyı Paylaş</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="text-xs text-[#A7B7CC] hover:text-white pl-1.5 border-l border-rose-800 cursor-pointer"
-                          >
-                            İptal
-                          </button>
+
+                          {onDeletePattern && (
+                            <>
+                              <div className="my-1 border-t border-[#253042]" />
+                              {confirmDeleteId === pat.id ? (
+                                <div className="px-2.5 py-1.5 flex items-center justify-between gap-1.5 bg-rose-950/60">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleConfirmDelete(pat);
+                                      setOpenMenuPatternId(null);
+                                    }}
+                                    className="px-2 py-1 rounded bg-rose-700 hover:bg-rose-600 text-white font-bold text-[11px] cursor-pointer"
+                                  >
+                                    Onayla
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="px-2 py-1 text-[#A7B7CC] hover:text-white text-[11px] cursor-pointer"
+                                  >
+                                    İptal
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(pat.id)}
+                                  className="w-full px-3 py-2 text-left text-rose-300 hover:bg-rose-950/50 flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Deseni Sil</span>
+                                </button>
+                              )}
+                            </>
+                          )}
                         </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(pat.id)}
-                          className="w-8 h-8 flex items-center justify-center text-[#7C90AA] hover:text-rose-400 bg-[#151B26] hover:bg-[#293241] border border-[#324056] rounded-lg transition-colors cursor-pointer"
-                          title="Sil"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      ))}
+                      )}
+                    </div>
 
                     <button
                       type="button"
@@ -746,7 +805,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                       className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                         isActive
                           ? 'bg-[#293241] border border-[#98C1D9]/60 text-[#E0FBFC]'
-                          : 'bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC]'
+                          : 'bg-[#EE6C4D] hover:bg-[#F27D60] text-white'
                       }`}
                     >
                       {isActive ? (

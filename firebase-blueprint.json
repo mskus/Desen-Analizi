@@ -108,13 +108,13 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
-        "activeTab": { "type": "string", "enum": ["simulation", "editor", "library", "machine", "analysis", "table", "settings", "logs", "admin"] },
+        "activeTab": { "type": "string", "enum": ["simulation", "editor", "library", "machine", "planner", "combs", "analysis", "table", "settings", "logs", "admin"] },
         "fabricWidthCm": { "type": "number" },
         "activePatternId": { "type": "string", "maxLength": 128 },
         "simulation": { "type": "object" },
         "machinePrefs": { "type": "object" },
         "uiTheme": { "type": "string", "enum": ["standard", "vscode_dark_plus", "nord_polar", "tokyo_night", "catppuccin_mocha", "one_dark_soft", "gruvbox_soft", "quiet_light"] },
-        "uiScale": { "type": "string", "enum": ["compact", "standard", "comfortable"] },
+        "uiScale": { "type": "string", "enum": ["xs_compact", "compact", "standard", "comfortable", "large"] },
         "highContrastBorders": { "type": "boolean" },
         "deletedPatternIds": { "type": "array" },
         "updatedAt": { "type": "string", "maxLength": 60 }
@@ -182,6 +182,24 @@
         "replies": { "type": "array" }
       },
       "required": ["id", "name", "email", "subject", "category", "message", "source", "status", "createdAt", "updatedAt"]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Public brand identity, logo/favicon data or URLs, SEO metadata, and Search Console verification tokens managed by Admin.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "maxLength": 80 },
+        "logoUrl": { "type": "string", "maxLength": 90000 },
+        "faviconUrl": { "type": "string", "maxLength": 90000 },
+        "seoTitle": { "type": "string", "maxLength": 140 },
+        "seoDescription": { "type": "string", "maxLength": 320 },
+        "googleVerification": { "type": "string", "maxLength": 120 },
+        "yandexVerification": { "type": "string", "maxLength": 120 },
+        "bingVerification": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "maxLength": 60 },
+        "updatedBy": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["brandName", "seoTitle", "seoDescription", "updatedAt"]
     }
   },
   "firestore": {
@@ -199,6 +217,7 @@
     "/shared_links/{linkId}": { "schema": "SharedLink", "description": "Preserved shared pattern link registry." },
     "/active_users/{userId}": { "schema": "ActiveUser", "description": "Live online user presence heartbeats." },
     "/site_security/{docId}": { "schema": "SiteSecurity", "description": "Global force-logout security epoch." },
+    "/site_config/{docId}": { "schema": "SiteConfig", "description": "Public brand identity, logo, favicon, SEO metadata, and Search Console verification tokens." },
     "/support_tickets/{ticketId}": { "schema": "SupportTicket", "description": "Support & contact inquiries answered by super_admin." }
   }
 }

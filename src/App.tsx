@@ -16,12 +16,21 @@ import {
   SafetyConfig,
   SaveSyncStatus,
   SimulationWorkspacePrefs,
+  SiteBrandingSeoConfig,
   UserProfile,
   UserWorkspaceState,
 } from './types';
 import { patternLibrary, defaultSafetyConfig } from './data/patternLibrary';
-import { Navbar, CadLeftRail } from './components/Navbar';
+import { CadLeftRail } from './components/Navbar';
 import { SimulationModeShell } from './components/gpu/SimulationModeShell';
+import { getPatternNeedleSpan } from './components/gpu/gpuUtils';
+import { buildHighResPatternPdf } from './utils/pdfReport';
+import { buildTechnicalDossierPdf } from './utils/technicalReportPdf';
+import { renderOffscreenPatternPreviewCanvas } from './utils/patternOffscreenCanvas';
+import {
+  buildTechnicalDossierParamsFromPattern,
+  computeTechnicalAnalysis,
+} from './utils/technicalAnalysisHelper';
 import { PortalHeader } from './components/portal/PortalHeader';
 import { LandingPage } from './components/portal/LandingPage';
 import { PricingPage } from './components/portal/PricingPage';
@@ -92,8 +101,22 @@ import {
   saveLocalUiAppearance,
   UiAppearancePrefs,
 } from './utils/themePalettes';
+import {
+  applySiteConfigToHead,
+  DEFAULT_SITE_CONFIG,
+  subscribeToSiteConfig,
+} from './services/siteConfigService';
 import { Check, AlertCircle } from 'lucide-react';
 
+const MachineProfileTab = lazy(() =>
+  import('./components/MachineProfileTab').then((m) => ({ default: m.MachineProfileTab }))
+);
+const WirePlannerTab = lazy(() =>
+  import('./components/WirePlannerTab').then((m) => ({ default: m.WirePlannerTab }))
+);
+const CombsYarnsTab = lazy(() =>
+  import('./components/CombsYarnsTab').then((m) => ({ default: m.CombsYarnsTab }))
+);
 const MachineSettingsTab = lazy(() =>
   import('./components/MachineSettingsTab').then((m) => ({ default: m.MachineSettingsTab }))
 );
@@ -147,7 +170,9 @@ const MAX_UNDO_HISTORY = 60;
 const TAB_LABELS: Record<ActiveTab, string> = {
   simulation: 'Simülasyon',
   editor: 'Editör',
-  machine: 'Makine',
+  machine: 'Makine Profili',
+  planner: 'Hedef Tel Planlayıcı',
+  combs: 'Tarak & İplikler',
   library: 'Kütüphane',
   analysis: 'Analiz',
   table: 'Tablo',
@@ -205,8 +230,9 @@ export default function App() {
   const [inCadWorkspace, setInCadWorkspace] = useState<boolean>(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
-  // Live Pricing Catalog from Firestore
+  // Live Pricing Catalog & Branding/SEO Config from Firestore
   const [pricingCatalog, setPricingCatalog] = useState<PricingCatalog>(DEFAULT_PRICING_CATALOG);
+  const [siteConfig, setSiteConfig] = useState<SiteBrandingSeoConfig>(DEFAULT_SITE_CONFIG);
 
   // Tamper-resistant 15-minute Demo Session
   const [demoSession, setDemoSession] = useState<DemoSession | null>(null);
@@ -412,10 +438,18 @@ export default function App() {
     };
   }, [siteGateChecked, siteGateUnlocked]);
 
-  // Subscribe to public pricing catalog
+  // Subscribe to public pricing catalog & site branding/SEO config
   useEffect(() => {
     return subscribeToPricingCatalog(setPricingCatalog);
   }, []);
+
+  useEffect(() => {
+    return subscribeToSiteConfig(setSiteConfig);
+  }, []);
+
+  useEffect(() => {
+    applySiteConfigToHead(siteConfig);
+  }, [siteConfig]);
 
   // Subscribe to Firebase Auth & real-time UserProfile
   useEffect(() => {
@@ -626,6 +660,108 @@ export default function App() {
     currentPattern,
     uiAppearance,
     showGuardToast,
+  ]);
+
+  const currentUserEmail = firebaseUser?.email || userProfile?.email || '';
+
+  const downloadPdfBlob = useCallback((blob: Blob, fileName: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }, []);
+
+  const handleDownloadPatternPdf = useCallback(async () => {
+    if (isDemoActive || !userProfile?.permissions?.canExport) {
+      showGuardToast(
+        isDemoActive
+          ? 'Demo modunda PDF dışa aktarım kapalıdır. Üyelik paketleriyle dışa aktarımı açabilirsiniz.'
+          : 'Hesabınızda dışa aktarım yetkisi bulunmuyor.'
+      );
+      return;
+    }
+    try {
+      const safeSlug = (currentPattern.title || 'desen')
+        .toLowerCase()
+        .replace(/[^a-z0-9çğıöşü_-]+/gi, '_');
+      const sourceCanvas = renderOffscreenPatternPreviewCanvas(
+        currentPattern,
+        simPrefs.repeatX,
+        simPrefs.repeatY
+      );
+      const analysis = computeTechnicalAnalysis({
+        pattern: currentPattern,
+        fabricWidthCm,
+      });
+      const blob = await buildHighResPatternPdf({
+        sourceCanvas,
+        fileName: `${safeSlug}_desen_raporu.pdf`,
+        reportKindLabel: 'KUMAŞ SİMÜLASYONU',
+        pattern: currentPattern,
+        rows: currentPattern.rows,
+        guideBarsState: currentPattern.guideBars,
+        activeBars: analysis.activeBars,
+        needleCols: getPatternNeedleSpan(currentPattern),
+        guideBarCalculations: analysis.barCalculations,
+        userEmail: currentUserEmail,
+      });
+      downloadPdfBlob(blob, `${safeSlug}_desen_raporu.pdf`);
+      setShareLoadedNotice('Desen PDF raporu indirildi.');
+      window.setTimeout(() => setShareLoadedNotice(null), 2800);
+    } catch (err) {
+      console.error('Pattern PDF export failed:', err);
+      showGuardToast('PDF oluşturulurken bir hata oluştu.');
+    }
+  }, [
+    isDemoActive,
+    userProfile?.permissions?.canExport,
+    showGuardToast,
+    currentPattern,
+    simPrefs.repeatX,
+    simPrefs.repeatY,
+    fabricWidthCm,
+    currentUserEmail,
+    downloadPdfBlob,
+  ]);
+
+  const handleDownloadDetailedPdf = useCallback(async () => {
+    if (isDemoActive || !userProfile?.permissions?.canExport) {
+      showGuardToast(
+        isDemoActive
+          ? 'Demo modunda detaylı teknik PDF kapalıdır. Üyelik paketleriyle dışa aktarımı açabilirsiniz.'
+          : 'Hesabınızda dışa aktarım yetkisi bulunmuyor.'
+      );
+      return;
+    }
+    try {
+      const safeSlug = (currentPattern.title || 'desen')
+        .toLowerCase()
+        .replace(/[^a-z0-9çğıöşü_-]+/gi, '_');
+      const dossierParams = buildTechnicalDossierParamsFromPattern({
+        pattern: currentPattern,
+        fabricWidthCm,
+        userEmail: currentUserEmail,
+      });
+      const blob = await buildTechnicalDossierPdf(dossierParams);
+      downloadPdfBlob(blob, `${safeSlug}_detayli_teknik_rapor.pdf`);
+      setShareLoadedNotice('Detaylı teknik PDF raporu indirildi.');
+      window.setTimeout(() => setShareLoadedNotice(null), 2800);
+    } catch (err) {
+      console.error('Detailed PDF export failed:', err);
+      showGuardToast('Detaylı PDF oluşturulurken bir hata oluştu.');
+    }
+  }, [
+    isDemoActive,
+    userProfile?.permissions?.canExport,
+    showGuardToast,
+    currentPattern,
+    fabricWidthCm,
+    currentUserEmail,
+    downloadPdfBlob,
   ]);
 
   // Check existing email-authenticated demo session whenever Firebase user changes (NO guest demo!)
@@ -1300,6 +1436,8 @@ export default function App() {
           userProfile={userProfile}
           canEnterCad={canAccessCad}
           onEnterCad={() => setInCadWorkspace(true)}
+          brandName={siteConfig.brandName}
+          logoUrl={siteConfig.logoUrl}
         />
 
         <main className="flex-1">
@@ -1350,67 +1488,18 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#151B26] text-[#F1F5F9] flex flex-col font-sans selection:bg-[#3D5A80] selection:text-[#E0FBFC]">
       {shareLoadedNotice && (
-        <div className="bg-[#1D2432]/95 border border-emerald-500/70 text-emerald-100 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 fixed top-15 left-1/2 transform -translate-x-1/2 z-50 shadow-2xl wk-animate-fade">
+        <div className="bg-[#1D2432]/95 border border-emerald-500/70 text-emerald-100 px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 fixed top-3 left-1/2 transform -translate-x-1/2 z-50 shadow-2xl wk-animate-fade">
           <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{shareLoadedNotice}</span>
         </div>
       )}
 
       {guardNotice && (
-        <div className="bg-[#1D2432]/95 border border-[#EE6C4D]/80 text-[#FDECE8] px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 fixed top-15 left-1/2 transform -translate-x-1/2 z-50 shadow-2xl wk-animate-fade">
+        <div className="bg-[#1D2432]/95 border border-[#EE6C4D]/80 text-[#FDECE8] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 fixed top-3 left-1/2 transform -translate-x-1/2 z-50 shadow-2xl wk-animate-fade">
           <AlertCircle className="w-4 h-4 text-[#EE6C4D] shrink-0" />
           <span>{guardNotice}</span>
         </div>
       )}
-
-      <Navbar
-        activeTab={activeTab}
-        setActiveTab={(tab) => {
-          if ((tab === 'admin' || tab === 'logs') && !isAdmin) {
-            showGuardToast('Yönetici konsolu ve sistem logları yalnızca yetkili yöneticilere açıktır.');
-            return;
-          }
-          setActiveTab(tab);
-        }}
-        currentPattern={currentPattern}
-        allPatterns={allPatterns}
-        onSelectPattern={(pat) => applySelectedPattern(pat, false, true)}
-        onOpenExport={() => {
-          if (isDemoActive || !userProfile?.permissions?.canExport) {
-            showGuardToast(
-              isDemoActive
-                ? 'Demo modunda dışa aktarım kapalıdır. Üyelik paketleriyle PDF/CSV/JSON dışa aktarımı açabilirsiniz.'
-                : 'Hesabınızda dışa aktarım yetkisi bulunmuyor.'
-            );
-            return;
-          }
-          setModalMode('export');
-        }}
-        onOpenImport={() => setModalMode('import')}
-        onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
-        onOpenSaveToLibrary={() => handleOpenSaveModal('save')}
-        onOpenSaveAsNew={() => handleOpenSaveModal('new')}
-        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
-        onToggleFullscreen={toggleAppFullscreen}
-        isFullscreen={isFullscreen}
-        fabricWidthCm={fabricWidthCm}
-        onChangeFabricWidth={handleChangeFabricWidth}
-        isSyncing={isSyncing}
-        saveStatus={saveStatus}
-        hasUnsavedChanges={hasUnsavedChanges}
-        onSaveWorkspace={handleManualSaveWorkspace}
-        onLogout={handleManualLogout}
-        isAdmin={isAdmin}
-        isDemoMode={isDemoActive}
-        demoRemainingLabel={demoCountdownLabel}
-        userProfile={userProfile}
-        onOpenPortal={(view) => {
-          setPortalView(view);
-          setInCadWorkspace(false);
-        }}
-        simEngineMode={simPrefs.engineMode}
-        onSelectSimEngineMode={(mode) => handleChangeSimPrefs({ engineMode: mode, displayMode: 'fabric' })}
-      />
 
       <div className="flex-1 flex min-w-0">
         <CadLeftRail
@@ -1422,19 +1511,87 @@ export default function App() {
             }
             setActiveTab(tab);
           }}
-          isAdmin={isAdmin}
+          currentPattern={currentPattern}
+          allPatterns={allPatterns}
+          onSelectPattern={(pat) => applySelectedPattern(pat, false, true)}
+          fabricWidthCm={fabricWidthCm}
+          onChangeFabricWidth={handleChangeFabricWidth}
+          isSyncing={isSyncing}
+          saveStatus={saveStatus}
+          hasUnsavedChanges={hasUnsavedChanges}
+          onSaveWorkspace={handleManualSaveWorkspace}
+          onOpenSaveAsNew={() => handleOpenSaveModal('new')}
+          onDownloadPatternPdf={handleDownloadPatternPdf}
+          onDownloadDetailedPdf={handleDownloadDetailedPdf}
+          onToggleFullscreen={toggleAppFullscreen}
+          isFullscreen={isFullscreen}
+          onOpenExport={() => {
+            if (isDemoActive || !userProfile?.permissions?.canExport) {
+              showGuardToast(
+                isDemoActive
+                  ? 'Demo modunda dışa aktarım kapalıdır. Üyelik paketleriyle PDF/CSV/JSON dışa aktarımı açabilirsiniz.'
+                  : 'Hesabınızda dışa aktarım yetkisi bulunmuyor.'
+              );
+              return;
+            }
+            setModalMode('export');
+          }}
+          onOpenImport={() => setModalMode('import')}
           onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
+          onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+          isAdmin={isAdmin}
+          isDemoMode={isDemoActive}
+          demoRemainingLabel={demoCountdownLabel}
+          userProfile={userProfile}
           onOpenPortal={(view) => {
             setPortalView(view);
             setInCadWorkspace(false);
           }}
           onLogout={handleManualLogout}
+          brandName={siteConfig.brandName}
+          logoUrl={siteConfig.logoUrl}
         />
 
-        <main className="flex-1 min-w-0 pb-20 sm:pb-3">
+        <main className="flex-1 min-w-0 pb-16 sm:pb-2">
           <Suspense fallback={<TabLoadingFallback />}>
           {activeTab === 'machine' && (
-            <MachineSettingsTab
+            <MachineProfileTab
+              machine={currentPattern.machine}
+              onChangeMachine={handleUpdateMachine}
+              guideBars={currentPattern.guideBars}
+              onChangeGuideBar={handleUpdateGuideBar}
+              safety={currentPattern.safety}
+              onChangeSafety={handleUpdateSafety}
+              rows={currentPattern.rows}
+              onChangeRows={handleUpdateRows}
+              fabricWidthCm={fabricWidthCm}
+              onChangeFabricWidth={handleChangeFabricWidth}
+              machinePrefs={machinePrefs}
+              onChangeMachinePrefs={handleChangeMachinePrefs}
+              maxActiveGuideBars={isDemoConstrained ? 2 : 6}
+            />
+          )}
+
+          {activeTab === 'planner' && (
+            <WirePlannerTab
+              machine={currentPattern.machine}
+              onChangeMachine={handleUpdateMachine}
+              guideBars={currentPattern.guideBars}
+              onChangeGuideBar={handleUpdateGuideBar}
+              safety={currentPattern.safety}
+              onChangeSafety={handleUpdateSafety}
+              rows={currentPattern.rows}
+              onChangeRows={handleUpdateRows}
+              fabricWidthCm={fabricWidthCm}
+              onChangeFabricWidth={handleChangeFabricWidth}
+              machinePrefs={machinePrefs}
+              onChangeMachinePrefs={handleChangeMachinePrefs}
+              maxActiveGuideBars={isDemoConstrained ? 2 : 6}
+            />
+          )}
+
+          {activeTab === 'combs' && (
+            <CombsYarnsTab
               machine={currentPattern.machine}
               onChangeMachine={handleUpdateMachine}
               guideBars={currentPattern.guideBars}
@@ -1489,6 +1646,7 @@ export default function App() {
               maxActiveGuideBars={isDemoConstrained ? 2 : 6}
               simPrefs={simPrefs}
               onChangeSimPrefs={handleChangeSimPrefs}
+              userEmail={currentUserEmail}
               onOpenPricing={() => {
                 setPortalView('pricing');
                 setInCadWorkspace(false);
@@ -1516,6 +1674,7 @@ export default function App() {
               fabricWidthCm={fabricWidthCm}
               onChangeMachine={handleUpdateMachine}
               onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
+              userEmail={currentUserEmail}
             />
           )}
 
@@ -1524,6 +1683,7 @@ export default function App() {
               pattern={currentPattern}
               fabricWidthCm={fabricWidthCm}
               onUpdateTableExtras={handleUpdateTableExtras}
+              userEmail={currentUserEmail}
             />
           )}
 
@@ -1533,7 +1693,6 @@ export default function App() {
               onChangeAppearance={handleChangeUiAppearance}
               userProfile={userProfile}
               isDemoMode={isDemoActive}
-              isSuperAdmin={isSuperAdmin}
               demoRemainingLabel={demoCountdownLabel}
               currentPattern={currentPattern}
               allPatterns={allPatterns}
@@ -1541,27 +1700,6 @@ export default function App() {
               saveStatus={saveStatus}
               hasUnsavedChanges={hasUnsavedChanges}
               onSaveWorkspace={handleManualSaveWorkspace}
-              onSelectPattern={handleSelectPattern}
-              onOpenInEditor={(pat) => {
-                applySelectedPattern(pat, false, true);
-                setActiveTab('editor');
-              }}
-              onSaveCurrentToLibrary={handleOpenSaveModal}
-              onDeletePattern={handleDeleteCustomPattern}
-              onOpenVersionHistory={(pat) => setVersionHistoryPattern(pat)}
-              onOpenExport={() => {
-                if (isDemoActive || !userProfile?.permissions?.canExport) {
-                  showGuardToast(
-                    isDemoActive
-                      ? 'Demo modunda dışa aktarım kapalıdır. Üyelik paketleriyle PDF/CSV/JSON dışa aktarımı açabilirsiniz.'
-                      : 'Hesabınızda dışa aktarım yetkisi bulunmuyor.'
-                  );
-                  return;
-                }
-                setModalMode('export');
-              }}
-              onOpenImport={() => setModalMode('import')}
-              onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
               onOpenPortal={(view) => {
                 setPortalView(view);
                 setInCadWorkspace(false);
@@ -1585,6 +1723,7 @@ export default function App() {
             <AdminConsoleTab
               currentProfile={userProfile}
               pricingCatalog={pricingCatalog}
+              siteConfig={siteConfig}
               onSelectPatternById={(patId) => {
                 const found = allPatterns.find((p) => p.id === patId);
                 if (found) handleSelectPattern(found);
@@ -1603,6 +1742,7 @@ export default function App() {
             onClose={() => setModalMode(null)}
             mode={modalMode || 'export'}
             currentPattern={currentPattern}
+            userEmail={currentUserEmail}
             onImportPattern={(pat) => {
               const normalized = normalizePatternData(pat) || patternLibrary[0];
               const safePat = isDemoConstrained

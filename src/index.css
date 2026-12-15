@@ -235,9 +235,12 @@
   --wk-border-subtle: color-mix(in srgb, var(--wk-secondary) 35%, var(--wk-border-subtle));
 }
 
-/* Global Readability Scale (smooth rem scaling across menus, icons & labels) */
+/* Global Readability Scale (5 steps: 14px to 18.5px rem scaling across menus, icons & labels) */
+html[data-wk-scale="xs_compact"] {
+  font-size: 14px;
+}
 html[data-wk-scale="compact"] {
-  font-size: 14.5px;
+  font-size: 15px;
 }
 html[data-wk-scale="standard"],
 html:not([data-wk-scale]) {
@@ -245,6 +248,9 @@ html:not([data-wk-scale]) {
 }
 html[data-wk-scale="comfortable"] {
   font-size: 17.25px;
+}
+html[data-wk-scale="large"] {
+  font-size: 18.5px;
 }
 
 @layer base {

@@ -19,6 +19,7 @@ export interface PdfReportParams {
   activeBars: GuideBarId[];
   needleCols: number;
   guideBarCalculations: Partial<Record<GuideBarId, GuideBarCalculationResult>>;
+  userEmail?: string;
 }
 
 /**
@@ -146,7 +147,8 @@ function drawPageFooter(
   ctx: CanvasRenderingContext2D,
   pageNum: number,
   totalPages: number,
-  dateStr: string
+  dateStr: string,
+  userEmail?: string
 ): void {
   const lineY = PAGE_H - FOOTER_H;
   ctx.strokeStyle = '#1E293B';
@@ -156,11 +158,12 @@ function drawPageFooter(
   ctx.lineTo(PAGE_W - PAD_X, lineY);
   ctx.stroke();
 
+  const accountLabel = userEmail?.trim() ? `Hesap: ${userEmail.trim()}` : 'TMK TEKSTİL';
   ctx.fillStyle = '#94A3B8';
   ctx.font = 'bold 12px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(
-    `TMK TEKSTİL  •  Yüksek Çözünürlüklü Desen & Üretim Raporu`,
+    `TMK TEKSTİL  •  ${accountLabel}`,
     PAD_X,
     PAGE_H - 15
   );
@@ -188,6 +191,7 @@ export async function buildHighResPatternPdf(params: PdfReportParams): Promise<B
     activeBars,
     needleCols,
     guideBarCalculations,
+    userEmail,
   } = params;
 
   const gbMap = guideBarsState || pattern.guideBars;
@@ -971,7 +975,7 @@ export async function buildHighResPatternPdf(params: PdfReportParams): Promise<B
   pageCanvases.forEach((canvas, idx) => {
     const pCtx = canvas.getContext('2d');
     if (pCtx) {
-      drawPageFooter(pCtx, idx + 1, totalPages, dateStr);
+      drawPageFooter(pCtx, idx + 1, totalPages, dateStr, userEmail);
     }
 
     if (idx > 0) {

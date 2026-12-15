@@ -1,21 +1,11 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { PatternData, MachineProfile, GuideBarId } from '../types';
+import { PatternData, MachineProfile } from '../types';
 import { PatternSummaryPanel } from './PatternSummaryPanel';
 import { FabricTensionChart } from './FabricTensionChart';
 import { CadWorkspaceLayout, CadSidebarSection } from './ui/StudioPrimitives';
 import { NumericInput } from './common/NumericInput';
-import { defaultSafetyConfig } from '../data/patternLibrary';
-import {
-  calculateGuideBarMetrics,
-  evaluateDynamicBarCollisions,
-  formatThreadingRuns,
-  parseMachineGauge,
-} from '../utils/fabricCalculator';
-import {
-  buildTechnicalDossierPdf,
-  TechnicalAlertItem,
-  TechnicalConsumptionBarRow,
-} from '../utils/technicalReportPdf';
+import { buildTechnicalDossierPdf } from '../utils/technicalReportPdf';
+import { computeTechnicalAnalysis, GUIDE_BAR_ORDER } from '../utils/technicalAnalysisHelper';
 import {
   BarChart3,
   Activity,
@@ -34,17 +24,17 @@ import {
 interface AnalysisTabProps {
   pattern: PatternData;
   fabricWidthCm?: number;
+  userEmail?: string;
   onChangeMachine?: (machine: MachineProfile) => void;
   onOpenSafetySettings?: () => void;
 }
 
 type AnalysisSectionFilter = 'all' | 'summary' | 'consumption' | 'tension' | 'report';
 
-const GUIDE_BAR_ORDER: GuideBarId[] = ['GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6'];
-
 export const AnalysisTab: React.FC<AnalysisTabProps> = ({
   pattern,
   fabricWidthCm = 410,
+  userEmail,
   onChangeMachine,
   onOpenSafetySettings,
 }) => {
@@ -65,267 +55,18 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
   }, [pattern.id, pattern.machine?.wastePctDefault, pattern.rackNote, pattern.description]);
 
   const machine = pattern.machine;
-  const safety = pattern.safety || defaultSafetyConfig;
   const rows = pattern.rows || [];
 
-  const activeBars = useMemo(
-    () => GUIDE_BAR_ORDER.filter((id) => Boolean(pattern.guideBars?.[id]?.active)),
-    [pattern.guideBars]
+  const { activeBars, barCalculations, alerts, autoSummary, difficulty, readinessStatus, consumption } = useMemo(
+    () =>
+      computeTechnicalAnalysis({
+        pattern,
+        fabricWidthCm,
+        targetFabricMeters,
+        wastePct,
+      }),
+    [pattern, fabricWidthCm, targetFabricMeters, wastePct]
   );
-
-  const barCalculations = useMemo(() => {
-    const map: Partial<Record<GuideBarId, ReturnType<typeof calculateGuideBarMetrics>>> = {};
-    activeBars.forEach((id) => {
-      const gb = pattern.guideBars[id];
-      if (gb) {
-        map[id] = calculateGuideBarMetrics(
-          id,
-          gb,
-          rows,
-          machine,
-          safety,
-          fabricWidthCm
-        );
-      }
-    });
-    return map;
-  }, [activeBars, pattern.guideBars, rows, machine, safety, fabricWidthCm]);
-
-  // 1. Teknik Uyarılar & Otomatik Özet
-  const { alerts, autoSummary } = useMemo(() => {
-    const list: TechnicalAlertItem[] = [];
-    const rpm = machine?.rpm || 600;
-    const maxSafeRpm = safety.maxSafeRpm || 1100;
-    const maxSafeJump = safety.maxSafeShoggingJump || 5;
-    const maxNeedleAllowed = safety.maxAllowedNeedleNumber ?? 15;
-
-    if (activeBars.length === 0) {
-      list.push({
-        severity: 'error',
-        title: 'Aktif Tarak Bulunmuyor',
-        detail: 'Örme ve tüketim hesabı için en az bir tarak aktif edilmelidir.',
-      });
-    }
-
-    if (rpm > maxSafeRpm) {
-      list.push({
-        severity: 'warning',
-        title: 'Emniyet Devir Sınırı Aşıldı',
-        detail: `Makine hızı (${rpm} RPM), tanımlı emniyet sınırı (${maxSafeRpm} RPM) üzerinde çalışıyor.`,
-      });
-    }
-
-    let maxShogJump = 0;
-    let jumpBar: GuideBarId | null = null;
-    let jumpCourse = 1;
-    let outOfBoundsBar: GuideBarId | null = null;
-    let outOfBoundsVal = 0;
-
-    rows.forEach((r, idx) => {
-      const prevR = rows[idx === 0 ? rows.length - 1 : idx - 1];
-      activeBars.forEach((gbId) => {
-        const cur = Number(r[gbId] ?? 0);
-        const prev = Number(prevR[gbId] ?? 0);
-        const delta = Math.abs(cur - prev);
-        if (delta > maxShogJump) {
-          maxShogJump = delta;
-          jumpBar = gbId;
-          jumpCourse = r.courseIndex || idx + 1;
-        }
-        if (cur < 0 || cur > maxNeedleAllowed) {
-          outOfBoundsBar = gbId;
-          outOfBoundsVal = cur;
-        }
-      });
-    });
-
-    if (maxShogJump > maxSafeJump && jumpBar) {
-      list.push({
-        severity: maxShogJump >= maxSafeJump + 3 ? 'error' : 'warning',
-        title: 'Yüksek Tarak Yatırma (Shogging) Atlaması',
-        detail: `${jumpBar} tarağı Kurs ${jumpCourse} noktasında ${maxShogJump} iğne atlıyor (Emniyet sınırı: ${maxSafeJump} iğne).`,
-      });
-    }
-
-    if (outOfBoundsBar) {
-      list.push({
-        severity: 'error',
-        title: 'Rapor İğne Sınırı Dışı Hareket',
-        detail: `${outOfBoundsBar} konumu (${outOfBoundsVal}), izin verilen maksimum iğne sınırını (0–${maxNeedleAllowed}) aşıyor.`,
-      });
-    }
-
-    const emptyBars = activeBars.filter((id) => (barCalculations[id]?.threadingInCount ?? 0) === 0);
-    if (emptyBars.length > 0 && safety.warnOnEmptyNeedleKnitting) {
-      list.push({
-        severity: 'warning',
-        title: 'Boş Taar Dizilimli Aktif Tarak',
-        detail: `${emptyBars.join(', ')} tarakları aktif görünüyor ancak taar diziliminde dolu iğne yok.`,
-      });
-    }
-
-    if (safety.enableClashDetection && activeBars.length >= 2) {
-      const repeatW = (safety.maxAllowedNeedleNumber ?? 15) + 1;
-      const collisionRep = evaluateDynamicBarCollisions(
-        activeBars.map((id) => ({
-          id,
-          threadingArray: pattern.guideBars[id]?.threadingArray || [],
-        })),
-        rows,
-        repeatW
-      );
-      if (collisionRep.totalCollisions > 0) {
-        const pairSummary = collisionRep.pairCollisions
-          .slice(0, 2)
-          .map((p) => `${p.barA}–${p.barB} (${p.count})`)
-          .join(', ');
-        list.push({
-          severity: 'warning',
-          title: 'Taraklar Arası İğne Çakışması',
-          detail: `${collisionRep.collidingCourses}/${collisionRep.totalCourses} kursta toplam ${collisionRep.totalCollisions} çakışma (${pairSummary}).`,
-        });
-      }
-    }
-
-    const tensions = activeBars.map((id) => pattern.guideBars[id]?.tension || 16);
-    if (tensions.length >= 2) {
-      const tDiff = Math.max(...tensions) - Math.min(...tensions);
-      if (tDiff >= 12) {
-        list.push({
-          severity: 'warning',
-          title: 'Yüksek Tarak Tansiyon Farkı',
-          detail: `Aktif taraklar arasında ${tDiff} cN tansiyon farkı var; zemin ve hav dengesini kontrol edin.`,
-        });
-      }
-    }
-
-    if (list.length === 0) {
-      list.push({
-        severity: 'ok',
-        title: 'Tüm Emniyet ve Mekanik Kontroller Uygun',
-        detail: 'Tarak atlamaları, devir limiti ve taar sınırları güvenli üretim aralığında.',
-      });
-    }
-
-    const totalEnds = activeBars.reduce(
-      (sum, id) => sum + (barCalculations[id]?.requiredYarnCount || 0),
-      0
-    );
-    const hasCritical = list.some((a) => a.severity === 'error');
-    const warnCount = list.filter((a) => a.severity !== 'ok').length;
-    const summaryText = `${pattern.title} deseni ${machine?.gauge || 'E22'} faynda ${fabricWidthCm} cm eninde, ${activeBars.length} aktif tarak ve toplam ${totalEnds.toLocaleString('tr-TR')} çözgü teli ile ${rows.length} kursta yapılandırılmıştır. Maksimum yanal kayma ${maxShogJump} iğne olup ${rpm} RPM çalışma hızında ${
-      hasCritical
-        ? `${warnCount} kritik/önemli teknik bulgu tespit edildi; üretime geçmeden önce aşağıdaki uyarılar giderilmelidir.`
-        : warnCount > 0
-        ? `${warnCount} dikkat edilmesi gereken teknik uyarı bulunmaktadır; standart kontrolle üretime uygundur.`
-        : 'tüm mekanik ve iplik limitleri güvenli üretim sınırları içerisindedir.'
-    }`;
-
-    return { alerts: list, autoSummary: summaryText };
-  }, [activeBars, barCalculations, fabricWidthCm, machine?.gauge, machine?.rpm, pattern.guideBars, pattern.title, rows, safety]);
-
-  // 2. İplik Tüketim & Fire Hesabı
-  const consumption = useMemo(() => {
-    const safeMeters = Math.max(1, targetFabricMeters || 100);
-    const safeWaste = Math.max(0, Math.min(50, wastePct || 0));
-    const coursesPerCm = Math.max(1, machine?.coursesPerCm || 14);
-    const gaugeNum = parseMachineGauge(machine?.gauge);
-    const needlePitchMm = 25.4 / Math.max(4, gaugeNum);
-    const courseHeightMm = 10 / coursesPerCm;
-    const totalCoursesForOrder = safeMeters * 100 * coursesPerCm;
-
-    const beamCount = Math.max(1, machine?.beamSections || 4);
-    let totalNetKg = 0;
-    let totalWasteKg = 0;
-    let totalGrossKg = 0;
-
-    const barRows: TechnicalConsumptionBarRow[] = activeBars.map((gbId) => {
-      const gb = pattern.guideBars[gbId];
-      const calc = barCalculations[gbId];
-      const dtex = gb?.dtex || 167;
-      const tension = gb?.tension || 16;
-      const requiredYarnCount = calc?.requiredYarnCount || 0;
-
-      // Average lateral shog movement & skip ratio across pattern rows
-      let totalLateralDelta = 0;
-      let skipCount = 0;
-      rows.forEach((r, idx) => {
-        const nextR = rows[(idx + 1) % Math.max(1, rows.length)];
-        const cur = Number(r[gbId] ?? 0);
-        const nxt = Number(nextR?.[gbId] ?? cur);
-        totalLateralDelta += Math.abs(nxt - cur);
-        if (r.skips?.[gbId]) skipCount++;
-      });
-
-      const avgDelta = rows.length > 0 ? totalLateralDelta / rows.length : 1;
-      const skipRatio = rows.length > 0 ? skipCount / rows.length : 0;
-
-      // Loop + underlap yarn length per course in mm (skips consume less loop head)
-      const loopMm = (1 - skipRatio * 0.45) * (2.45 * courseHeightMm + 1.35 * needlePitchMm);
-      const underlapMm = avgDelta * needlePitchMm * 0.95;
-      const yarnMmPerCourse = Math.max(1.2, loopMm + underlapMm);
-
-      const perEndMeters = (totalCoursesForOrder * yarnMmPerCourse) / 1000;
-      const totalBarMeters = perEndMeters * requiredYarnCount;
-      const yarnKm = totalBarMeters / 1000;
-
-      // 1 dtex = 1 g per 10,000 m = 1e-7 kg/m
-      const netKg = (totalBarMeters * dtex) / 10_000_000;
-      const wasteKg = netKg * (safeWaste / 100);
-      const grossKg = netKg + wasteKg;
-
-      totalNetKg += netKg;
-      totalWasteKg += wasteKg;
-      totalGrossKg += grossKg;
-
-      const arr = gb?.threadingArray || [];
-      return {
-        gbId,
-        name: gb?.name || gbId,
-        color: gb?.color || '#98C1D9',
-        yarnType: gb?.yarnType || 'Polyester',
-        dtex,
-        tension,
-        requiredYarnCount,
-        yarnsPerBeam: Math.round((requiredYarnCount / beamCount) * 10) / 10,
-        runSummary: formatThreadingRuns(arr),
-        filledCount: calc?.threadingInCount ?? arr.filter(Boolean).length,
-        emptyCount: calc?.threadingOutCount ?? Math.max(0, arr.length - arr.filter(Boolean).length),
-        repeatWidth: calc?.threadingRepeat ?? arr.length,
-        yarnKm,
-        netKg,
-        wasteKg,
-        grossKg,
-      };
-    });
-
-    const rpm = Math.max(50, machine?.rpm || 600);
-    const effRatio = Math.max(0.2, Math.min(1, (machine?.efficiency || 85) / 100));
-    const estProductionHours = totalCoursesForOrder / (rpm * 60 * effRatio);
-    const powerKw = machine?.powerKw || 18.5;
-    const loadFactor = (machine?.loadFactorPct ?? 75) / 100;
-    const estEnergyKwh = estProductionHours * powerKw * loadFactor;
-    const priceTry = machine?.electricityPriceTryPerKwh ?? 4.8;
-    const estEnergyCostTry = estEnergyKwh * priceTry;
-
-    // 1 daily output meters for quick preset button
-    const shiftH = (machine?.shiftsPerDay ?? 3) * (machine?.shiftHours ?? 8);
-    const dailyMeters = Math.max(
-      10,
-      Math.round((rpm * 60 * shiftH * effRatio) / (coursesPerCm * 100))
-    );
-
-    return {
-      barRows,
-      totalNetKg,
-      totalWasteKg,
-      totalGrossKg,
-      estProductionHours,
-      estEnergyKwh,
-      estEnergyCostTry,
-      dailyMeters,
-    };
-  }, [activeBars, barCalculations, machine, pattern.guideBars, rows, targetFabricMeters, wastePct]);
 
   const handleGenerateTechnicalPdf = async (mode: 'download' | 'share') => {
     setIsExportingPdf(true);
@@ -348,6 +89,7 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
         autoSummary,
         technicalNotes,
         barCalculations,
+        userEmail,
       });
 
       const fileName = `${(pattern.title || 'desen')
@@ -519,9 +261,9 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
                 <div className="flex items-center gap-2">
                   <AlertTriangle
                     className={`w-4 h-4 ${
-                      errorCount > 0
+                      readinessStatus === 'blocked'
                         ? 'text-rose-400'
-                        : warningCount > 0
+                        : readinessStatus === 'caution'
                         ? 'text-amber-400'
                         : 'text-emerald-400'
                     }`}
@@ -530,7 +272,7 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
                     Teknik Uyarılar ve Otomatik Mühendislik Özeti
                   </h2>
                 </div>
-                <div className="flex items-center gap-1.5 text-[11px] font-mono">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
                   {errorCount > 0 && (
                     <span className="px-2 py-0.5 rounded bg-rose-950/70 border border-rose-700 text-rose-300 font-bold">
                       {errorCount} Kritik
@@ -541,7 +283,20 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
                       {warningCount} Uyarı
                     </span>
                   )}
-                  {errorCount === 0 && warningCount === 0 && (
+                  {difficulty.isExtremeRisk && (
+                    <span className="px-2 py-0.5 rounded bg-rose-950/70 border border-rose-700 text-rose-300 font-bold">
+                      Zorluk {difficulty.score}/100 ({difficulty.level})
+                    </span>
+                  )}
+                  {readinessStatus === 'blocked' ? (
+                    <span className="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-600 text-rose-200 font-bold">
+                      Üretime Uygun Değil
+                    </span>
+                  ) : readinessStatus === 'caution' ? (
+                    <span className="px-2 py-0.5 rounded bg-amber-950/80 border border-amber-600 text-amber-200 font-bold">
+                      Koşullu Hazır / Uyarı
+                    </span>
+                  ) : (
                     <span className="px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-700 text-emerald-300 font-bold">
                       Üretime Hazır
                     </span>

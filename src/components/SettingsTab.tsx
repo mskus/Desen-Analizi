@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActiveTab,
-  GuideBarId,
   PatternData,
   PlanTier,
   PortalView,
@@ -29,34 +28,21 @@ import {
   Palette,
   User,
   Library,
-  ShieldCheck,
   Check,
-  Search,
-  FolderOpen,
-  Edit3,
-  Trash2,
-  BookmarkPlus,
-  Download,
-  Upload,
-  Save,
   LogOut,
   CreditCard,
-  BookOpen,
   RotateCcw,
   Eye,
   Clock,
   CheckCircle2,
   XCircle,
-  Home,
-  SlidersHorizontal,
-  History,
   LifeBuoy,
   Send,
   MessageSquare,
   Loader2,
   AlertCircle,
+  ArrowRight,
 } from 'lucide-react';
-import { patternLibrary } from '../data/patternLibrary';
 
 interface SettingsTabProps {
   appearance: UiAppearancePrefs;
@@ -71,20 +57,17 @@ interface SettingsTabProps {
   saveStatus: SaveSyncStatus;
   hasUnsavedChanges: boolean;
   onSaveWorkspace?: () => void;
-  onSelectPattern: (pattern: PatternData) => void;
-  onOpenInEditor: (pattern: PatternData) => void;
-  onSaveCurrentToLibrary: () => void;
+  onSelectPattern?: (pattern: PatternData) => void;
+  onOpenInEditor?: (pattern: PatternData) => void;
+  onSaveCurrentToLibrary?: () => void;
   onDeletePattern?: (patternId: string) => void;
   onOpenVersionHistory?: (pattern: PatternData) => void;
-  onOpenExport: () => void;
-  onOpenImport: () => void;
-  onOpenSafetySettings: () => void;
   onOpenPortal?: (view: PortalView) => void;
   onNavigateTab: (tab: ActiveTab) => void;
   onLogout?: () => void;
 }
 
-type SettingsSection = 'appearance' | 'account' | 'patterns' | 'support';
+type SettingsSection = 'appearance' | 'account' | 'support';
 
 const ROLE_LABELS: Record<UserRole, string> = {
   super_admin: 'Süper Yönetici',
@@ -105,16 +88,15 @@ const PLAN_LABELS: Record<PlanTier, string> = {
 const SCALE_OPTIONS: Array<{
   id: UiScaleMode;
   label: string;
+  pct: string;
   hint: string;
 }> = [
-  { id: 'compact', label: 'Kompakt', hint: 'Daha fazla veri ve alan' },
-  { id: 'standard', label: 'Standart', hint: 'Dengeli CAD görünümü' },
-  { id: 'comfortable', label: 'Rahat / Büyük', hint: 'Daha büyük yazı ve ikonlar' },
+  { id: 'xs_compact', label: 'Çok Sıkı', pct: '%88', hint: 'Maksimum alan' },
+  { id: 'compact', label: 'Kompakt', pct: '%94', hint: 'Daha fazla veri' },
+  { id: 'standard', label: 'Standart', pct: '%100', hint: 'Varsayılan denge' },
+  { id: 'comfortable', label: 'Büyük', pct: '%108', hint: 'Daha rahat okuma' },
+  { id: 'large', label: 'Çok Büyük', pct: '%116', hint: 'Yüksek görünürlük' },
 ];
-
-const GUIDE_BAR_IDS: GuideBarId[] = ['GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6'];
-
-const BUILTIN_IDS = new Set(patternLibrary.map((p) => p.id));
 
 function formatDateTr(iso?: string | null): string {
   if (!iso) return 'Belirtilmemiş';
@@ -132,7 +114,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onChangeAppearance,
   userProfile,
   isDemoMode,
-  isSuperAdmin = false,
   demoRemainingLabel,
   currentPattern,
   allPatterns,
@@ -140,22 +121,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   saveStatus,
   hasUnsavedChanges,
   onSaveWorkspace,
-  onSelectPattern,
-  onOpenInEditor,
-  onSaveCurrentToLibrary,
-  onDeletePattern,
-  onOpenVersionHistory,
-  onOpenExport,
-  onOpenImport,
-  onOpenSafetySettings,
   onOpenPortal,
   onNavigateTab,
   onLogout,
 }) => {
   const [section, setSection] = useState<SettingsSection>('appearance');
-  const [patternSearch, setPatternSearch] = useState('');
-  const [patternScope, setPatternScope] = useState<'saved' | 'all'>('saved');
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Support tickets state
   const [myTickets, setMyTickets] = useState<SupportTicket[]>([]);
@@ -210,27 +180,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     [appearance.theme]
   );
 
-  const savedCustomPatterns = useMemo(
-    () => allPatterns.filter((p) => !BUILTIN_IDS.has(p.id)),
-    [allPatterns]
-  );
-
-  const displayedPatterns = useMemo(() => {
-    const base = patternScope === 'saved' ? savedCustomPatterns : allPatterns;
-    const q = patternSearch.trim().toLowerCase();
-    if (!q) return base;
-    return base.filter(
-      (p) =>
-        p.title.toLowerCase().includes(q) ||
-        (p.category || '').toLowerCase().includes(q) ||
-        (p.description || '').toLowerCase().includes(q)
-    );
-  }, [allPatterns, savedCustomPatterns, patternScope, patternSearch]);
-
-  const canDelete = Boolean(
-    onDeletePattern && !isDemoMode && userProfile?.permissions?.canDeletePatterns !== false
-  );
-
   const permissionsList = useMemo(() => {
     const p = userProfile?.permissions;
     return [
@@ -252,12 +201,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               { id: 'appearance', label: 'Görünüm & Renk Paleti', icon: Palette },
               { id: 'account', label: 'Hesap & Üyelik', icon: User },
               {
-                id: 'patterns',
-                label: 'Kaydettiğim Desenler',
-                icon: Library,
-                count: savedCustomPatterns.length,
-              },
-              {
                 id: 'support',
                 label: 'Destek Taleplerim',
                 icon: LifeBuoy,
@@ -272,14 +215,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setSection(item.id)}
-                className={`w-full h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                className={`w-full h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#3D5A80] text-[#E0FBFC]'
                     : 'bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-[#F1F5F9] border border-[#324056]'
                 }`}
               >
                 <span className="flex items-center gap-2 min-w-0">
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{item.label}</span>
                 </span>
                 {'count' in item && (
@@ -297,6 +240,23 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
       </CadSidebarSection>
 
+      <CadSidebarSection title="Kayıtlı Desenler">
+        <button
+          type="button"
+          onClick={() => onNavigateTab('library')}
+          className="w-full h-8 px-2.5 rounded-lg bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-xs font-semibold text-[#E0FBFC] flex items-center justify-between gap-2 transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <Library className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+            <span className="truncate">Kütüphaneye Git</span>
+          </span>
+          <span className="flex items-center gap-1 text-[11px] font-mono text-[#98C1D9] shrink-0">
+            <span>{allPatterns.length}</span>
+            <ArrowRight className="w-3 h-3" />
+          </span>
+        </button>
+      </CadSidebarSection>
+
       <CadSidebarSection title="Aktif Tercihler">
         <div className="space-y-1.5 text-xs">
           <div className="flex items-center justify-between gap-2">
@@ -308,13 +268,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="text-[#7C90AA]">Yazı Boyutu</span>
             <span className="font-semibold text-[#F1F5F9]">
-              {SCALE_OPTIONS.find((s) => s.id === appearance.scale)?.label}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#7C90AA]">Özel Desen</span>
-            <span className="font-mono text-[#98C1D9] tabular-nums">
-              {savedCustomPatterns.length} / {allPatterns.length}
+              {SCALE_OPTIONS.find((s) => s.id === appearance.scale)?.label} ({SCALE_OPTIONS.find((s) => s.id === appearance.scale)?.pct || '%100'})
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
@@ -337,31 +291,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
         </div>
       </CadSidebarSection>
-
-      {onSaveWorkspace && (
-        <CadSidebarSection title="Hızlı Kayıt">
-          <button
-            type="button"
-            onClick={onSaveWorkspace}
-            className={`w-full h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-              hasUnsavedChanges
-                ? 'bg-[#EE6C4D] hover:bg-[#F27D60] text-white'
-                : 'bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC]'
-            }`}
-          >
-            <Save className="w-4 h-4 shrink-0" />
-            <span>{hasUnsavedChanges ? 'Değişiklikleri Kaydet' : 'Çalışma Alanını Kaydet'}</span>
-          </button>
-        </CadSidebarSection>
-      )}
     </>
   );
 
   return (
     <CadWorkspaceLayout
       title="Ayarlar & Hesap"
-      subtitle="Renk paletleri, hesap ve kayıtlı desenler"
-      meta={`${activePalette.name.split(' ')[0]} · ${savedCustomPatterns.length} kayıtlı desen`}
+      subtitle="Renk paletleri, okunabilirlik, hesap & destek"
+      meta={`${activePalette.name.split(' ')[0]} · ${SCALE_OPTIONS.find((s) => s.id === appearance.scale)?.pct || '%100'}`}
       sidebar={settingsSidebar}
       mobileTriggerLabel="Ayar Menüleri"
     >
@@ -472,8 +409,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
-                <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center">
+                <div className="xl:col-span-8 grid grid-cols-2 sm:grid-cols-5 gap-2">
                   {SCALE_OPTIONS.map((opt) => {
                     const active = appearance.scale === opt.id;
                     return (
@@ -481,15 +418,18 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         key={opt.id}
                         type="button"
                         onClick={() => onChangeAppearance({ scale: opt.id })}
-                        className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                        className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
                           active
                             ? 'bg-[#3D5A80] border-[#98C1D9] text-[#E0FBFC]'
                             : 'bg-[#151B26] border-[#324056] hover:border-[#98C1D9] text-[#F1F5F9]'
                         }`}
                       >
-                        <div className="text-sm font-bold">{opt.label}</div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold">{opt.label}</span>
+                          <span className="text-[10px] font-mono opacity-80">{opt.pct}</span>
+                        </div>
                         <div
-                          className={`text-xs mt-1 ${
+                          className={`text-[11px] mt-1 ${
                             active ? 'opacity-90' : 'text-[#A7B7CC]'
                           }`}
                         >
@@ -500,7 +440,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   })}
                 </div>
 
-                <div className="lg:col-span-5 bg-[#151B26] border border-[#324056] rounded-xl p-4 flex items-center justify-between gap-3">
+                <div className="xl:col-span-4 bg-[#151B26] border border-[#324056] rounded-xl p-4 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-[#F1F5F9] flex items-center gap-2">
                       <Eye className="w-4 h-4 text-[#98C1D9] shrink-0" />
@@ -706,240 +646,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
         )}
 
-        {/* ================================================================
-            SECTION 3: KAYDETTİĞİM DESENLER
-        ================================================================ */}
-        {section === 'patterns' && (
-          <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-5 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[#253042]">
-              <div>
-                <h1 className="font-display text-lg font-bold text-[#F1F5F9]">
-                  Kaydettiğim Desenler ({savedCustomPatterns.length})
-                </h1>
-                <p className="text-xs text-[#A7B7CC] mt-0.5">
-                  Kütüphaneye kaydettiğiniz tüm özel desenlere tek ekrandan ulaşın, açın, düzenleyin veya dışa aktarın.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onSaveCurrentToLibrary}
-                className="h-9 px-3.5 rounded-lg bg-[#EE6C4D] hover:bg-[#F27D60] text-white text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-              >
-                <BookmarkPlus className="w-4 h-4" />
-                <span>Aktif Deseni Kaydet</span>
-              </button>
-            </div>
-
-            {/* Filter & Search Toolbar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="inline-flex items-center gap-1 p-1 bg-[#151B26] border border-[#324056] rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setPatternScope('saved')}
-                  className={`h-8 px-3 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
-                    patternScope === 'saved'
-                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                      : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
-                  }`}
-                >
-                  Kaydettiklerim ({savedCustomPatterns.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPatternScope('all')}
-                  className={`h-8 px-3 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
-                    patternScope === 'all'
-                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                      : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
-                  }`}
-                >
-                  Tüm Kütüphane ({allPatterns.length})
-                </button>
-              </div>
-
-              <div className="relative w-full sm:w-72">
-                <Search className="w-4 h-4 text-[#7C90AA] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={patternSearch}
-                  onChange={(e) => setPatternSearch(e.target.value)}
-                  placeholder="Desen adı veya kategori ara..."
-                  className="w-full h-9 bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg pl-9 pr-3 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Patterns Table / Empty State */}
-            {displayedPatterns.length === 0 ? (
-              <div className="py-12 px-4 text-center rounded-xl bg-[#151B26] border border-[#324056] space-y-3">
-                <div className="text-sm font-bold text-[#F1F5F9]">
-                  {patternScope === 'saved' && savedCustomPatterns.length === 0
-                    ? 'Henüz kaydettiğiniz özel bir desen yok'
-                    : 'Arama kriterine uygun desen bulunamadı'}
-                </div>
-                <p className="text-xs text-[#A7B7CC] max-w-md mx-auto">
-                  {patternScope === 'saved' && savedCustomPatterns.length === 0
-                    ? 'Üzerinde çalıştığınız aktif deseni Kütüphaneye kaydederek burada arşivleyebilirsiniz.'
-                    : 'Farklı bir arama kelimesi deneyin veya Tüm Kütüphane sekmesine geçin.'}
-                </p>
-                <div className="flex items-center justify-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={onSaveCurrentToLibrary}
-                    className="h-9 px-4 rounded-lg bg-[#EE6C4D] hover:bg-[#F27D60] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <BookmarkPlus className="w-4 h-4" />
-                    <span>Aktif Deseni Kaydet</span>
-                  </button>
-                  {patternScope === 'saved' && (
-                    <button
-                      type="button"
-                      onClick={() => setPatternScope('all')}
-                      className="h-9 px-4 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-xs font-semibold text-[#F1F5F9] cursor-pointer"
-                    >
-                      Hazır Şablonları Göster
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="overflow-x-auto rounded-xl border border-[#324056]">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="bg-[#151B26] border-b border-[#324056] text-[#A7B7CC]">
-                      <th className="py-3 px-4 font-semibold">Desen Adı &amp; Kategori</th>
-                      <th className="py-3 px-3 font-semibold">Kurs / Fayn</th>
-                      <th className="py-3 px-3 font-semibold">Aktif Taraklar</th>
-                      <th className="py-3 px-3 font-semibold">Güncelleme</th>
-                      <th className="py-3 px-4 font-semibold text-right">İşlemler</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#253042]">
-                    {displayedPatterns.map((pat) => {
-                      const isCurrent = pat.id === currentPattern.id;
-                      const isCustom = !BUILTIN_IDS.has(pat.id);
-                      const activeBars = GUIDE_BAR_IDS.filter((gb) => pat.guideBars?.[gb]?.active);
-                      const isOtherOwner = Boolean(
-                        isSuperAdmin &&
-                          pat.ownerEmail &&
-                          userProfile?.email &&
-                          pat.ownerEmail.toLowerCase() !== userProfile.email.toLowerCase()
-                      );
-                      return (
-                        <tr
-                          key={pat.id}
-                          className={`transition-colors ${
-                            isCurrent ? 'bg-[#3D5A80]/20' : 'hover:bg-[#293241]/60'
-                          }`}
-                        >
-                          <td className="py-3 px-4">
-                            <div className="font-bold text-[#F1F5F9] flex items-center gap-2 flex-wrap">
-                              <span>{pat.title}</span>
-                              {isCustom && (
-                                <span className="px-1.5 py-0.5 rounded bg-[#151B26] border border-[#324056] font-mono text-[10px] text-[#E0FBFC]">
-                                  v{pat.version || 1}
-                                </span>
-                              )}
-                              {isCurrent && (
-                                <span className="text-[11px] font-mono text-[#98C1D9]">
-                                  (Aktif)
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] text-[#7C90AA] mt-0.5 flex flex-wrap items-center gap-1.5">
-                              <span>{pat.category || 'Genel'} · {isCustom ? 'Özel Kayıt' : 'Standart Şablon'}</span>
-                              {isOtherOwner && pat.ownerEmail && (
-                                <span className="text-amber-300 font-mono">
-                                  · Sahip: {pat.ownerEmail}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-3 px-3 font-mono text-[#E0FBFC] tabular-nums whitespace-nowrap">
-                            {pat.rows.length}K · {pat.machine?.gauge || 'E22'}
-                          </td>
-                          <td className="py-3 px-3">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {activeBars.map((gb) => (
-                                <span
-                                  key={gb}
-                                  className="inline-flex items-center gap-1 font-mono text-[11px] text-[#F1F5F9]"
-                                >
-                                  <span
-                                    className="w-2.5 h-2.5 rounded-xs shrink-0"
-                                    style={{ backgroundColor: pat.guideBars[gb]?.color || '#76ABAE' }}
-                                  />
-                                  <span>{gb}</span>
-                                </span>
-                              ))}
-                            </div>
-                          </td>
-                          <td className="py-3 px-3 font-mono text-[#A7B7CC] tabular-nums whitespace-nowrap">
-                            {formatDateTr(pat.updatedAt)}
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {isCustom && onOpenVersionHistory && (
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenVersionHistory(pat)}
-                                  className="h-8 px-2.5 rounded-lg bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#98C1D9] hover:text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                  title="Sürüm Geçmişi"
-                                >
-                                  <History className="w-3.5 h-3.5" />
-                                  <span>Sürümler</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => onSelectPattern(pat)}
-                                className="h-8 px-2.5 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                              >
-                                <FolderOpen className="w-3.5 h-3.5" />
-                                <span>Aç</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onOpenInEditor(pat)}
-                                className="h-8 px-2.5 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                              >
-                                <Edit3 className="w-3.5 h-3.5 text-[#98C1D9]" />
-                                <span>Düzenle</span>
-                              </button>
-                              {isCustom && canDelete && (
-                                confirmDeleteId === pat.id ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onDeletePattern?.(pat.id);
-                                      setConfirmDeleteId(null);
-                                    }}
-                                    className="h-8 px-2.5 rounded-lg bg-rose-950/80 hover:bg-rose-900 border border-rose-700 text-rose-200 text-xs font-semibold cursor-pointer"
-                                  >
-                                    Silmeyi Onayla
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteId(pat.id)}
-                                    title="Deseni Sil"
-                                    className="w-8 h-8 rounded-lg bg-[#151B26] hover:bg-rose-950/60 border border-[#324056] text-[#A7B7CC] hover:text-rose-300 flex items-center justify-center cursor-pointer transition-colors"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        )}
+        {/* Kaydettiğim Desenler ekranı tekilleştirildi — doğrudan Kütüphane sekmesinden yönetilir */}
 
         {/* ================================================================
             SECTION 4: DESTEK TALEPLERİM & İLETİŞİM

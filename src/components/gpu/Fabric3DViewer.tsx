@@ -17,17 +17,13 @@ import {
   disposeObject3D,
   PatternBounds2D,
 } from './gpuUtils';
-import {
-  Box,
-  Maximize2,
-  Sun,
-  Moon,
-  RefreshCw,
-  AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-} from 'lucide-react';
+import { Box, AlertTriangle } from 'lucide-react';
 import { getActiveCanvasColorHex, isActiveThemeLight } from '../../utils/themePalettes';
+
+export interface Fabric3DViewerActions {
+  applyPreset: (preset: Fabric3DCameraPreset) => void;
+  fitView: () => void;
+}
 
 interface Fabric3DViewerProps {
   pattern: PatternData;
@@ -40,6 +36,7 @@ interface Fabric3DViewerProps {
   simPrefs?: SimulationWorkspacePrefs;
   onChangeSimPrefs?: (partial: Partial<SimulationWorkspacePrefs>) => void;
   onRegisterCanvasCapture?: (getter: (() => HTMLCanvasElement | null) | null) => void;
+  actionsRef?: React.MutableRefObject<Fabric3DViewerActions | null>;
 }
 
 type CameraPreset = Fabric3DCameraPreset;
@@ -55,6 +52,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
   simPrefs,
   onChangeSimPrefs,
   onRegisterCanvasCapture,
+  actionsRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const captureCbRef = useRef(onRegisterCanvasCapture);
@@ -62,78 +60,24 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
   const [gpuInfo] = useState(() => detectGpuCapability());
   const [contextLost, setContextLost] = useState(false);
 
-  const [internalRenderStyle, setInternalRenderStyle] = useState<TexMindRenderStyle>(
-    simPrefs?.fabric3dRenderStyle ?? 'realistic'
-  );
-  const renderStyle: TexMindRenderStyle = simPrefs?.fabric3dRenderStyle ?? internalRenderStyle;
-  const setRenderStyle = (val: TexMindRenderStyle) => {
-    setInternalRenderStyle(val);
-    onChangeSimPrefs?.({ fabric3dRenderStyle: val });
-  };
+  const renderStyle: TexMindRenderStyle = simPrefs?.fabric3dRenderStyle ?? 'realistic';
 
-  const [internalRx, setInternalRx] = useState(Math.max(1, Math.min(4, repeatX)));
-  const [internalRy, setInternalRy] = useState(Math.max(1, Math.min(4, repeatY)));
+  const [internalRx] = useState(Math.max(1, Math.min(4, repeatX)));
+  const [internalRy] = useState(Math.max(1, Math.min(4, repeatY)));
   const rx = onChangeRepeatX ? Math.max(1, Math.min(4, repeatX)) : internalRx;
   const ry = onChangeRepeatY ? Math.max(1, Math.min(4, repeatY)) : internalRy;
-  const setRx = (v: number) => (onChangeRepeatX ? onChangeRepeatX(v) : setInternalRx(v));
-  const setRy = (v: number) => (onChangeRepeatY ? onChangeRepeatY(v) : setInternalRy(v));
 
-  const [internalThickness, setInternalThickness] = useState(simPrefs?.fabric3dThickness ?? 1.12);
-  const thickness = simPrefs?.fabric3dThickness ?? internalThickness;
-  const setThickness = (val: number) => {
-    setInternalThickness(val);
-    onChangeSimPrefs?.({ fabric3dThickness: val });
-  };
-
-  const [internalZDepth, setInternalZDepth] = useState(simPrefs?.fabric3dZDepth ?? 1.2);
-  const zDepth = simPrefs?.fabric3dZDepth ?? internalZDepth;
-  const setZDepth = (val: number) => {
-    setInternalZDepth(val);
-    onChangeSimPrefs?.({ fabric3dZDepth: val });
-  };
-
-  const [internalLightAngle, setInternalLightAngle] = useState(simPrefs?.fabric3dLightAngle ?? 42);
-  const lightAngle = simPrefs?.fabric3dLightAngle ?? internalLightAngle;
-  const setLightAngle = (val: number) => {
-    setInternalLightAngle(val);
-    onChangeSimPrefs?.({ fabric3dLightAngle: val });
-  };
-
-  const [internalLightBackdrop, setInternalLightBackdrop] = useState(
-    simPrefs?.fabric3dLightBackdrop ?? false
+  const thickness = Math.max(
+    0.2,
+    Math.min(2.0, simPrefs?.yarnThicknessScale ?? simPrefs?.fabric3dThickness ?? 0.55)
   );
-  const lightBackdrop = simPrefs?.fabric3dLightBackdrop ?? internalLightBackdrop;
-  const setLightBackdrop = (updater: boolean | ((prev: boolean) => boolean)) => {
-    const next = typeof updater === 'function' ? updater(lightBackdrop) : updater;
-    setInternalLightBackdrop(next);
-    onChangeSimPrefs?.({ fabric3dLightBackdrop: next });
-  };
-
-  const [internalAutoRotate, setInternalAutoRotate] = useState(simPrefs?.fabric3dAutoRotate ?? false);
-  const autoRotate = simPrefs?.fabric3dAutoRotate ?? internalAutoRotate;
-  const setAutoRotate = (updater: boolean | ((prev: boolean) => boolean)) => {
-    const next = typeof updater === 'function' ? updater(autoRotate) : updater;
-    setInternalAutoRotate(next);
-    onChangeSimPrefs?.({ fabric3dAutoRotate: next });
-  };
-
-  const [internalActivePreset, setInternalActivePreset] = useState<CameraPreset>(
-    simPrefs?.fabric3dCameraPreset ?? 'front'
-  );
-  const activePreset: CameraPreset = simPrefs?.fabric3dCameraPreset ?? internalActivePreset;
+  const zDepth = simPrefs?.fabric3dZDepth ?? 1.2;
+  const lightAngle = simPrefs?.fabric3dLightAngle ?? 42;
+  const lightBackdrop = simPrefs?.fabric3dLightBackdrop ?? false;
+  const autoRotate = simPrefs?.fabric3dAutoRotate ?? false;
+  const activePreset: CameraPreset = simPrefs?.fabric3dCameraPreset ?? 'front';
   const setActivePreset = (val: CameraPreset) => {
-    setInternalActivePreset(val);
     onChangeSimPrefs?.({ fabric3dCameraPreset: val });
-  };
-
-  const [internalDockCollapsed, setInternalDockCollapsed] = useState(
-    simPrefs?.fabric3dDockCollapsed ?? false
-  );
-  const dockCollapsed = simPrefs?.fabric3dDockCollapsed ?? internalDockCollapsed;
-  const setDockCollapsed = (updater: boolean | ((prev: boolean) => boolean)) => {
-    const next = typeof updater === 'function' ? updater(dockCollapsed) : updater;
-    setInternalDockCollapsed(next);
-    onChangeSimPrefs?.({ fabric3dDockCollapsed: next });
   };
   const backdropStyle = simPrefs?.canvasBackdropStyle || 'dots_grid';
   const stepInterval = simPrefs?.canvasStepInterval || 1;
@@ -202,6 +146,17 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
     if (!cam || !ctrl) return;
     positionCameraForPreset(preset, cam, ctrl, boundsRef.current);
   };
+
+  useEffect(() => {
+    if (!actionsRef) return;
+    actionsRef.current = {
+      applyPreset: applyCameraPreset,
+      fitView: () => applyCameraPreset('front'),
+    };
+    return () => {
+      actionsRef.current = null;
+    };
+  });
 
   useEffect(() => {
     if (!keyLightRef.current) return;
@@ -432,7 +387,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
 
   if (!gpuInfo.supported || contextLost) {
     return (
-      <div className="w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-3">
+      <div className="w-full h-[calc(100vh-120px)] lg:h-[calc(100vh-14px)] min-h-[440px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-amber-400" />
         <div className="text-sm font-bold text-[#F1F5F9]">
           {contextLost ? '3D Sahne Bağlamı Yenileniyor' : '3D Donanım Hızlandırma Algılanamadı'}
@@ -445,14 +400,14 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
   }
 
   return (
-    <div className="relative w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-transparent overflow-hidden select-none">
+    <div className="relative w-full h-[calc(100vh-120px)] lg:h-[calc(100vh-14px)] min-h-[440px] bg-transparent overflow-hidden select-none">
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* Minimal Top-Left Spec Badge (Zero Center Occlusion) */}
-      <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2 bg-[#1D2432]/92 border border-[#324056] rounded-lg px-3 py-1.5 text-xs">
+      <div className="absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-2 bg-[#1D2432]/90 border border-[#324056] rounded-lg px-2.5 py-1 text-xs">
         <span className="flex items-center gap-1.5 font-semibold text-[#98C1D9]">
           <Box className="w-3.5 h-3.5" />
-          <span>3D Tam Kumaş &amp; İlmek</span>
+          <span>3D Kumaş &amp; İlmek</span>
         </span>
         <span className="text-[#4F617B]">·</span>
         <span className="font-mono text-[11px] text-[#F1F5F9] tabular-nums">
@@ -462,172 +417,6 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
         <span className="hidden md:inline font-mono text-[11px] text-[#A7B7CC] tabular-nums">
           {loopStats.bars} tarak · {loopStats.loops.toLocaleString('tr-TR')} ilmek
         </span>
-      </div>
-
-      {/* Collapsible Unified Bottom Control Dock */}
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 max-w-[96%] flex flex-col items-center">
-        <button
-          type="button"
-          onClick={() => setDockCollapsed((v) => !v)}
-          className="mb-1 px-3 py-0.5 rounded-t-lg bg-[#1D2432]/95 border border-b-0 border-[#324056] text-[10px] font-semibold text-[#A7B7CC] hover:text-[#E0FBFC] flex items-center gap-1 cursor-pointer"
-        >
-          {dockCollapsed ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-          <span>{dockCollapsed ? 'Kontrolleri Göster' : 'Kontrolleri Gizle'}</span>
-        </button>
-
-        {!dockCollapsed && (
-          <div className="flex flex-wrap items-center justify-center gap-2 bg-[#1D2432]/95 border border-[#324056] rounded-xl px-3 py-2 text-[11px] text-[#F1F5F9] shadow-2xl">
-            {/* Render Style */}
-            <div className="flex items-center gap-1">
-              {(
-                [
-                  ['realistic', 'Gerçekçi Lif'],
-                  ['topology', 'Topoloji'],
-                  ['wireframe', 'Kesit'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setRenderStyle(id)}
-                  className={`px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
-                    renderStyle === id
-                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                      : 'bg-[#151B26] text-[#A7B7CC] hover:bg-[#293241] hover:text-white'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <span className="text-[#324056]">|</span>
-
-            {/* Camera Presets */}
-            <div className="flex items-center gap-1">
-              {(
-                [
-                  ['front', 'Tam Ön'],
-                  ['back', 'Arka'],
-                  ['iso', 'İzo'],
-                  ['side', 'Yan'],
-                  ['macro', 'Mikro'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => applyCameraPreset(id)}
-                  className={`px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
-                    activePreset === id
-                      ? 'bg-[#3D5A80] text-[#E0FBFC] ring-1 ring-[#98C1D9]/50'
-                      : 'bg-[#151B26] text-[#A7B7CC] hover:bg-[#293241] hover:text-white'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <span className="text-[#324056]">|</span>
-
-            {/* Standardized Repeat X & Y (1x–4x) */}
-            <div className="flex items-center gap-1">
-              <span className="text-[#7C90AA]">X:</span>
-              {[1, 2, 3, 4].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => setRx(n)}
-                  className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-semibold cursor-pointer ${
-                    rx === n ? 'bg-[#3D5A80] text-[#E0FBFC]' : 'bg-[#151B26] text-[#A7B7CC] hover:text-white'
-                  }`}
-                >
-                  {n}x
-                </button>
-              ))}
-              <span className="text-[#7C90AA] ml-1">Y:</span>
-              {[1, 2, 3, 4].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => setRy(n)}
-                  className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-semibold cursor-pointer ${
-                    ry === n ? 'bg-[#3D5A80] text-[#E0FBFC]' : 'bg-[#151B26] text-[#A7B7CC] hover:text-white'
-                  }`}
-                >
-                  {n}x
-                </button>
-              ))}
-            </div>
-
-            <label className="flex items-center gap-1">
-              <span className="text-[#A7B7CC]">İplik:</span>
-              <input
-                type="range"
-                min="0.6"
-                max="1.9"
-                step="0.1"
-                value={thickness}
-                onChange={(e) => setThickness(parseFloat(e.target.value))}
-                className="w-12 accent-[#98C1D9]"
-              />
-            </label>
-
-            <label className="flex items-center gap-1">
-              <span className="text-[#A7B7CC]">Derinlik:</span>
-              <input
-                type="range"
-                min="0.6"
-                max="2.0"
-                step="0.1"
-                value={zDepth}
-                onChange={(e) => setZDepth(parseFloat(e.target.value))}
-                className="w-12 accent-[#98C1D9]"
-              />
-            </label>
-
-            <label className="hidden lg:flex items-center gap-1">
-              <span className="text-[#A7B7CC]">Işık:</span>
-              <input
-                type="range"
-                min="0"
-                max="360"
-                step="10"
-                value={lightAngle}
-                onChange={(e) => setLightAngle(parseInt(e.target.value, 10))}
-                className="w-12 accent-[#EE6C4D]"
-              />
-            </label>
-
-            <button
-              type="button"
-              onClick={() => applyCameraPreset('front')}
-              title="Tam Deseni Ekrana Sığdır"
-              className="p-1.5 rounded bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] cursor-pointer"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setAutoRotate((v) => !v)}
-              title="360° Otomatik Döndür"
-              className={`p-1.5 rounded cursor-pointer ${
-                autoRotate ? 'bg-[#3D5A80] text-[#E0FBFC]' : 'bg-[#293241] text-[#A7B7CC] hover:bg-[#323E52]'
-              }`}
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${autoRotate ? 'animate-spin' : ''}`} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setLightBackdrop((v) => !v)}
-              title={lightBackdrop ? 'Koyu CAD Zemin' : 'Açık Teknik Zemin'}
-              className="p-1.5 rounded bg-[#293241] text-[#A7B7CC] hover:bg-[#323E52] hover:text-[#E0FBFC] cursor-pointer"
-            >
-              {lightBackdrop ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );

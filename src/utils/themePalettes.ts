@@ -125,7 +125,7 @@ const LEGACY_THEME_MAP: Record<string, ThemePaletteId> = {
   classic_steel: 'nord_polar',
 };
 
-const VALID_SCALES: UiScaleMode[] = ['compact', 'standard', 'comfortable'];
+const VALID_SCALES: UiScaleMode[] = ['xs_compact', 'compact', 'standard', 'comfortable', 'large'];
 
 export function normalizeThemeId(val: unknown): ThemePaletteId {
   if (typeof val === 'string') {

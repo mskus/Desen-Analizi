@@ -44,7 +44,6 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ChevronUp,
-  PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react';
 import { MobileBottomSheet } from './ui/StudioPrimitives';
@@ -82,6 +81,9 @@ interface SimulationTabProps {
   customViewportLabel?: string;
   customViewportSuffix?: string;
   customViewportCanvasGetterRef?: React.MutableRefObject<(() => HTMLCanvasElement | null) | null>;
+  sidebarCollapsed?: boolean;
+  onToggleSidebarCollapsed?: () => void;
+  userEmail?: string;
 }
 
 export const SimulationTab: React.FC<SimulationTabProps> = ({
@@ -105,12 +107,21 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   customViewportLabel,
   customViewportSuffix,
   customViewportCanvasGetterRef,
+  sidebarCollapsed: externalSidebarCollapsed,
+  onToggleSidebarCollapsed,
+  userEmail,
 }) => {
   const hasCustomViewport = Boolean(customViewport);
   const simWrapperRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [internalSidebarCollapsed, setInternalSidebarCollapsed] = useState(false);
+  const sidebarCollapsed = externalSidebarCollapsed ?? internalSidebarCollapsed;
+  const toggleSidebarCollapsed = () => {
+    if (onToggleSidebarCollapsed) onToggleSidebarCollapsed();
+    else setInternalSidebarCollapsed((v) => !v);
+  };
   const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
+  const [isTaarExpanded, setIsTaarExpanded] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [internalShowAdvancedTools, setInternalShowAdvancedTools] = useState<boolean>(
     simPrefs?.showAdvancedTools ?? false
@@ -859,14 +870,43 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     barsToDisplay: GuideBarId[],
     isWhite: boolean
   ) => {
-    ctx.font = 'bold 10px "JetBrains Mono", monospace';
+    const safeZoom = Math.max(0.2, zoom);
+    const effectivePxPerNeedle = needlePitch * safeZoom;
+    const needleLabelStep =
+      effectivePxPerNeedle >= 34
+        ? 1
+        : effectivePxPerNeedle >= 18
+        ? 2
+        : effectivePxPerNeedle >= 7.5
+        ? 5
+        : effectivePxPerNeedle >= 3.8
+        ? 10
+        : 20;
+
+    const labelFontPx = Math.round(Math.min(16, Math.max(10, 10 / Math.max(0.55, safeZoom))));
+    const maxDotR = Math.max(1.3, needlePitch * 0.42);
+    ctx.font = `bold ${labelFontPx}px "JetBrains Mono", monospace`;
     ctx.textAlign = 'center';
 
     for (let n = 0; n < totalNeedles; n++) {
       const nx = padX + n * needlePitch;
       const baseNeedle = n % needleCols;
-      ctx.fillStyle = isWhite ? '#475569' : '#94a3b8';
-      ctx.fillText(`İ${baseNeedle}`, nx, startY - 48);
+      const shouldLabel = baseNeedle % needleLabelStep === 0;
+
+      if (shouldLabel) {
+        ctx.fillStyle =
+          baseNeedle === 0 && n > 0
+            ? isWhite
+              ? '#0284c7'
+              : '#38bdf8'
+            : isWhite
+            ? '#475569'
+            : '#94a3b8';
+        ctx.fillText(`İ${baseNeedle}`, nx, startY - 47);
+      } else if (needleLabelStep > 1) {
+        ctx.fillStyle = isWhite ? 'rgba(71,85,105,0.35)' : 'rgba(148,163,184,0.35)';
+        ctx.fillRect(nx - 0.5, startY - 51, 1, 4);
+      }
 
       barsToDisplay.forEach((gbId, gbIdx) => {
         const gb = gbMap[gbId];
@@ -878,21 +918,23 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
             : baseNeedle % 2 === 0;
         const py = startY - 34 + gbIdx * 8.5;
         const isEdited = gbId === editingGbId;
+        const rawRadius = isEdited ? (isThreaded ? 4 : 2.8) : isThreaded ? 2.8 : 1.8;
+        const dotRadius = Math.min(maxDotR, rawRadius);
 
         ctx.save();
         ctx.globalAlpha = barOpacity;
         ctx.fillStyle = isThreaded ? gb.color : isWhite ? '#e2e8f0' : '#1e293b';
         ctx.beginPath();
-        ctx.arc(nx, py, isEdited ? (isThreaded ? 4 : 2.8) : isThreaded ? 2.8 : 1.8, 0, Math.PI * 2);
+        ctx.arc(nx, py, dotRadius, 0, Math.PI * 2);
         ctx.fill();
 
         if (isThreaded) {
           ctx.strokeStyle = isEdited ? '#ffffff' : isWhite ? '#0f172a' : '#ffffff';
-          ctx.lineWidth = isEdited ? 1.4 : 0.7;
+          ctx.lineWidth = isEdited ? 1.2 : 0.65;
           ctx.stroke();
         } else if (isEdited) {
           ctx.strokeStyle = '#f87171';
-          ctx.lineWidth = 1;
+          ctx.lineWidth = 0.9;
           ctx.stroke();
         }
         ctx.restore();
@@ -1322,13 +1364,17 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       return zA - zB;
     });
 
+    const yarnScale = Math.max(0.2, Math.min(2.0, simPrefs?.yarnThicknessScale ?? 0.55));
     sortedBars.forEach((gbId) => {
       const gb = gbMap[gbId];
       if (!gb) return;
       const isEdited = gbId === editingGbId;
       const barOpacity = Math.max(0.1, Math.min(1.0, gb.opacity ?? 1.0));
       const lineStyle = gb.lineStyle || 'solid';
-      const yarnRadius = Math.max(2.5, Math.min(6.0, gb.dtex / 40 + (isEdited ? 1.8 : 1.0)));
+      const yarnRadius = Math.max(
+        0.65,
+        Math.min(4.2, (0.85 + (gb.dtex || 150) / 140 + (isEdited ? 0.3 : 0)) * yarnScale)
+      );
       const threadingArr =
         gb.threadingArray || Array.from({ length: needleCols }, (_, i) => i % 2 === 0);
 
@@ -1360,7 +1406,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
                   ctx.save();
                   ctx.strokeStyle = gb.color;
-                  ctx.lineWidth = isSkipped ? yarnRadius * 1.3 : yarnRadius * 2.2;
+                  ctx.lineWidth = isSkipped
+                    ? Math.max(0.85, yarnRadius * 1.05)
+                    : Math.max(1.1, yarnRadius * 1.65);
                   ctx.globalAlpha = isSkipped ? 0.35 : barOpacity;
                   ctx.lineCap = 'round';
 
@@ -1403,7 +1451,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                 const x = padX + actualNeedle * needlePitch;
                 const y = startY + c * coursePitch + coursePitch / 2;
                 const isSkipped = row.skips?.[gbId] ?? false;
-                const nodeRadius = Math.max(3.2, yarnRadius * 0.85);
+                const nodeRadius = Math.max(1.5, Math.min(3.4, yarnRadius * 0.88));
 
                 ctx.save();
                 ctx.globalAlpha = isSkipped ? 0.35 : barOpacity;
@@ -1558,6 +1606,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         paperTheme: isActiveThemeLight() ? 'white' : 'dark',
         canvasBackdropStyle: backdropStyle,
         canvasStepInterval: stepInterval,
+        yarnThicknessScale: Math.max(0.2, Math.min(2.0, simPrefs?.yarnThicknessScale ?? 0.55)),
       });
 
       if (result.rendered) {
@@ -1620,6 +1669,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     backdropStyle,
     stepInterval,
     playbackCourseLimit,
+    simPrefs?.yarnThicknessScale,
+    zoom,
   ]);
 
   // Format PNG/PDF Filename: "[Numune İsmi] [İğneSayısı]İ [May]M.(png|pdf)" (Örn: "Mavi Numune 54İ 6,54M.pdf")
@@ -2245,7 +2296,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     // 4. Watermark Metadata at Bottom Right Corner
     const now = new Date();
     const dateStr = `${now.getDate().toString().padStart(2, '0')}.${(now.getMonth() + 1).toString().padStart(2, '0')}.${now.getFullYear()} ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-    const watermarkText = `TARİH: ${dateStr}  |  IP: 192.168.1.100 (DESK-CAD)  |  tmktekstil.com`;
+    const accountLabel = userEmail?.trim() ? userEmail.trim() : 'Misafir';
+    const watermarkText = `TARİH: ${dateStr}  |  HESAP: ${accountLabel}  |  tmktekstil.com`;
 
     ctx.font = 'bold 10.5px "JetBrains Mono", monospace';
     ctx.textAlign = 'right';
@@ -2302,7 +2354,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
       const tableExtras = loadPatternTableExtras(pattern);
       const mayStr = (pattern.mayDensity ?? tableExtras.mayDensity ?? '').trim();
-      const summaryText = `*TMK TEKSTİL DESEN RAPORU*\nNumune: ${pattern.title}\nİğne: ${needleCols}İ${mayStr ? `\nMay: ${mayStr.replace('.', ',')}M` : ''}\nMakine: ${pattern.machine.gauge}\ntmktekstil.com`;
+      const accountLine = userEmail?.trim() ? `\nHesap: ${userEmail.trim()}` : '';
+      const summaryText = `*TMK TEKSTİL DESEN RAPORU*\nNumune: ${pattern.title}\nİğne: ${needleCols}İ${mayStr ? `\nMay: ${mayStr.replace('.', ',')}M` : ''}\nMakine: ${pattern.machine.gauge}${accountLine}\ntmktekstil.com`;
       if (typeof navigator !== 'undefined' && navigator.clipboard) {
         navigator.clipboard.writeText(summaryText).catch(() => {});
       }
@@ -2333,6 +2386,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         activeBars,
         needleCols,
         guideBarCalculations,
+        userEmail,
       });
 
       const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
@@ -2360,7 +2414,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
       const tableExtras = loadPatternTableExtras(pattern);
       const mayStr = (pattern.mayDensity ?? tableExtras.mayDensity ?? '').trim();
-      const summaryText = `*TMK TEKSTİL PDF DESEN RAPORU*\nNumune: ${pattern.title}\nİğne: ${needleCols}İ${mayStr ? `\nMay: ${mayStr.replace('.', ',')}M` : ''}\nMakine: ${pattern.machine.gauge}\ntmktekstil.com`;
+      const accountLine = userEmail?.trim() ? `\nHesap: ${userEmail.trim()}` : '';
+      const summaryText = `*TMK TEKSTİL PDF DESEN RAPORU*\nNumune: ${pattern.title}\nİğne: ${needleCols}İ${mayStr ? `\nMay: ${mayStr.replace('.', ',')}M` : ''}\nMakine: ${pattern.machine.gauge}${accountLine}\ntmktekstil.com`;
       if (typeof navigator !== 'undefined' && navigator.clipboard) {
         navigator.clipboard.writeText(summaryText).catch(() => {});
       }
@@ -2425,7 +2480,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       {leftSidebarTop}
 
       {/* 4. İğne & Dizim Araçları */}
-      <div className="p-3 space-y-2.5 text-xs">
+      <div className="p-2.5 space-y-2 text-xs">
         <div className="flex items-center justify-between gap-1">
           <span className="text-[11px] font-semibold text-[#A7B7CC]">
             İğne &amp; Dizim
@@ -2755,7 +2810,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
       {/* 5. 2D Kumaş Zoom & Display Checkboxes */}
       {!hasCustomViewport && (
-        <div className="p-3 space-y-2.5 text-xs">
+        <div className="p-2.5 space-y-2 text-xs">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-[#A7B7CC]">
               Kumaş Görünümü
@@ -2867,7 +2922,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       )}
 
       {/* 5.5. Zemin & Adım Aralığı (ALL 4 SIMULATION MODES) */}
-      <div className="p-3 space-y-2 text-xs">
+      <div className="p-2.5 space-y-1.5 text-xs">
         <span className="text-[11px] font-semibold text-[#A7B7CC] block">
           Tuval Zemini &amp; Adım
         </span>
@@ -2876,7 +2931,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
           onChange={(e) =>
             onChangeSimPrefs?.({ canvasBackdropStyle: e.target.value as CanvasBackdropStyle })
           }
-          className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-2 py-1.5 text-xs text-[#F1F5F9] font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer"
+          className="w-full bg-[#151B26] border border-[#324056] rounded-md px-2 py-1 text-xs text-[#F1F5F9] font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer"
         >
           {CANVAS_BACKDROP_OPTIONS.map((opt) => (
             <option key={opt.id} value={opt.id}>
@@ -2885,7 +2940,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
           ))}
         </select>
 
-        <div className="flex items-center justify-between gap-1 bg-[#151B26] px-2 py-1 rounded-lg border border-[#324056]">
+        <div className="flex items-center justify-between gap-1 bg-[#151B26] px-2 py-1 rounded-md border border-[#324056]">
           <span className="text-[11px] font-medium text-[#A7B7CC]">Adım</span>
           <div className="flex items-center gap-0.5">
             {CANVAS_STEP_INTERVAL_OPTIONS.map((opt) => (
@@ -2908,24 +2963,24 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       </div>
 
       {/* 6. UNIVERSAL EXPORT & SHARE (AVAILABLE IN ALL 4 SIMULATION SCREENS!) */}
-      <div className="p-3 space-y-2">
+      <div className="p-2.5 space-y-1.5">
         <span className="text-[11px] font-semibold text-[#A7B7CC] block">
           Dışa Aktar &amp; Paylaş
         </span>
-        <div className="grid grid-cols-1 gap-1.5">
+        <div className="grid grid-cols-1 gap-1">
           <button
             type="button"
             onClick={handleUniversalPngDownload}
-            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+            className="w-full h-7.5 flex items-center justify-center gap-1.5 px-2.5 bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] rounded-md text-xs font-semibold transition-colors cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
             <span>PNG İndir</span>
           </button>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-1">
             <button
               type="button"
               onClick={handleUniversalShare}
-              className="flex items-center justify-center gap-1.5 px-2.5 py-2 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+              className="h-7.5 flex items-center justify-center gap-1.5 px-2 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-md text-xs font-semibold transition-colors cursor-pointer"
               title="WhatsApp / Paylaş"
             >
               <Share2 className="w-3.5 h-3.5 shrink-0" />
@@ -2935,7 +2990,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
               type="button"
               disabled={isExportingPdf}
               onClick={handleUniversalPdfShare}
-              className="flex items-center justify-center gap-1.5 px-2.5 py-2 bg-[#EE6C4D] hover:bg-[#E05A3B] disabled:opacity-60 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+              className="h-7.5 flex items-center justify-center gap-1.5 px-2 bg-[#EE6C4D] hover:bg-[#E05A3B] disabled:opacity-60 text-white rounded-md text-xs font-semibold transition-colors cursor-pointer"
               title="Yüksek Çözünürlüklü Çok Sayfalı PDF Paylaş"
             >
               <FileText className="w-3.5 h-3.5 shrink-0" />
@@ -2957,38 +3012,74 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         </div>
       )}
 
-      {/* TOP STRIP: NEEDLE SELECTION GRID (İğne Seçimi) + Compact Sidebar/Mobile Controls Trigger */}
-      <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-1.5 sm:p-2 select-none">
-        <div className="space-y-1">
-          {Array.from({ length: Math.ceil(needleCols / 30) }).map((_, rowIndex) => {
-            const rowNeedleIndices = Array.from(
-              { length: Math.min(30, needleCols - rowIndex * 30) },
-              (_, k) => rowIndex * 30 + k
-            );
-            const rowFilled = rowNeedleIndices.filter(
-              (idx) => currentThreading[idx] ?? false
-            ).length;
-            const rowEmpty = rowNeedleIndices.length - rowFilled;
+      {/* TOP STRIP: COLLAPSIBLE NEEDLE SELECTION SUMMARY & MATRIX */}
+      <section className="bg-[#1D2432] border border-[#324056] rounded-xl px-2.5 py-1.5 select-none">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setIsTaarExpanded((v) => !v)}
+            aria-expanded={isTaarExpanded}
+            className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer py-0.5"
+          >
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0"
+              style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
+            />
+            <span
+              className="font-mono text-xs font-bold shrink-0"
+              style={{ color: currentGb?.color || '#98C1D9' }}
+            >
+              {editingGbId}
+            </span>
+            <span className="text-[#4F617B] text-xs">·</span>
+            <span className="font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
+              <span className="text-emerald-400">{filledNeedlesCount}D</span>
+              <span className="text-[#4F617B] mx-0.5">/</span>
+              <span className="text-rose-400">{needleCols - filledNeedlesCount}B</span>
+            </span>
+            <span className="text-[#4F617B] text-xs">·</span>
+            <span className="font-mono text-xs text-[#E0FBFC] tabular-nums whitespace-nowrap">
+              {needleCols} İğne
+            </span>
+            {currentGb?.threading && (
+              <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[#151B26] border border-[#324056] font-mono text-[10px] text-[#A7B7CC] truncate max-w-[140px]">
+                {currentGb.threading}
+              </span>
+            )}
+          </button>
 
-            return (
-              <div key={rowIndex} className="flex items-center gap-1 sm:gap-1.5">
-                {rowIndex === 0 ? (
-                  <div className="flex items-center gap-1 shrink-0">
-                    {/* Desktop sidebar collapse toggle */}
-                    <button
-                      type="button"
-                      onClick={() => setSidebarCollapsed((v) => !v)}
-                      className="hidden lg:flex h-6.5 w-6.5 items-center justify-center rounded-md border border-[#324056] bg-[#293241] hover:bg-[#323E52] text-[#98C1D9] cursor-pointer transition-colors"
-                      title={sidebarCollapsed ? 'Araç Panelini Göster' : 'Araç Panelini Gizle'}
-                    >
-                      {sidebarCollapsed ? (
-                        <PanelLeftOpen className="w-3.5 h-3.5" />
-                      ) : (
-                        <PanelLeftClose className="w-3.5 h-3.5" />
-                      )}
-                    </button>
+          <button
+            type="button"
+            onClick={() => setIsTaarExpanded((v) => !v)}
+            aria-expanded={isTaarExpanded}
+            className="h-7 px-2.5 rounded-lg bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-xs font-semibold text-[#E0FBFC] inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+          >
+            <span>{isTaarExpanded ? 'Taar Gizle' : 'Taar Düzenle'}</span>
+            {isTaarExpanded ? (
+              <ChevronUp className="w-3.5 h-3.5 text-[#98C1D9]" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 text-[#98C1D9]" />
+            )}
+          </button>
+        </div>
+
+        {isTaarExpanded && (
+          <div className="space-y-1 pt-2 mt-1.5 border-t border-[#253042]">
+            {Array.from({ length: Math.ceil(needleCols / 30) }).map((_, rowIndex) => {
+              const rowNeedleIndices = Array.from(
+                { length: Math.min(30, needleCols - rowIndex * 30) },
+                (_, k) => rowIndex * 30 + k
+              );
+              const rowFilled = rowNeedleIndices.filter(
+                (idx) => currentThreading[idx] ?? false
+              ).length;
+              const rowEmpty = rowNeedleIndices.length - rowFilled;
+
+              return (
+                <div key={rowIndex} className="flex items-center gap-1 sm:gap-1.5">
+                  {rowIndex === 0 ? (
                     <div
-                      className="h-8 sm:h-6.5 px-2 flex items-center gap-1.5 rounded-md border border-[#324056] bg-[#151B26] text-[11px] font-mono font-bold whitespace-nowrap shrink-0"
+                      className="h-8 sm:h-6.5 w-[50px] px-2 flex items-center justify-center gap-1.5 rounded-md border border-[#324056] bg-[#151B26] text-[11px] font-mono font-bold whitespace-nowrap shrink-0"
                       title={`Düzenlenen Tarak: ${editingGbId} (${filledNeedlesCount} Dolu / ${needleCols - filledNeedlesCount} Boş)`}
                     >
                       <span
@@ -2997,91 +3088,91 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                       />
                       <span style={{ color: currentGb?.color || '#98C1D9' }}>{editingGbId}</span>
                     </div>
-                  </div>
-                ) : (
-                  <div className="w-[46px] lg:w-[76px] shrink-0 hidden sm:block" />
-                )}
+                  ) : (
+                    <div className="w-[50px] shrink-0 hidden sm:block" />
+                  )}
 
-                <div
-                  className="grid grid-cols-10 sm:grid-cols-15 lg:grid-cols-[repeat(30,minmax(0,1fr))] gap-0.5 flex-1 min-w-0 touch-none"
-                  onPointerMove={(e) => {
-                    if (!isMouseDownRef.current) return;
-                    const elem = document.elementFromPoint(e.clientX, e.clientY);
-                    const needleBtn = elem?.closest('[data-needle-idx]');
-                    if (needleBtn) {
-                      const idx = parseInt(
-                        needleBtn.getAttribute('data-needle-idx') || '-1',
-                        10
-                      );
-                      if (
-                        idx >= 0 &&
-                        idx < needleCols &&
-                        lastDragIdxRef.current !== idx
-                      ) {
-                        lastDragIdxRef.current = idx;
-                        handleSetNeedleBatch([idx], dragTargetValRef.current);
+                  <div
+                    className="grid grid-cols-10 sm:grid-cols-15 lg:grid-cols-[repeat(30,minmax(0,1fr))] gap-0.5 flex-1 min-w-0 touch-none"
+                    onPointerMove={(e) => {
+                      if (!isMouseDownRef.current) return;
+                      const elem = document.elementFromPoint(e.clientX, e.clientY);
+                      const needleBtn = elem?.closest('[data-needle-idx]');
+                      if (needleBtn) {
+                        const idx = parseInt(
+                          needleBtn.getAttribute('data-needle-idx') || '-1',
+                          10
+                        );
+                        if (
+                          idx >= 0 &&
+                          idx < needleCols &&
+                          lastDragIdxRef.current !== idx
+                        ) {
+                          lastDragIdxRef.current = idx;
+                          handleSetNeedleBatch([idx], dragTargetValRef.current);
+                        }
                       }
-                    }
-                  }}
-                >
-                  {rowNeedleIndices.map((nIdx) => {
-                    const isThreaded = currentThreading[nIdx] ?? false;
-                    const gbColor = currentGb?.color || '#3D5A80';
-                    return (
-                      <button
-                        key={nIdx}
-                        data-needle-idx={nIdx}
-                        type="button"
-                        onPointerDown={(e) => {
-                          e.preventDefault();
-                          try {
-                            if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-                              e.currentTarget.releasePointerCapture(e.pointerId);
-                            }
-                          } catch {}
-                          isMouseDownRef.current = true;
-                          lastDragIdxRef.current = nIdx;
-                          const nextVal = !isThreaded;
-                          dragTargetValRef.current = nextVal;
-                          handleSetNeedleBatch([nIdx], nextVal);
-                        }}
-                        onPointerEnter={() => {
-                          if (
-                            isMouseDownRef.current &&
-                            lastDragIdxRef.current !== nIdx
-                          ) {
+                    }}
+                  >
+                    {rowNeedleIndices.map((nIdx) => {
+                      const isThreaded = currentThreading[nIdx] ?? false;
+                      const gbColor = currentGb?.color || '#3D5A80';
+                      return (
+                        <button
+                          key={nIdx}
+                          data-needle-idx={nIdx}
+                          type="button"
+                          onPointerDown={(e) => {
+                            e.preventDefault();
+                            try {
+                              if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                                e.currentTarget.releasePointerCapture(e.pointerId);
+                              }
+                            } catch {}
+                            isMouseDownRef.current = true;
                             lastDragIdxRef.current = nIdx;
-                            handleSetNeedleBatch([nIdx], dragTargetValRef.current);
-                          }
-                        }}
-                        className={`h-8 sm:h-6.5 flex items-center justify-center rounded-xs border text-xs sm:text-[11px] font-mono font-bold transition-colors cursor-pointer select-none touch-none tabular-nums ${
-                          isThreaded
-                            ? 'border-transparent text-white font-black'
-                            : 'bg-[#151B26] border-[#253042] text-[#7C90AA] hover:border-[#324056] hover:text-[#F1F5F9]'
-                        }`}
-                        style={{
-                          backgroundColor: isThreaded ? gbColor : undefined,
-                        }}
-                        title={`İğne ${nIdx}: ${isThreaded ? 'Dolu' : 'Boş'}`}
-                      >
-                        {nIdx}
-                      </button>
-                    );
-                  })}
-                </div>
+                            const nextVal = !isThreaded;
+                            dragTargetValRef.current = nextVal;
+                            handleSetNeedleBatch([nIdx], nextVal);
+                          }}
+                          onPointerEnter={() => {
+                            if (
+                              isMouseDownRef.current &&
+                              lastDragIdxRef.current !== nIdx
+                            ) {
+                              lastDragIdxRef.current = nIdx;
+                              handleSetNeedleBatch([nIdx], dragTargetValRef.current);
+                            }
+                          }}
+                          className={`h-8 sm:h-6.5 flex items-center justify-center rounded-xs border text-xs sm:text-[11px] font-mono font-bold transition-colors cursor-pointer select-none touch-none tabular-nums ${
+                            isThreaded
+                              ? 'border-transparent text-white font-black'
+                              : 'bg-[#151B26] border-[#253042] text-[#7C90AA] hover:border-[#324056] hover:text-[#F1F5F9]'
+                          }`}
+                          style={{
+                            backgroundColor: isThreaded ? gbColor : undefined,
+                          }}
+                          title={`İğne ${nIdx}: ${isThreaded ? 'Dolu' : 'Boş'}`}
+                        >
+                          {nIdx}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                <div
-                  className="h-8 sm:h-6.5 px-2 flex items-center justify-center gap-1 rounded-md border border-[#324056] bg-[#151B26] text-[11px] sm:text-xs font-mono font-bold whitespace-nowrap shrink-0 tabular-nums self-start lg:self-center"
-                  title={`Satır ${rowIndex + 1}: ${rowFilled} Dolu / ${rowEmpty} Boş`}
-                >
-                  <span className="text-emerald-400">{rowFilled}</span>
-                  <span className="text-[#4F617B] font-normal">/</span>
-                  <span className="text-rose-400">{rowEmpty}</span>
+                  <div
+                    className="h-8 sm:h-6.5 px-2 flex items-center justify-center gap-1 rounded-md border border-[#324056] bg-[#151B26] text-[11px] sm:text-xs font-mono font-bold whitespace-nowrap shrink-0 tabular-nums self-start lg:self-center"
+                    title={`Satır ${rowIndex + 1}: ${rowFilled} Dolu / ${rowEmpty} Boş`}
+                  >
+                    <span className="text-emerald-400">{rowFilled}</span>
+                    <span className="text-[#4F617B] font-normal">/</span>
+                    <span className="text-rose-400">{rowEmpty}</span>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* MOBILE / TABLET COMPACT CONTROLS BAR (keeps Visualization Viewport FIRST on < lg) */}
@@ -3111,14 +3202,14 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       <div className="flex flex-col lg:flex-row items-start gap-2.5">
         {/* LEFT PROFESSIONAL VERTICAL CAD TOOL BAR (Desktop lg+ only; collapsible with slim rail) */}
         {sidebarCollapsed ? (
-          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-10 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-58px)] lg:sticky lg:top-[52px]">
+          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-9 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-14px)] lg:sticky lg:top-2">
             <button
               type="button"
-              onClick={() => setSidebarCollapsed(false)}
+              onClick={toggleSidebarCollapsed}
               title="Simülasyon Araç Panelini Aç"
-              className="w-8 h-8 rounded-lg bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] flex items-center justify-center cursor-pointer transition-colors"
+              className="w-7 h-7 rounded-md bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] flex items-center justify-center cursor-pointer transition-colors"
             >
-              <PanelLeftOpen className="w-4 h-4" />
+              <PanelLeftOpen className="w-3.5 h-3.5" />
             </button>
             <span
               className="mt-4 text-[11px] font-semibold text-[#98C1D9] tracking-wide select-none"
@@ -3128,7 +3219,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
             </span>
           </aside>
         ) : (
-          <aside className="hidden lg:block lg:w-[264px] xl:w-[276px] shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-58px)] lg:sticky lg:top-[52px] overflow-y-auto">
+          <aside className="hidden lg:block lg:w-[244px] xl:w-[254px] shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-14px)] lg:sticky lg:top-2 overflow-y-auto">
             {sidebarControlsContent}
           </aside>
         )}
@@ -3154,8 +3245,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                 }}
                 className={`px-1 py-1 overflow-auto bg-transparent flex justify-center touch-pan-x touch-pan-y ${
                   isFullscreen || externalFs
-                    ? 'h-[calc(100vh-58px)] max-h-none'
-                    : 'h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px]'
+                    ? 'h-[calc(100vh-14px)] max-h-none'
+                    : 'h-[calc(100vh-120px)] lg:h-[calc(100vh-14px)] min-h-[440px]'
                 }`}
               >
                 <div

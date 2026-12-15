@@ -21,6 +21,7 @@ import {
   ArrowRight,
   X,
   Settings,
+  Crosshair,
 } from 'lucide-react';
 
 interface CommandPaletteModalProps {
@@ -112,17 +113,35 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       {
         id: 'nav-machine',
         group: 'Modüller',
-        title: 'Makine & Tel Planlayıcı',
-        subtitle: 'Makine ölçüleri, hedef tel planlama ve tarak/iplikler',
+        title: 'Makine Profili',
+        subtitle: 'Fayn, çalışma eni, RPM, enerji ve kayıtlı makineler',
         icon: <Sliders className="w-4 h-4 text-[#98C1D9]" />,
         shortcut: activeTab === 'machine' ? 'Aktif' : undefined,
         action: () => onNavigateTab('machine'),
       },
       {
+        id: 'nav-planner',
+        group: 'Modüller',
+        title: 'Hedef Tel Planlayıcı',
+        subtitle: 'Tel sayısı hedefi, çakışmasız blok planlama ve karşılaştırma',
+        icon: <Crosshair className="w-4 h-4 text-[#98C1D9]" />,
+        shortcut: activeTab === 'planner' ? 'Aktif' : undefined,
+        action: () => onNavigateTab('planner'),
+      },
+      {
+        id: 'nav-combs',
+        group: 'Modüller',
+        title: 'Tarak & İplikler',
+        subtitle: 'GB1–GB6 iplik renk paletleri, dtex, tansiyon ve profiller',
+        icon: <Layers className="w-4 h-4 text-[#98C1D9]" />,
+        shortcut: activeTab === 'combs' ? 'Aktif' : undefined,
+        action: () => onNavigateTab('combs'),
+      },
+      {
         id: 'nav-settings',
         group: 'Modüller',
         title: 'Ayarlar, Renk Paletleri & Hesap',
-        subtitle: 'Tema paletleri, okunabilirlik, hesap bilgileri ve kayıtlı desenler',
+        subtitle: 'Tema paletleri, yazı boyutu, hesap bilgileri ve destek',
         icon: <Settings className="w-4 h-4 text-[#98C1D9]" />,
         shortcut: activeTab === 'settings' ? 'Aktif' : undefined,
         action: () => onNavigateTab('settings'),

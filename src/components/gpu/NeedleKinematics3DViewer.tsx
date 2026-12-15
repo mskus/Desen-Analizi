@@ -19,19 +19,20 @@ import {
   GUIDE_BAR_IDS,
   isNeedleThreaded,
 } from './gpuUtils';
-import {
-  Play,
-  Pause,
-  SkipBack,
-  SkipForward,
-  AlertTriangle,
-  Cog,
-  Sun,
-  Moon,
-  ChevronDown,
-  ChevronUp,
-} from 'lucide-react';
+import { AlertTriangle, Cog } from 'lucide-react';
 import { getActiveCanvasColorHex } from '../../utils/themePalettes';
+
+export interface Kinematics3DViewerActions {
+  applyPreset: (preset: Kinematics3DCameraPreset) => void;
+  jumpToCourse: (courseIndex: number) => void;
+}
+
+export interface KinematicsTelemetry {
+  currentCourse: number;
+  totalCourses: number;
+  phaseLabel: string;
+  warnings: string[];
+}
 
 interface NeedleKinematics3DViewerProps {
   pattern: PatternData;
@@ -45,6 +46,8 @@ interface NeedleKinematics3DViewerProps {
   onChangeSimPrefs?: (partial: Partial<SimulationWorkspacePrefs>) => void;
   onRegisterCanvasCapture?: (getter: (() => HTMLCanvasElement | null) | null) => void;
   externalCourseStep?: number | null;
+  actionsRef?: React.MutableRefObject<Kinematics3DViewerActions | null>;
+  onTelemetryChange?: (info: KinematicsTelemetry) => void;
 }
 
 type KinematicsCameraPreset = Kinematics3DCameraPreset;
@@ -60,13 +63,14 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
   pattern,
   visibleBars,
   playbackSpeed = 1,
-  onChangePlaybackSpeed,
   repeatX = 1,
   repeatY = 2,
   simPrefs,
   onChangeSimPrefs,
   onRegisterCanvasCapture,
   externalCourseStep,
+  actionsRef,
+  onTelemetryChange,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const captureCbRef = useRef(onRegisterCanvasCapture);
@@ -89,49 +93,18 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
   const fabricWindowHeight = visibleFabricCourses * fabricPitchY;
   const rollerY = -(fabricWindowHeight + 0.65);
 
-  const [internalPlaying, setInternalPlaying] = useState(simPrefs?.kinematics3dPlaying ?? true);
-  const isPlaying = simPrefs?.kinematics3dPlaying ?? internalPlaying;
-  const setIsPlaying = (updater: boolean | ((prev: boolean) => boolean)) => {
-    const next = typeof updater === 'function' ? updater(isPlaying) : updater;
-    setInternalPlaying(next);
-    onChangeSimPrefs?.({ kinematics3dPlaying: next });
-  };
-
-  const [internalSpeed, setInternalSpeed] = useState(playbackSpeed);
-  const speed = onChangePlaybackSpeed ? playbackSpeed : internalSpeed;
-  const setSpeed = (v: number) =>
-    onChangePlaybackSpeed ? onChangePlaybackSpeed(v) : setInternalSpeed(v);
+  const isPlaying = simPrefs?.kinematics3dPlaying ?? true;
+  const speed = playbackSpeed;
   const [currentCourse, setCurrentCourse] = useState(0);
   const [phaseLabel, setPhaseLabel] = useState('1. İğne Yükselişi & Eski İlmek Açılması');
+  const yarnThicknessScale = Math.max(0.2, Math.min(2.0, simPrefs?.yarnThicknessScale ?? 0.55));
 
-  const [internalCamPreset, setInternalCamPreset] = useState<KinematicsCameraPreset>(
-    simPrefs?.kinematics3dCameraPreset ?? 'front'
-  );
-  const camPreset: KinematicsCameraPreset = simPrefs?.kinematics3dCameraPreset ?? internalCamPreset;
+  const camPreset: KinematicsCameraPreset = simPrefs?.kinematics3dCameraPreset ?? 'front';
   const setCamPreset = (val: KinematicsCameraPreset) => {
-    setInternalCamPreset(val);
     onChangeSimPrefs?.({ kinematics3dCameraPreset: val });
   };
 
-  const [internalLightBackdrop, setInternalLightBackdrop] = useState(
-    simPrefs?.kinematics3dLightBackdrop ?? false
-  );
-  const lightBackdrop = simPrefs?.kinematics3dLightBackdrop ?? internalLightBackdrop;
-  const setLightBackdrop = (updater: boolean | ((prev: boolean) => boolean)) => {
-    const next = typeof updater === 'function' ? updater(lightBackdrop) : updater;
-    setInternalLightBackdrop(next);
-    onChangeSimPrefs?.({ kinematics3dLightBackdrop: next });
-  };
-
-  const [internalDockCollapsed, setInternalDockCollapsed] = useState(
-    simPrefs?.kinematics3dDockCollapsed ?? false
-  );
-  const dockCollapsed = simPrefs?.kinematics3dDockCollapsed ?? internalDockCollapsed;
-  const setDockCollapsed = (updater: boolean | ((prev: boolean) => boolean)) => {
-    const next = typeof updater === 'function' ? updater(dockCollapsed) : updater;
-    setInternalDockCollapsed(next);
-    onChangeSimPrefs?.({ kinematics3dDockCollapsed: next });
-  };
+  const lightBackdrop = simPrefs?.kinematics3dLightBackdrop ?? false;
 
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
@@ -394,7 +367,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       repeatX: safeRx,
       repeatY: Math.max(2, Math.ceil(totalScrollCourses / Math.max(1, rows.length))),
       visibleBars: { GB1: true, GB2: true, GB3: true, GB4: true, GB5: true, GB6: true },
-      thicknessMultiplier: 1.08,
+      thicknessMultiplier: yarnThicknessScale,
       zDepthMultiplier: 1.12,
       radialSegments: gpuInfo.isSoftwareRenderer ? 4 : 6,
       pitchX: 1.0,
@@ -708,7 +681,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       disposeObject3D(scene);
       renderer.dispose();
     };
-  }, [pattern, baseNeedleSpan, safeRx, safeRy, needleSpan, visibleFabricCourses, rollerY, lightBackdrop, gpuInfo]);
+  }, [pattern, baseNeedleSpan, safeRx, safeRy, needleSpan, visibleFabricCourses, rollerY, lightBackdrop, yarnThicknessScale, gpuInfo]);
 
   const jumpToCourse = (nextCourse: number) => {
     const safe = ((nextCourse % totalCourses) + totalCourses) % totalCourses;
@@ -717,6 +690,28 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     setCurrentCourse(safe);
     setPhaseLabel(getKnittingPhaseLabel(0));
   };
+
+  useEffect(() => {
+    if (!actionsRef) return;
+    actionsRef.current = {
+      applyPreset: applyCameraPreset,
+      jumpToCourse,
+    };
+    return () => {
+      actionsRef.current = null;
+    };
+  });
+
+  const telemetryCbRef = useRef(onTelemetryChange);
+  telemetryCbRef.current = onTelemetryChange;
+  useEffect(() => {
+    telemetryCbRef.current?.({
+      currentCourse,
+      totalCourses,
+      phaseLabel,
+      warnings: clashInfo.warnings,
+    });
+  }, [currentCourse, totalCourses, phaseLabel, clashInfo.warnings]);
 
   useEffect(() => {
     if (typeof externalCourseStep === 'number' && externalCourseStep >= 1) {
@@ -732,7 +727,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
 
   if (!gpuInfo.supported || contextLost) {
     return (
-      <div className="w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-3">
+      <div className="w-full h-[calc(100vh-120px)] lg:h-[calc(100vh-14px)] min-h-[440px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-amber-400" />
         <div className="text-sm font-bold text-[#F1F5F9]">3D Canlı Örme Motoru Başlatılamadı</div>
         <p className="text-xs text-[#A7B7CC]">Tarayıcınızda 3D donanım desteği gereklidir.</p>
@@ -741,7 +736,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
   }
 
   return (
-    <div className="relative w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-transparent overflow-hidden select-none">
+    <div className="relative w-full h-[calc(100vh-120px)] lg:h-[calc(100vh-14px)] min-h-[440px] bg-transparent overflow-hidden select-none">
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* Minimal Top-Left Live Course & Phase Spec Badge */}
@@ -806,126 +801,6 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
                 <div key={idx}>{w}</div>
               ))}
             </div>
-          </div>
-        )}
-      </div>
-
-      {/* Collapsible Unified Bottom Control Dock */}
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 max-w-[96%] flex flex-col items-center">
-        <button
-          type="button"
-          onClick={() => setDockCollapsed((v) => !v)}
-          className="mb-1 px-3 py-0.5 rounded-t-lg bg-[#1D2432]/95 border border-b-0 border-[#324056] text-[10px] font-semibold text-[#A7B7CC] hover:text-[#E0FBFC] flex items-center gap-1 cursor-pointer"
-        >
-          {dockCollapsed ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-          <span>{dockCollapsed ? 'Kontrolleri Göster' : 'Kontrolleri Gizle'}</span>
-        </button>
-
-        {!dockCollapsed && (
-          <div className="flex flex-wrap items-center justify-center gap-2 bg-[#1D2432]/95 border border-[#324056] rounded-xl px-3 py-2 text-xs shadow-2xl">
-            <button
-              type="button"
-              onClick={() => {
-                setIsPlaying(false);
-                jumpToCourse(currentCourse - 1);
-              }}
-              className="p-1.5 rounded bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] cursor-pointer"
-              title="Önceki Kurs"
-            >
-              <SkipBack className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsPlaying((p) => !p)}
-              className={`px-3 py-1.5 rounded font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                isPlaying
-                  ? 'bg-[#EE6C4D] hover:bg-[#E05A3B] text-white'
-                  : 'bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC]'
-              }`}
-            >
-              {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span>{isPlaying ? 'Duraklat' : 'Oynat'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setIsPlaying(false);
-                jumpToCourse(currentCourse + 1);
-              }}
-              className="p-1.5 rounded bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] cursor-pointer"
-              title="Sonraki Kurs"
-            >
-              <SkipForward className="w-3.5 h-3.5" />
-            </button>
-
-            <input
-              type="range"
-              min={0}
-              max={Math.max(0, totalCourses - 1)}
-              value={currentCourse}
-              onChange={(e) => {
-                setIsPlaying(false);
-                jumpToCourse(parseInt(e.target.value, 10));
-              }}
-              className="w-24 sm:w-36 accent-[#98C1D9]"
-              aria-label="Kurs Konumu"
-            />
-
-            <div className="flex items-center gap-1">
-              <span className="text-[11px] text-[#7C90AA]">Hız:</span>
-              {[0.5, 1, 2, 3, 4].map((sp) => (
-                <button
-                  key={sp}
-                  type="button"
-                  onClick={() => setSpeed(sp)}
-                  className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-semibold cursor-pointer ${
-                    Math.abs(speed - sp) < 0.05
-                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                      : 'bg-[#151B26] text-[#A7B7CC] hover:text-white'
-                  }`}
-                >
-                  {sp}x
-                </button>
-              ))}
-            </div>
-
-            <span className="text-[#324056]">|</span>
-
-            <div className="flex flex-wrap items-center gap-1 text-[11px]">
-              {(
-                [
-                  ['front', 'Tam Desen'],
-                  ['knitting', 'Örme Açısı'],
-                  ['macro', 'İğne Yakın'],
-                  ['section', 'Yan Kesit'],
-                  ['top', 'Üstten'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => applyCameraPreset(id)}
-                  className={`px-2 py-1 rounded font-semibold cursor-pointer ${
-                    camPreset === id
-                      ? 'bg-[#3D5A80] text-[#E0FBFC] ring-1 ring-[#98C1D9]/50'
-                      : 'bg-[#151B26] text-[#A7B7CC] hover:bg-[#293241] hover:text-white'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setLightBackdrop((v) => !v)}
-              title={lightBackdrop ? 'Koyu Zemin' : 'Açık Teknik Zemin'}
-              className="p-1.5 rounded bg-[#293241] text-[#A7B7CC] hover:bg-[#323E52] hover:text-[#E0FBFC] cursor-pointer"
-            >
-              {lightBackdrop ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
-            </button>
           </div>
         )}
       </div>

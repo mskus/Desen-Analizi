@@ -11,6 +11,8 @@ interface PortalHeaderProps {
   userProfile: UserProfile | null;
   canEnterCad: boolean;
   onEnterCad: () => void;
+  brandName?: string;
+  logoUrl?: string;
 }
 
 export const PortalHeader: React.FC<PortalHeaderProps> = ({
@@ -22,6 +24,8 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
   userProfile,
   canEnterCad,
   onEnterCad,
+  brandName = 'WARPKNITT',
+  logoUrl,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -57,10 +61,14 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
           }}
           className="text-sm font-bold tracking-tight text-[#F1F5F9] whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#98C1D9] rounded-md px-1 py-0.5"
         >
-          <span className="w-6 h-6 rounded-md bg-[#3D5A80] border border-[#98C1D9]/35 flex items-center justify-center text-[#E0FBFC] font-mono text-[11px] font-bold">
-            WK
+          <span className="w-6 h-6 rounded-md bg-[#3D5A80] border border-[#98C1D9]/35 flex items-center justify-center text-[#E0FBFC] font-mono text-[11px] font-bold overflow-hidden">
+            {logoUrl ? (
+              <img src={logoUrl} alt={brandName} className="w-5 h-5 object-contain" />
+            ) : (
+              brandName.trim().slice(0, 2).toUpperCase() || 'WK'
+            )}
           </span>
-          <span className="tracking-wide">WARPKNITT</span>
+          <span className="tracking-wide">{brandName || 'WARPKNITT'}</span>
         </button>
 
         {/* Center: Clean Textile Portal Navigation */}

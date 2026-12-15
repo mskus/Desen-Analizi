@@ -9,6 +9,7 @@ interface ExportImportModalProps {
   mode: 'export' | 'import';
   currentPattern: PatternData;
   onImportPattern: (pattern: PatternData) => void;
+  userEmail?: string;
 }
 
 export const ExportImportModal: React.FC<ExportImportModalProps> = ({
@@ -17,6 +18,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
   mode,
   currentPattern,
   onImportPattern,
+  userEmail,
 }) => {
   const [importJsonText, setImportJsonText] = useState('');
   const [statusMessage, setStatusMessage] = useState<{
@@ -27,9 +29,14 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
   if (!isOpen) return null;
 
   const exportJson = () => {
+    const exportPayload = {
+      ...currentPattern,
+      exportedBy: userEmail || 'misafir',
+      exportedAt: new Date().toISOString(),
+    };
     const dataStr =
       'data:text/json;charset=utf-8,' +
-      encodeURIComponent(JSON.stringify(currentPattern, null, 2));
+      encodeURIComponent(JSON.stringify(exportPayload, null, 2));
     const dlAnchor = document.createElement('a');
     dlAnchor.setAttribute('href', dataStr);
     dlAnchor.setAttribute(
@@ -49,13 +56,18 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
   };
 
   const exportCsv = () => {
-    let csvContent = 'data:text/csv;charset=utf-8,Course,GB1,GB2,GB3,GB4,GB5,GB6\r\n';
-    currentPattern.rows.forEach((r) => {
-      csvContent += `${r.courseIndex},${r.GB1},${r.GB2},${r.GB3},${r.GB4},${r.GB5},${r.GB6}\r\n`;
-    });
-    const encodedUri = encodeURI(csvContent);
+    const accountLine = `# Hesap: ${userEmail || '-'}\r\n# Desen: ${currentPattern.title}\r\n`;
+    let csvContent =
+      'data:text/csv;charset=utf-8,' +
+      encodeURIComponent(
+        accountLine +
+          'Course,GB1,GB2,GB3,GB4,GB5,GB6\r\n' +
+          currentPattern.rows
+            .map((r) => `${r.courseIndex},${r.GB1},${r.GB2},${r.GB3},${r.GB4},${r.GB5},${r.GB6}`)
+            .join('\r\n')
+      );
     const dlAnchor = document.createElement('a');
-    dlAnchor.setAttribute('href', encodedUri);
+    dlAnchor.setAttribute('href', csvContent);
     dlAnchor.setAttribute(
       'download',
       `${currentPattern.title.toLowerCase().replace(/\s+/g, '_')}_tablo.csv`

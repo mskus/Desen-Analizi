@@ -926,7 +926,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
     <div className="w-full px-2 sm:px-3 py-2.5 space-y-3">
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="bg-emerald-950/95 border border-emerald-700 text-emerald-100 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 fixed top-14 right-4 z-50 shadow-xl">
+        <div className="bg-emerald-950/95 border border-emerald-700 text-emerald-100 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 fixed top-3 right-4 z-50 shadow-xl">
           <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMsg}</span>
         </div>

@@ -54,6 +54,7 @@ export type { StitchLoopMode, SkipBehaviorMode };
 interface PatternTableTabProps {
   pattern: PatternData;
   fabricWidthCm?: number;
+  userEmail?: string;
   onUpdateTableExtras?: (
     mayDensity: string,
     rackTensionRows: RackTensionRow[],
@@ -104,6 +105,7 @@ const getNextSkipBehavior = (mode: SkipBehaviorMode): SkipBehaviorMode => {
 export const PatternTableTab: React.FC<PatternTableTabProps> = ({
   pattern,
   fabricWidthCm = 410,
+  userEmail,
   onUpdateTableExtras,
 }) => {
   const initialSettings = useMemo(() => loadSavedTableSettings(), []);
@@ -1033,6 +1035,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
 
   const handleExportCsv = () => {
     const exportRows = filteredExpandedRows.length > 0 ? filteredExpandedRows : finalExpandedRows;
+    const metaLines = [`# Hesap: ${userEmail || '-'}`, `# Desen: ${pattern.title}`];
     const header = ['Kurs', 'Adim', ...displayBars].join(',');
     const lines = exportRows.map((item) => {
       const courseLabel = item.stepInCourse === 1 ? String(item.courseIndex) : '';
@@ -1043,7 +1046,9 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
         ...displayBars.map((gb) => String(item.values[gb])),
       ].join(',');
     });
-    const csvContent = 'data:text/csv;charset=utf-8,' + encodeURIComponent([header, ...lines].join('\r\n'));
+    const csvContent =
+      'data:text/csv;charset=utf-8,' +
+      encodeURIComponent([...metaLines, header, ...lines].join('\r\n'));
     const link = document.createElement('a');
     link.setAttribute('href', csvContent);
     link.setAttribute(
