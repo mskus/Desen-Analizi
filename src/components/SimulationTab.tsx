@@ -58,6 +58,8 @@ interface SimulationTabProps {
   isFullscreen?: boolean;
   fabricWidthCm?: number;
   onChangeFabricWidth?: (widthCm: number) => void;
+  externalVisibleBars?: Record<GuideBarId, boolean>;
+  onExternalVisibleBarsChange?: (next: Record<GuideBarId, boolean>) => void;
 }
 
 type SimulationDisplayMode = 'dual' | 'technical' | 'fabric';
@@ -100,6 +102,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   isFullscreen: externalFs,
   fabricWidthCm = 410,
   onChangeFabricWidth,
+  externalVisibleBars,
+  onExternalVisibleBarsChange,
 }) => {
   const simWrapperRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -201,16 +205,39 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   const [showSoftColorPicker, setShowSoftColorPicker] = useState<boolean>(false);
   const [customCoursePitch] = useState<number>(36);
 
-  const [visibleBars, setVisibleBars] = useState<Record<GuideBarId, boolean>>(
-    savedSettings.visibleBars || {
-      GB1: true,
-      GB2: true,
-      GB3: true,
-      GB4: true,
-      GB5: true,
-      GB6: true,
-    }
+  const [visibleBars, setVisibleBarsState] = useState<Record<GuideBarId, boolean>>(
+    externalVisibleBars ||
+      savedSettings.visibleBars || {
+        GB1: true,
+        GB2: true,
+        GB3: true,
+        GB4: true,
+        GB5: true,
+        GB6: true,
+      }
   );
+
+  useEffect(() => {
+    if (!externalVisibleBars) return;
+    setVisibleBarsState((prev) => {
+      const changed = ALL_GB_IDS.some((id) => prev[id] !== externalVisibleBars[id]);
+      return changed ? { ...externalVisibleBars } : prev;
+    });
+  }, [externalVisibleBars]);
+
+  const setVisibleBars: React.Dispatch<React.SetStateAction<Record<GuideBarId, boolean>>> =
+    useCallback(
+      (updater) => {
+        setVisibleBarsState((prev) => {
+          const next = typeof updater === 'function' ? updater(prev) : updater;
+          if (onExternalVisibleBarsChange) {
+            onExternalVisibleBarsChange(next);
+          }
+          return next;
+        });
+      },
+      [onExternalVisibleBarsChange]
+    );
 
   const technicalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fabricCanvasRef = useRef<HTMLCanvasElement | null>(null);

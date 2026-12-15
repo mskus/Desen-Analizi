@@ -2,14 +2,31 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Default-deny catch-all (Pillar 1 & Global Safety Net)
+    // Default-deny catch-all (Global Safety Net)
     match /{document=**} {
       allow read, write: if false;
     }
 
     // Common Security Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdminEmail() {
+      return isSignedIn() && request.auth.token.email == 'msafakkus@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSuperAdminEmail() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['super_admin', 'admin'] &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+      );
+    }
+
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\.\\-]+$');
     }
 
     function incoming() {
@@ -17,10 +34,10 @@ service cloud.firestore {
     }
 
     function isOptionalString(data, field, maxLen) {
-      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
     }
 
-    // Pattern entity validation blueprint
+    // Pattern entity validation blueprint (preserved for zero data loss)
     function isValidPattern(data) {
       return data.keys().hasAll(['id', 'authorId', 'title', 'category']) &&
         data.id is string && isValidId(data.id) &&
@@ -59,6 +76,13 @@ service cloud.firestore {
           'login_failed',
           'manual_logout',
           'forced_logout',
+          'account_registered',
+          'demo_started',
+          'demo_expired',
+          'subscription_requested',
+          'subscription_approved',
+          'role_changed',
+          'gmail_sent',
           'share_created',
           'share_opened',
           'pattern_saved',
@@ -126,55 +150,177 @@ service cloud.firestore {
         isOptionalString(data, 'reason', 200);
     }
 
-    // Shared community patterns collection (common library accessible to all users)
+    // User profile & RBAC validation
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'plan', 'status', 'permissions', 'createdAt']) &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() <= 140 &&
+        data.role in ['super_admin', 'admin', 'pro', 'starter', 'viewer', 'suspended'] &&
+        data.plan in ['demo', 'atolye', 'pro', 'kurumsal'] &&
+        data.status in ['active', 'pending', 'expired', 'suspended'] &&
+        data.permissions is map &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        isOptionalString(data, 'company', 140) &&
+        isOptionalString(data, 'phone', 40) &&
+        isOptionalString(data, 'notes', 500);
+    }
+
+    // Subscription request validation
+    function isValidSubscriptionRequest(data) {
+      return data.keys().hasAll(['id', 'email', 'fullName', 'plan', 'billingCycle', 'amountTry', 'paymentMethod', 'status', 'createdAt']) &&
+        data.id is string && isValidId(data.id) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 140 &&
+        data.plan in ['atolye', 'pro', 'kurumsal'] &&
+        data.billingCycle in ['monthly', 'yearly'] &&
+        data.amountTry is number && data.amountTry >= 0 &&
+        data.paymentMethod in ['bank_transfer', 'iyzico'] &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.createdAt is string && data.createdAt.size() <= 60;
+    }
+
+    // Demo session validation
+    function isValidDemoSession(data) {
+      return data.keys().hasAll(['clientId', 'startedAtMs', 'expiresAtMs', 'lastSeenAt']) &&
+        data.clientId is string && isValidId(data.clientId) &&
+        data.startedAtMs is number &&
+        data.expiresAtMs is number &&
+        data.expiresAtMs - data.startedAtMs <= 960000 &&
+        data.lastSeenAt is string && data.lastSeenAt.size() <= 60;
+    }
+
+    // Users & RBAC profiles
+    match /users/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidUserProfile(incoming()) && incoming().uid == userId && (
+        isAdmin() ||
+        (
+          isSignedIn() &&
+          request.auth.uid == userId &&
+          (
+            isSuperAdminEmail() ||
+            (
+              incoming().role in ['viewer', 'starter'] &&
+              incoming().status in ['pending', 'active'] &&
+              incoming().permissions.canManageUsers == false &&
+              incoming().permissions.canViewLogs == false &&
+              incoming().permissions.canDeletePatterns == false
+            )
+          )
+        )
+      );
+      allow update: if isValidUserProfile(incoming()) && incoming().uid == userId && (
+        isAdmin() ||
+        (
+          isSignedIn() &&
+          request.auth.uid == userId &&
+          incoming().role == resource.data.role &&
+          incoming().plan == resource.data.plan &&
+          incoming().status == resource.data.status &&
+          incoming().permissions == resource.data.permissions &&
+          incoming().expiresAt == resource.data.expiresAt
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Admin pre-authorized account invitations
+    match /account_invites/{inviteId} {
+      allow get: if isSignedIn();
+      allow list, create, update, delete: if isAdmin();
+    }
+
+    // Paid membership / bank transfer requests
+    match /subscription_requests/{reqId} {
+      allow create: if isValidId(reqId) &&
+                       incoming().id == reqId &&
+                       isValidSubscriptionRequest(incoming()) &&
+                       incoming().status == 'pending';
+      allow get: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow list, update, delete: if isAdmin();
+    }
+
+    // Publicly readable pricing catalog editable only by Admin
+    match /pricing_config/{docId} {
+      allow get: if docId == 'catalog';
+      allow create, update: if docId == 'catalog' && isAdmin();
+      allow delete: if false;
+    }
+
+    // Tamper-resistant 15-minute demo sessions
+    match /demo_sessions/{clientId} {
+      allow get: if isValidId(clientId);
+      allow list, delete: if isAdmin();
+      allow create: if isValidId(clientId) &&
+                       incoming().clientId == clientId &&
+                       isValidDemoSession(incoming());
+      allow update: if isValidId(clientId) &&
+                       incoming().clientId == clientId &&
+                       incoming().startedAtMs == resource.data.startedAtMs &&
+                       incoming().expiresAtMs == resource.data.expiresAtMs &&
+                       isValidDemoSession(incoming());
+    }
+
+    // Admin Gmail communication audit log
+    match /mail_logs/{logId} {
+      allow get, list, create, delete: if isAdmin();
+      allow update: if false;
+    }
+
+    // Shared community patterns collection (preserved — read allowed for demo/members, write restricted to authenticated non-demo users or admin)
     match /patterns/{patternId} {
       allow get, list: if true;
-      allow create, update: if isValidId(patternId) &&
+      allow create, update: if isSignedIn() &&
+                               isValidId(patternId) &&
                                incoming().id == patternId &&
                                isValidPattern(incoming());
-      allow delete: if isValidId(patternId);
+      allow delete: if isSignedIn() && isValidId(patternId);
     }
 
-    // Saved machine profiles collection
+    // Saved machine profiles collection (preserved)
     match /machines/{machineId} {
       allow get, list: if true;
-      allow create, update: if isValidId(machineId) &&
+      allow create, update: if isSignedIn() &&
+                               isValidId(machineId) &&
                                incoming().id == machineId &&
                                isValidSavedMachine(incoming());
-      allow delete: if isValidId(machineId);
+      allow delete: if isSignedIn() && isValidId(machineId);
     }
 
-    // Access Logs collection (Cross-device audit logs — allow list without wildcard ID check)
+    // Access Logs collection (Cross-device audit logs — preserved; read/delete restricted to Admin, create allowed for login/security telemetry)
     match /access_logs/{logId} {
-      allow get, list: if true;
-      allow create, update: if isValidId(logId) &&
-                               incoming().id == logId &&
-                               isValidAccessLog(incoming());
-      allow delete: if isValidId(logId);
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) &&
+                       incoming().id == logId &&
+                       isValidAccessLog(incoming());
+      allow update, delete: if isAdmin();
     }
 
-    // Shared Links metadata collection
+    // Shared Links metadata collection (preserved)
     match /shared_links/{linkId} {
       allow get, list: if true;
-      allow create: if isValidId(linkId) &&
+      allow create: if isSignedIn() &&
+                       isValidId(linkId) &&
                        incoming().stoken == linkId &&
                        isValidSharedLink(incoming());
-      allow delete: if isValidId(linkId);
+      allow delete: if isAdmin();
     }
 
-    // Real-time Active User Presence collection (Cross-device live online users)
+    // Real-time Active User Presence collection
     match /active_users/{userId} {
-      allow get, list: if true;
+      allow get, list: if isAdmin();
       allow create, update: if isValidId(userId) &&
                                incoming().sessionId == userId &&
                                isValidActiveUser(incoming());
       allow delete: if isValidId(userId);
     }
 
-    // Site-wide security gate epoch control (enforces cross-device forced logout without deleting patterns/settings)
+    // Site-wide security gate epoch control (admin-managed forced logout)
     match /site_security/{docId} {
       allow get: if docId == 'gate';
-      allow create, update: if docId == 'gate' && isValidSiteSecurity(incoming());
+      allow create, update: if docId == 'gate' && isAdmin() && isValidSiteSecurity(incoming());
       allow delete: if false;
     }
 

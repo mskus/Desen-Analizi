@@ -134,5 +134,139 @@ export interface PatternTableExtrasData {
   insertedStepsAfter?: Record<string, CustomTableStepSnapshot[]>;
 }
 
-export type ActiveTab = 'simulation' | 'editor' | 'library' | 'machine' | 'analysis' | 'table' | 'logs';
+export type ActiveTab = 'simulation' | 'editor' | 'library' | 'machine' | 'analysis' | 'table' | 'logs' | 'admin';
+
+export type PortalView = 'landing' | 'pricing' | 'wiki' | 'login' | 'register' | 'reset';
+
+export type UserRole = 'super_admin' | 'admin' | 'pro' | 'starter' | 'viewer' | 'suspended';
+
+export type PlanTier = 'demo' | 'atolye' | 'pro' | 'kurumsal';
+
+export type AccountStatus = 'active' | 'pending' | 'expired' | 'suspended';
+
+export interface UserPermissions {
+  canUse3D: boolean;
+  canSavePatterns: boolean;
+  canDeletePatterns: boolean;
+  canManageMachines: boolean;
+  canExport: boolean;
+  canViewLogs: boolean;
+  canManageUsers: boolean;
+}
+
+export interface UserProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  company?: string;
+  phone?: string;
+  photoURL?: string;
+  emailVerified: boolean;
+  role: UserRole;
+  plan: PlanTier;
+  status: AccountStatus;
+  permissions: UserPermissions;
+  createdAt: string;
+  updatedAt?: string;
+  lastLoginAt?: string;
+  expiresAt?: string | null;
+  authProvider?: 'google' | 'password';
+  notes?: string;
+}
+
+export interface AccountInvite {
+  id: string;
+  email: string;
+  displayName?: string;
+  company?: string;
+  role: UserRole;
+  plan: PlanTier;
+  durationDays: number;
+  permissions: UserPermissions;
+  invitedBy: string;
+  createdAt: string;
+  claimed?: boolean;
+  claimedAt?: string;
+}
+
+export interface SubscriptionRequest {
+  id: string;
+  uid?: string;
+  email: string;
+  fullName: string;
+  company?: string;
+  phone?: string;
+  plan: PlanTier;
+  billingCycle: 'monthly' | 'yearly';
+  amountTry: number;
+  paymentMethod: 'bank_transfer' | 'iyzico';
+  referenceNote?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  processedAt?: string;
+  processedBy?: string;
+  adminNote?: string;
+}
+
+export interface PricingTierConfig {
+  id: PlanTier;
+  name: string;
+  audience: string;
+  monthlyPriceTry: number;
+  yearlyPriceTry: number;
+  highlighted?: boolean;
+  limits: {
+    gpu2D: string;
+    threeDViewer: string;
+    kinematics3D: string;
+    cloudPatterns: string;
+    machineProfiles: string;
+    exports: string;
+    teamSeats: string;
+  };
+  features: string[];
+}
+
+export interface PricingCatalog {
+  tiers: PricingTierConfig[];
+  bankName: string;
+  iban: string;
+  accountHolder: string;
+  supportEmail: string;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface DemoSession {
+  clientId: string;
+  startedAtMs: number;
+  expiresAtMs: number;
+  lastSeenAt: string;
+  userAgent?: string;
+  gpuRenderer?: string;
+  convertedUserId?: string;
+}
+
+export interface MailLogRecord {
+  id: string;
+  to: string;
+  subject: string;
+  templateType: 'invite' | 'activation' | 'role_update' | 'security_alert' | 'custom';
+  sentBy: string;
+  sentAt: string;
+  gmailMessageId?: string;
+  summary?: string;
+}
+
+export interface GmailMessageSummary {
+  id: string;
+  threadId: string;
+  from: string;
+  to: string;
+  subject: string;
+  date: string;
+  snippet: string;
+  labelIds?: string[];
+}
+
 

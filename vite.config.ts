@@ -18,6 +18,7 @@ export default defineConfig(() => {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
             if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'vendor-firebase';
+            if (id.includes('/three/')) return 'vendor-three';
             if (id.includes('/recharts/') || id.includes('/d3-')) return 'vendor-charts';
             if (id.includes('/jspdf/')) return 'vendor-pdf';
             if (id.includes('/lucide-react/')) return 'vendor-icons';

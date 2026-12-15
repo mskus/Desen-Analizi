@@ -13,7 +13,7 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 // Minimum forced-logout epoch for this security rollout.
 // Any existing browser session without a valid auth token at or above this epoch
 // is automatically logged out and has its cookies/caches cleaned on load.
-export const MIN_SITE_AUTH_EPOCH = 2026121401;
+export const MIN_SITE_AUTH_EPOCH = 2026121501;
 
 const SITE_AUTH_SALT = 'warpknitt_gate_v2::';
 // Salted SHA-256 digest of the configured site access passcode

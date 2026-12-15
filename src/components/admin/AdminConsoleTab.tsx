@@ -1,0 +1,1475 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AccountInvite,
+  DemoSession,
+  GmailMessageSummary,
+  MailLogRecord,
+  PlanTier,
+  PricingCatalog,
+  SubscriptionRequest,
+  UserPermissions,
+  UserProfile,
+  UserRole,
+} from '../../types';
+import {
+  connectAdminGmailAccount,
+  getDefaultPermissionsForRole,
+  getGmailAccessToken,
+  getGmailConnectedEmail,
+} from '../../services/authService';
+import {
+  fetchRecentGmailMessages,
+  generateEmailTemplate,
+  GmailAuthExpiredError,
+  sendGmailNotification,
+  subscribeToMailLogs,
+} from '../../services/gmailService';
+import {
+  adminCreateAccountInvite,
+  adminDeleteAccountInvite,
+  adminProcessSubscriptionRequest,
+  adminUpdateUserProfile,
+  savePricingCatalog,
+  subscribeToAccountInvites,
+  subscribeToAllUsers,
+  subscribeToDemoSessions,
+  subscribeToSubscriptionRequests,
+} from '../../services/membershipService';
+import { logActivityEvent } from '../../services/loggingService';
+import { AccessLogsTab } from '../AccessLogsTab';
+import {
+  Users,
+  Mail,
+  CreditCard,
+  Activity,
+  ShieldCheck,
+  UserPlus,
+  Search,
+  Send,
+  RefreshCw,
+  Check,
+  X,
+  Trash2,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Save,
+} from 'lucide-react';
+
+interface AdminConsoleTabProps {
+  currentProfile: UserProfile;
+  pricingCatalog: PricingCatalog;
+  onSelectPatternById?: (patternId: string) => void;
+  onForceLogoutAll?: () => Promise<void>;
+}
+
+type AdminSection = 'users' | 'gmail' | 'billing' | 'logs';
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  super_admin: 'Süper Yönetici',
+  admin: 'Yönetici',
+  pro: 'Pro Tasarımcı',
+  starter: 'Atölye Üyesi',
+  viewer: 'İzleyici (Salt Okunur)',
+  suspended: 'Askıya Alınmış',
+};
+
+const PLAN_LABELS: Record<PlanTier, string> = {
+  demo: 'Demo',
+  atolye: 'Atölye',
+  pro: 'Profesyonel 3D CAD',
+  kurumsal: 'Kurumsal Fabrika',
+};
+
+const PERMISSION_LABELS: { key: keyof UserPermissions; label: string }[] = [
+  { key: 'canUse3D', label: '3D GPU Motoru' },
+  { key: 'canSavePatterns', label: 'Desen Kaydet' },
+  { key: 'canDeletePatterns', label: 'Desen Sil' },
+  { key: 'canManageMachines', label: 'Makine Ayarı' },
+  { key: 'canExport', label: 'PDF / CSV İndir' },
+  { key: 'canViewLogs', label: 'Logları Gör' },
+  { key: 'canManageUsers', label: 'Kullanıcı Yönet' },
+];
+
+export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
+  currentProfile,
+  pricingCatalog,
+  onSelectPatternById,
+  onForceLogoutAll,
+}) => {
+  const [section, setSection] = useState<AdminSection>('users');
+
+  // Firestore Admin Collections
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [invites, setInvites] = useState<AccountInvite[]>([]);
+  const [requests, setRequests] = useState<SubscriptionRequest[]>([]);
+  const [demoSessions, setDemoSessions] = useState<DemoSession[]>([]);
+  const [mailLogs, setMailLogs] = useState<MailLogRecord[]>([]);
+
+  // Users search/edit state
+  const [userSearch, setUserSearch] = useState('');
+  const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
+  const [savingUser, setSavingUser] = useState(false);
+
+  // Invite form state
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteName, setInviteName] = useState('');
+  const [inviteCompany, setInviteCompany] = useState('');
+  const [inviteRole, setInviteRole] = useState<UserRole>('pro');
+  const [invitePlan, setInvitePlan] = useState<PlanTier>('pro');
+  const [inviteDays, setInviteDays] = useState<number>(365);
+  const [creatingInvite, setCreatingInvite] = useState(false);
+
+  // Gmail API state (in-memory token only)
+  const [gmailToken, setGmailToken] = useState<string | null>(() => getGmailAccessToken());
+  const [gmailEmail, setGmailEmail] = useState<string | null>(() => getGmailConnectedEmail());
+  const [connectingGmail, setConnectingGmail] = useState(false);
+  const [gmailMessages, setGmailMessages] = useState<GmailMessageSummary[]>([]);
+  const [loadingGmailInbox, setLoadingGmailInbox] = useState(false);
+  const [gmailSearch, setGmailSearch] = useState('');
+  const [gmailNotice, setGmailNotice] = useState<string | null>(null);
+  const [gmailError, setGmailError] = useState<string | null>(null);
+
+  // Gmail composer + mandatory confirmation modal
+  const [mailTo, setMailTo] = useState('');
+  const [mailSubject, setMailSubject] = useState('');
+  const [mailBody, setMailBody] = useState('');
+  const [mailTemplateType, setMailTemplateType] = useState<MailLogRecord['templateType']>('activation');
+  const [confirmSendOpen, setConfirmSendOpen] = useState(false);
+  const [sendingMail, setSendingMail] = useState(false);
+
+  // Pricing catalog draft editor
+  const [catalogDraft, setCatalogDraft] = useState<PricingCatalog>(pricingCatalog);
+  const [savingCatalog, setSavingCatalog] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCatalogDraft(pricingCatalog);
+  }, [pricingCatalog]);
+
+  useEffect(() => {
+    const unsubUsers = subscribeToAllUsers(setUsers);
+    const unsubInvites = subscribeToAccountInvites(setInvites);
+    const unsubReqs = subscribeToSubscriptionRequests(setRequests);
+    const unsubDemos = subscribeToDemoSessions(setDemoSessions);
+    const unsubMails = subscribeToMailLogs(setMailLogs);
+    return () => {
+      unsubUsers();
+      unsubInvites();
+      unsubReqs();
+      unsubDemos();
+      unsubMails();
+    };
+  }, []);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg(null), 4000);
+  };
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter(
+      (u) =>
+        u.email.toLowerCase().includes(q) ||
+        u.displayName.toLowerCase().includes(q) ||
+        (u.company || '').toLowerCase().includes(q) ||
+        u.role.toLowerCase().includes(q)
+    );
+  }, [users, userSearch]);
+
+  const pendingReqCount = requests.filter((r) => r.status === 'pending').length;
+
+  const handleSaveUserEdits = async () => {
+    if (!editingUser) return;
+    setSavingUser(true);
+    try {
+      await adminUpdateUserProfile(editingUser.uid, {
+        role: editingUser.role,
+        plan: editingUser.plan,
+        status: editingUser.status,
+        permissions: editingUser.permissions,
+        expiresAt: editingUser.expiresAt || null,
+        notes: editingUser.notes || '',
+      });
+      logActivityEvent({
+        type: 'role_changed',
+        actionTitle: 'Kullanıcı Yetkisi Güncellendi',
+        details: `${editingUser.email} → Rol: ${ROLE_LABELS[editingUser.role]} · Paket: ${PLAN_LABELS[editingUser.plan]} · Durum: ${editingUser.status}`,
+        tabName: 'Yönetici Paneli',
+        updatePresence: false,
+      }).catch(() => {});
+      showToast(`${editingUser.email} yetkileri kaydedildi.`);
+
+      // Prepare optional Gmail role notification
+      const tpl = generateEmailTemplate('role_update', {
+        recipientName: editingUser.displayName,
+        planLabel: PLAN_LABELS[editingUser.plan],
+        roleLabel: ROLE_LABELS[editingUser.role],
+      });
+      setMailTo(editingUser.email);
+      setMailTemplateType('role_update');
+      setMailSubject(tpl.subject);
+      setMailBody(tpl.bodyText);
+      setEditingUser(null);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Yetki güncellenemedi.');
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const handleCreateInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = inviteEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      showToast('Geçerli bir davet e-posta adresi girin.');
+      return;
+    }
+    setCreatingInvite(true);
+    try {
+      await adminCreateAccountInvite({
+        email: cleanEmail,
+        displayName: inviteName.trim(),
+        company: inviteCompany.trim(),
+        role: inviteRole,
+        plan: invitePlan,
+        durationDays: inviteDays,
+        permissions: getDefaultPermissionsForRole(inviteRole),
+        invitedBy: currentProfile.email,
+      });
+      const tpl = generateEmailTemplate('invite', {
+        recipientName: inviteName.trim() || cleanEmail,
+        planLabel: PLAN_LABELS[invitePlan],
+        roleLabel: ROLE_LABELS[inviteRole],
+      });
+      setMailTo(cleanEmail);
+      setMailTemplateType('invite');
+      setMailSubject(tpl.subject);
+      setMailBody(tpl.bodyText);
+
+      setInviteEmail('');
+      setInviteName('');
+      setInviteCompany('');
+      showToast(`${cleanEmail} için ön yetkilendirme daveti kaydedildi. Gmail Merkezinden davet maili gönderebilirsiniz.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Davet oluşturulamadı.');
+    } finally {
+      setCreatingInvite(false);
+    }
+  };
+
+  const handleConnectGmail = async () => {
+    setConnectingGmail(true);
+    setGmailError(null);
+    setGmailNotice(null);
+    try {
+      const { email, accessToken } = await connectAdminGmailAccount();
+      setGmailToken(accessToken);
+      setGmailEmail(email);
+      setGmailNotice(`Gmail bağlantısı aktif: ${email}`);
+      await loadGmailMessages(accessToken, gmailSearch);
+    } catch (err) {
+      setGmailError(
+        err instanceof Error ? err.message : 'Gmail bağlantısı kurulamadı. Lütfen açılır pencereye izin verin.'
+      );
+    } finally {
+      setConnectingGmail(false);
+    }
+  };
+
+  const loadGmailMessages = async (tokenOverride?: string | null, q = '') => {
+    const activeToken = tokenOverride ?? gmailToken;
+    if (!activeToken) return;
+    setLoadingGmailInbox(true);
+    setGmailError(null);
+    try {
+      const list = await fetchRecentGmailMessages(activeToken, q, 15);
+      setGmailMessages(list);
+    } catch (err) {
+      if (err instanceof GmailAuthExpiredError) {
+        setGmailToken(null);
+        setGmailEmail(null);
+        setGmailError(err.message);
+      } else {
+        setGmailError(err instanceof Error ? err.message : 'Gmail mesajları alınamadı.');
+      }
+    } finally {
+      setLoadingGmailInbox(false);
+    }
+  };
+
+  const handleConfirmAndSendGmail = async () => {
+    if (!gmailToken) {
+      setConfirmSendOpen(false);
+      setGmailError('Mail göndermek için önce Gmail hesabınızı bağlayın.');
+      return;
+    }
+    setSendingMail(true);
+    setGmailError(null);
+    setGmailNotice(null);
+    try {
+      await sendGmailNotification(gmailToken, gmailEmail || currentProfile.email, {
+        to: mailTo,
+        subject: mailSubject,
+        bodyText: mailBody,
+        templateType: mailTemplateType,
+      });
+      logActivityEvent({
+        type: 'gmail_sent',
+        actionTitle: 'Yönetici Gmail Bildirimi Gönderdi',
+        details: `Alıcı: ${mailTo} · Konu: ${mailSubject}`,
+        tabName: 'Gmail Merkezi',
+        updatePresence: false,
+      }).catch(() => {});
+      setConfirmSendOpen(false);
+      setGmailNotice(`E-posta ${mailTo} adresine başarıyla gönderildi.`);
+      await loadGmailMessages(gmailToken, gmailSearch);
+    } catch (err) {
+      setConfirmSendOpen(false);
+      if (err instanceof GmailAuthExpiredError) {
+        setGmailToken(null);
+        setGmailEmail(null);
+      }
+      setGmailError(err instanceof Error ? err.message : 'Gmail gönderimi başarısız oldu.');
+    } finally {
+      setSendingMail(false);
+    }
+  };
+
+  const handleProcessRequest = async (
+    req: SubscriptionRequest,
+    decision: 'approved' | 'rejected'
+  ) => {
+    try {
+      const matchedUser = users.find((u) => u.email.toLowerCase() === req.email.toLowerCase());
+      const { expiresAtIso } = await adminProcessSubscriptionRequest({
+        request: req,
+        decision,
+        adminEmail: currentProfile.email,
+        matchedUserUid: matchedUser?.uid,
+      });
+
+      logActivityEvent({
+        type: 'subscription_approved',
+        actionTitle:
+          decision === 'approved' ? 'Üyelik Talebi Onaylandı' : 'Üyelik Talebi Reddedildi',
+        details: `${req.email} · ${PLAN_LABELS[req.plan]} (${req.billingCycle === 'yearly' ? 'Yıllık' : 'Aylık'})`,
+        tabName: 'Yönetici Paneli',
+        updatePresence: false,
+      }).catch(() => {});
+
+      if (decision === 'approved') {
+        const tpl = generateEmailTemplate('activation', {
+          recipientName: req.fullName,
+          planLabel: PLAN_LABELS[req.plan],
+          roleLabel: req.plan === 'atolye' ? 'Atölye Üyesi' : 'Pro Tasarımcı',
+          expiresAtText: expiresAtIso ? new Date(expiresAtIso).toLocaleDateString('tr-TR') : undefined,
+        });
+        setMailTo(req.email);
+        setMailTemplateType('activation');
+        setMailSubject(tpl.subject);
+        setMailBody(tpl.bodyText);
+        showToast(`${req.email} aboneliği aktifleştirildi! Gmail sekmesinden aktivasyon maili gönderebilirsiniz.`);
+      } else {
+        showToast(`${req.email} başvurusu reddedildi.`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Talep işlenemedi.');
+    }
+  };
+
+  const handleSavePricing = async () => {
+    setSavingCatalog(true);
+    try {
+      await savePricingCatalog(catalogDraft, currentProfile.email);
+      showToast('Paket fiyatları ve Havale/EFT banka bilgileri güncellendi.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Fiyat kataloğu kaydedilemedi.');
+    } finally {
+      setSavingCatalog(false);
+    }
+  };
+
+  const applyTemplate = (type: MailLogRecord['templateType']) => {
+    const matched = users.find((u) => u.email.toLowerCase() === mailTo.trim().toLowerCase());
+    const tpl = generateEmailTemplate(type, {
+      recipientName: matched?.displayName || 'Değerli Kullanıcı',
+      planLabel: matched ? PLAN_LABELS[matched.plan] : 'Profesyonel 3D CAD',
+      roleLabel: matched ? ROLE_LABELS[matched.role] : 'Pro Tasarımcı',
+    });
+    setMailTemplateType(type);
+    setMailSubject(tpl.subject);
+    setMailBody(tpl.bodyText);
+  };
+
+  return (
+    <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-5 space-y-5">
+      {/* Top Admin Header */}
+      <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.16em] text-emerald-400 font-semibold">
+            <ShieldCheck className="w-4 h-4" />
+            <span>YÖNETİCİ KONSOLU · YETKİLENDİRME &amp; GMAIL ALTYAPISI</span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-bold text-white mt-1">
+            Hesap Yönetimi, Üyelik Onayları ve Kurumsal Mail Merkezi
+          </h1>
+          <p className="text-xs text-slate-400 mt-1 font-mono">
+            Aktif Yönetici: {currentProfile.email} · {users.length} kayıtlı hesap · {pendingReqCount} bekleyen ödeme talebi
+          </p>
+        </div>
+
+        {/* Section Switcher */}
+        <div className="flex flex-wrap items-center gap-1.5 bg-[#0B1120] border border-slate-800 p-1 rounded-lg">
+          <button
+            type="button"
+            onClick={() => setSection('users')}
+            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+              section === 'users' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Kullanıcılar &amp; Yetki ({users.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection('gmail')}
+            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+              section === 'gmail' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Mail className="w-3.5 h-3.5" />
+            <span>Gmail Merkezi</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection('billing')}
+            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+              section === 'billing' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <CreditCard className="w-3.5 h-3.5" />
+            <span>Ödeme &amp; Fiyatlar {pendingReqCount > 0 ? `(${pendingReqCount})` : ''}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection('logs')}
+            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+              section === 'logs' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5" />
+            <span>Demo &amp; Canlı Loglar</span>
+          </button>
+        </div>
+      </div>
+
+      {toastMsg && (
+        <div className="bg-emerald-950/80 border border-emerald-700 text-emerald-100 px-4 py-2.5 rounded-lg text-xs font-semibold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {/* SECTION 1: USERS & RBAC AUTHORIZATION */}
+      {section === 'users' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          {/* Left 8 cols: Registered Users Table */}
+          <div className="xl:col-span-8 bg-[#0F172A] border border-slate-800 rounded-xl overflow-hidden">
+            <div className="p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="text-sm font-bold text-white">Kayıtlı Kullanıcılar ve Yetki Matrisi</h2>
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="E-posta, ad veya firma ara..."
+                  className="w-full bg-[#0B1120] border border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-[#0B1120] border-b border-slate-800 text-slate-400">
+                    <th className="py-2.5 px-4 font-semibold">Kullanıcı</th>
+                    <th className="py-2.5 px-3 font-semibold">Rol</th>
+                    <th className="py-2.5 px-3 font-semibold">Paket</th>
+                    <th className="py-2.5 px-3 font-semibold">Durum</th>
+                    <th className="py-2.5 px-3 font-semibold">Bitiş</th>
+                    <th className="py-2.5 px-4 font-semibold text-right">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/80">
+                  {filteredUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                        Henüz eşleşen kullanıcı bulunmuyor.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredUsers.map((u) => (
+                      <tr key={u.uid} className="hover:bg-slate-800/35">
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-white">{u.displayName}</div>
+                          <div className="font-mono text-[11px] text-slate-400">{u.email}</div>
+                          {u.company && (
+                            <div className="text-[11px] text-slate-500">{u.company}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 font-medium text-slate-200">
+                          {ROLE_LABELS[u.role]}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-sky-400">
+                          {PLAN_LABELS[u.plan]}
+                        </td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded font-mono text-[11px] font-semibold ${
+                              u.status === 'active'
+                                ? 'bg-emerald-950/70 text-emerald-400 border border-emerald-800/70'
+                                : u.status === 'pending'
+                                ? 'bg-amber-950/70 text-amber-300 border border-amber-800/70'
+                                : 'bg-rose-950/70 text-rose-300 border border-rose-800/70'
+                            }`}
+                          >
+                            {u.status === 'active'
+                              ? 'Aktif'
+                              : u.status === 'pending'
+                              ? 'Onay Bekliyor'
+                              : u.status === 'expired'
+                              ? 'Süresi Doldu'
+                              : 'Askıda'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 font-mono text-slate-400 tabular-nums">
+                          {u.expiresAt
+                            ? new Date(u.expiresAt).toLocaleDateString('tr-TR')
+                            : 'Sınırsız'}
+                        </td>
+                        <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setEditingUser({ ...u })}
+                            className="px-2.5 py-1 rounded bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 font-semibold cursor-pointer"
+                          >
+                            Yetkilendir
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMailTo(u.email);
+                              const tpl = generateEmailTemplate('activation', {
+                                recipientName: u.displayName,
+                                planLabel: PLAN_LABELS[u.plan],
+                                roleLabel: ROLE_LABELS[u.role],
+                              });
+                              setMailTemplateType('activation');
+                              setMailSubject(tpl.subject);
+                              setMailBody(tpl.bodyText);
+                              setSection('gmail');
+                            }}
+                            className="px-2 py-1 rounded bg-[#0B1120] hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
+                            title="Gmail ile E-posta Gönder"
+                          >
+                            <Mail className="w-3.5 h-3.5 inline" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Inline User Permission Editor Drawer */}
+            {editingUser && (
+              <div className="p-5 border-t border-sky-500/40 bg-[#0B1120] space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-mono text-sky-400 font-semibold">
+                      YETKİ VE LİSANS DÜZENLEYİCİ
+                    </div>
+                    <div className="text-sm font-bold text-white">
+                      {editingUser.displayName} ({editingUser.email})
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditingUser(null)}
+                    className="p-1.5 rounded bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                  <div>
+                    <label className="block text-slate-400 mb-1">Rol</label>
+                    <select
+                      value={editingUser.role}
+                      onChange={(e) => {
+                        const nextRole = e.target.value as UserRole;
+                        setEditingUser({
+                          ...editingUser,
+                          role: nextRole,
+                          permissions: getDefaultPermissionsForRole(nextRole),
+                        });
+                      }}
+                      className="w-full bg-[#0F172A] border border-slate-700 rounded-lg px-2.5 py-2 text-white"
+                    >
+                      {Object.entries(ROLE_LABELS).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Paket</label>
+                    <select
+                      value={editingUser.plan}
+                      onChange={(e) =>
+                        setEditingUser({ ...editingUser, plan: e.target.value as PlanTier })
+                      }
+                      className="w-full bg-[#0F172A] border border-slate-700 rounded-lg px-2.5 py-2 text-white"
+                    >
+                      {Object.entries(PLAN_LABELS).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Durum</label>
+                    <select
+                      value={editingUser.status}
+                      onChange={(e) =>
+                        setEditingUser({
+                          ...editingUser,
+                          status: e.target.value as UserProfile['status'],
+                        })
+                      }
+                      className="w-full bg-[#0F172A] border border-slate-700 rounded-lg px-2.5 py-2 text-white"
+                    >
+                      <option value="active">Aktif</option>
+                      <option value="pending">Onay Bekliyor</option>
+                      <option value="expired">Süresi Doldu</option>
+                      <option value="suspended">Askıya Alındı</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Hızlı Süre Ata</label>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingUser({
+                            ...editingUser,
+                            status: 'active',
+                            expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
+                          })
+                        }
+                        className="flex-1 py-2 rounded bg-[#0F172A] hover:bg-slate-800 border border-slate-700 text-slate-200 font-mono cursor-pointer"
+                      >
+                        +30g
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingUser({
+                            ...editingUser,
+                            status: 'active',
+                            expiresAt: new Date(Date.now() + 365 * 86400000).toISOString(),
+                          })
+                        }
+                        className="flex-1 py-2 rounded bg-[#0F172A] hover:bg-slate-800 border border-slate-700 text-slate-200 font-mono cursor-pointer"
+                      >
+                        +1Y
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingUser({ ...editingUser, status: 'active', expiresAt: null })
+                        }
+                        className="flex-1 py-2 rounded bg-[#0F172A] hover:bg-slate-800 border border-slate-700 text-emerald-300 font-mono cursor-pointer"
+                      >
+                        ∞
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-xs text-slate-400 mb-2">Modül İzin Anahtarları</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {PERMISSION_LABELS.map((perm) => {
+                      const enabled = Boolean(editingUser.permissions?.[perm.key]);
+                      return (
+                        <label
+                          key={perm.key}
+                          className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer ${
+                            enabled
+                              ? 'bg-sky-950/40 border-sky-700/70 text-sky-100'
+                              : 'bg-[#0F172A] border-slate-800 text-slate-400'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={enabled}
+                            onChange={(e) =>
+                              setEditingUser({
+                                ...editingUser,
+                                permissions: {
+                                  ...editingUser.permissions,
+                                  [perm.key]: e.target.checked,
+                                },
+                              })
+                            }
+                            className="accent-sky-500"
+                          />
+                          <span>{perm.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingUser(null)}
+                    className="px-3.5 py-2 rounded-lg bg-[#0F172A] border border-slate-700 text-xs text-slate-300 cursor-pointer"
+                  >
+                    Vazgeç
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingUser}
+                    onClick={handleSaveUserEdits}
+                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {savingUser ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>Yetkileri Kaydet</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Right 4 cols: Pre-authorized Account Invite Creator */}
+          <div className="xl:col-span-4 space-y-5">
+            <form
+              onSubmit={handleCreateInvite}
+              className="bg-[#0F172A] border border-slate-800 rounded-xl p-5 space-y-3.5"
+            >
+              <div className="flex items-center gap-2 text-sm font-bold text-white">
+                <UserPlus className="w-4 h-4 text-sky-400" />
+                <span>Yeni Hesap Davet &amp; Ön Yetkilendirme</span>
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Önceden yetkilendirdiğiniz e-posta adresiyle kayıt olan kullanıcı otomatik olarak seçtiğiniz rol ve paketle aktif olur.
+              </p>
+
+              <div className="space-y-2.5 text-xs">
+                <input
+                  type="email"
+                  required
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="Davet edilecek e-posta *"
+                  className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                />
+                <input
+                  type="text"
+                  value={inviteName}
+                  onChange={(e) => setInviteName(e.target.value)}
+                  placeholder="Ad Soyad"
+                  className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                />
+                <input
+                  type="text"
+                  value={inviteCompany}
+                  onChange={(e) => setInviteCompany(e.target.value)}
+                  placeholder="Firma / Departman"
+                  className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={inviteRole}
+                    onChange={(e) => setInviteRole(e.target.value as UserRole)}
+                    className="bg-[#0B1120] border border-slate-700 rounded-lg px-2.5 py-2 text-white"
+                  >
+                    <option value="pro">Pro Tasarımcı</option>
+                    <option value="starter">Atölye Üyesi</option>
+                    <option value="viewer">İzleyici</option>
+                  </select>
+                  <select
+                    value={invitePlan}
+                    onChange={(e) => setInvitePlan(e.target.value as PlanTier)}
+                    className="bg-[#0B1120] border border-slate-700 rounded-lg px-2.5 py-2 text-white"
+                  >
+                    <option value="pro">Profesyonel 3D</option>
+                    <option value="atolye">Atölye</option>
+                    <option value="kurumsal">Kurumsal</option>
+                  </select>
+                </div>
+                <select
+                  value={inviteDays}
+                  onChange={(e) => setInviteDays(Number(e.target.value))}
+                  className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-2.5 py-2 text-white"
+                >
+                  <option value={30}>30 Günlük Lisans</option>
+                  <option value={90}>90 Günlük Lisans</option>
+                  <option value={365}>1 Yıllık Lisans</option>
+                  <option value={0}>Süresiz</option>
+                </select>
+              </div>
+
+              <button
+                type="submit"
+                disabled={creatingInvite}
+                className="w-full py-2.5 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {creatingInvite && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Ön Yetkilendirme Kaydet</span>
+              </button>
+            </form>
+
+            {/* Active Invites List */}
+            <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-4 space-y-3">
+              <div className="text-xs font-bold text-white">
+                Tanımlı Hesap Davetleri ({invites.length})
+              </div>
+              {invites.length === 0 ? (
+                <div className="text-xs text-slate-500">Henüz tanımlı davet yok.</div>
+              ) : (
+                <div className="space-y-2 max-h-60 overflow-y-auto">
+                  {invites.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="p-2.5 rounded-lg bg-[#0B1120] border border-slate-800 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono text-white truncate">{inv.email}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {ROLE_LABELS[inv.role]} · {PLAN_LABELS[inv.plan]}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const tpl = generateEmailTemplate('invite', {
+                              recipientName: inv.displayName || inv.email,
+                              planLabel: PLAN_LABELS[inv.plan],
+                              roleLabel: ROLE_LABELS[inv.role],
+                            });
+                            setMailTo(inv.email);
+                            setMailTemplateType('invite');
+                            setMailSubject(tpl.subject);
+                            setMailBody(tpl.bodyText);
+                            setSection('gmail');
+                          }}
+                          className="p-1.5 rounded bg-sky-600/20 text-sky-300 hover:bg-sky-600/30 cursor-pointer"
+                          title="Gmail ile Davet Gönder"
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => adminDeleteAccountInvite(inv.id)}
+                          className="p-1.5 rounded bg-rose-950/60 text-rose-400 hover:text-rose-300 cursor-pointer"
+                          title="Daveti Sil"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 2: GMAIL MAIL INFRASTRUCTURE CENTER */}
+      {section === 'gmail' && (
+        <div className="space-y-5">
+          {!gmailToken ? (
+            <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-8 max-w-2xl mx-auto text-center space-y-5">
+              <div className="w-12 h-12 rounded-xl bg-sky-600/20 border border-sky-500/40 flex items-center justify-center mx-auto text-sky-400">
+                <Mail className="w-6 h-6" />
+              </div>
+              <div className="space-y-2">
+                <h2 className="text-xl font-bold text-white">
+                  Yönetici Gmail Mail Altyapısını Bağlayın
+                </h2>
+                <p className="text-sm text-slate-300 leading-relaxed">
+                  Google hesabınızla Gmail bağlantısını kurduğunuzda; yeni hesap davetlerini, üyelik/havale aktivasyon onaylarını ve güvenlik uyarılarını doğrudan kurumsal Gmail adresinizden gönderebilir ve gelen destek/ödeme mesajlarını buradan görüntüleyebilirsiniz.
+                </p>
+                <p className="text-xs text-slate-400">
+                  Güvenlik: Erişim belirteci tarayıcı diski veya çerezlere asla yazılmaz, yalnızca bu oturumun belleğinde tutulur ve her gönderim öncesi sizden açık onay istenir.
+                </p>
+              </div>
+              {gmailError && (
+                <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-200 text-xs text-left">
+                  {gmailError}
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={connectingGmail}
+                onClick={handleConnectGmail}
+                className="mx-auto h-11 px-6 rounded-lg bg-white hover:bg-slate-100 text-[#1f1f1f] font-semibold text-sm flex items-center justify-center gap-3 cursor-pointer"
+              >
+                {connectingGmail ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-sky-600" />
+                ) : (
+                  <svg viewBox="0 0 48 48" className="w-5 h-5 block" aria-hidden="true">
+                    <path
+                      fill="#EA4335"
+                      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                    />
+                    <path
+                      fill="#4285F4"
+                      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l7.98-6.19C6.51 42.62 14.62 48 24 48z"
+                    />
+                  </svg>
+                )}
+                <span>Google ile Gmail Bağlantısını Kur</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              {/* Composer */}
+              <div className="xl:col-span-6 bg-[#0F172A] border border-slate-800 rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                  <div>
+                    <div className="text-xs font-mono text-emerald-400 font-semibold">
+                      BAĞLI GMAIL: {gmailEmail || currentProfile.email}
+                    </div>
+                    <h2 className="text-sm font-bold text-white mt-0.5">
+                      Güvenli Yönetici E-postası Gönder
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleConnectGmail}
+                    className="text-xs text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    Hesabı Yenile
+                  </button>
+                </div>
+
+                {/* Quick Templates */}
+                <div className="flex flex-wrap gap-1.5 text-xs">
+                  {(
+                    [
+                      ['invite', 'Hesap Daveti'],
+                      ['activation', 'Üyelik Aktivasyonu'],
+                      ['role_update', 'Yetki Güncelleme'],
+                      ['security_alert', 'Güvenlik Uyarısı'],
+                      ['custom', 'Özel Mesaj'],
+                    ] as const
+                  ).map(([tId, label]) => (
+                    <button
+                      key={tId}
+                      type="button"
+                      onClick={() => applyTemplate(tId)}
+                      className={`px-2.5 py-1 rounded-md border font-medium cursor-pointer ${
+                        mailTemplateType === tId
+                          ? 'bg-sky-600 border-sky-500 text-white'
+                          : 'bg-[#0B1120] border-slate-800 text-slate-300 hover:border-slate-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <label className="block text-slate-400 mb-1">Alıcı E-posta *</label>
+                    <input
+                      type="email"
+                      value={mailTo}
+                      onChange={(e) => setMailTo(e.target.value)}
+                      list="admin-user-emails"
+                      placeholder="ornek@firma.com"
+                      className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                    />
+                    <datalist id="admin-user-emails">
+                      {users.map((u) => (
+                        <option key={u.uid} value={u.email}>
+                          {u.displayName}
+                        </option>
+                      ))}
+                    </datalist>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-400 mb-1">Konu *</label>
+                    <input
+                      type="text"
+                      value={mailSubject}
+                      onChange={(e) => setMailSubject(e.target.value)}
+                      placeholder="E-posta konusu"
+                      className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-400 mb-1">Mesaj İçeriği *</label>
+                    <textarea
+                      rows={8}
+                      value={mailBody}
+                      onChange={(e) => setMailBody(e.target.value)}
+                      placeholder="E-posta metni..."
+                      className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                </div>
+
+                {gmailError && (
+                  <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-200 text-xs">
+                    {gmailError}
+                  </div>
+                )}
+                {gmailNotice && (
+                  <div className="p-3 rounded-lg bg-emerald-950/60 border border-emerald-800 text-emerald-200 text-xs">
+                    {gmailNotice}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!mailTo.trim() || !mailSubject.trim() || !mailBody.trim()) {
+                      setGmailError('Alıcı, konu ve mesaj içeriği boş bırakılamaz.');
+                      return;
+                    }
+                    setGmailError(null);
+                    setConfirmSendOpen(true);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Önizle ve Gmail ile Gönder</span>
+                </button>
+              </div>
+
+              {/* Right: Live Gmail Inbox + Audit Mail Logs */}
+              <div className="xl:col-span-6 space-y-5">
+                <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-white">Canlı Gmail Mesajları</h3>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={gmailSearch}
+                        onChange={(e) => setGmailSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') loadGmailMessages(gmailToken, gmailSearch);
+                        }}
+                        placeholder="Gmail'de ara..."
+                        className="bg-[#0B1120] border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white w-44 focus:outline-none focus:border-sky-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => loadGmailMessages(gmailToken, gmailSearch)}
+                        disabled={loadingGmailInbox}
+                        className="p-1.5 rounded-lg bg-[#0B1120] border border-slate-700 text-slate-300 hover:text-white cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${loadingGmailInbox ? 'animate-spin' : ''}`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  {loadingGmailInbox ? (
+                    <div className="space-y-2 py-4">
+                      {[1, 2, 3].map((n) => (
+                        <div
+                          key={n}
+                          className="h-14 rounded-lg bg-slate-800/60 animate-pulse"
+                        />
+                      ))}
+                    </div>
+                  ) : gmailMessages.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-400">
+                      Henüz listelenen Gmail mesajı yok. Yenile düğmesiyle son iletileri getirebilirsiniz.
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-72 overflow-y-auto">
+                      {gmailMessages.map((msg) => (
+                        <div
+                          key={msg.id}
+                          className="p-3 rounded-lg bg-[#0B1120] border border-slate-800 text-xs space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-white truncate">{msg.subject}</span>
+                            <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                              {msg.date.slice(0, 22)}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-sky-400 truncate">{msg.from}</div>
+                          <div className="text-[11px] text-slate-400 line-clamp-2">{msg.snippet}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Sent Mail Audit Log */}
+                <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-white">
+                    Sistemden Gönderilen E-posta Günlüğü ({mailLogs.length})
+                  </h3>
+                  {mailLogs.length === 0 ? (
+                    <div className="text-xs text-slate-500">Henüz gönderim kaydı bulunmuyor.</div>
+                  ) : (
+                    <div className="space-y-2 max-h-60 overflow-y-auto">
+                      {mailLogs.map((ml) => (
+                        <div
+                          key={ml.id}
+                          className="p-2.5 rounded-lg bg-[#0B1120] border border-slate-800 text-xs flex items-start justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white truncate">{ml.subject}</div>
+                            <div className="font-mono text-[11px] text-sky-400 truncate">
+                              Alıcı: {ml.to}
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-mono text-slate-500 shrink-0 tabular-nums">
+                            {new Date(ml.sentAt).toLocaleString('tr-TR')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Mandatory Confirmation Modal before calling Gmail API send */}
+          {confirmSendOpen && (
+            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="w-full max-w-lg bg-[#0F172A] border border-slate-700 rounded-xl p-6 space-y-4 shadow-2xl">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <h3 className="text-base font-bold text-white">
+                      Gmail Gönderimini Onaylayın
+                    </h3>
+                    <p className="text-xs text-slate-300 mt-1">
+                      Aşağıdaki e-posta <span className="font-mono text-sky-400">{gmailEmail}</span> hesabınız üzerinden alıcıya doğrudan gönderilecektir.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="bg-[#0B1120] border border-slate-800 rounded-lg p-3.5 text-xs space-y-1.5">
+                  <div>
+                    <span className="text-slate-400">Alıcı: </span>
+                    <span className="font-mono text-white">{mailTo}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Konu: </span>
+                    <span className="font-semibold text-white">{mailSubject}</span>
+                  </div>
+                  <div className="pt-2 border-t border-slate-800 text-slate-300 whitespace-pre-wrap max-h-40 overflow-y-auto">
+                    {mailBody}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmSendOpen(false)}
+                    disabled={sendingMail}
+                    className="px-4 py-2 rounded-lg bg-[#0B1120] border border-slate-700 text-xs text-slate-300 cursor-pointer"
+                  >
+                    İptal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmAndSendGmail}
+                    disabled={sendingMail}
+                    className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                  >
+                    {sendingMail ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                    <span>Onayla ve Gönder</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SECTION 3: SUBSCRIPTION REQUESTS & LIVE PRICING EDITOR */}
+      {section === 'billing' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          {/* Requests Queue */}
+          <div className="xl:col-span-7 bg-[#0F172A] border border-slate-800 rounded-xl overflow-hidden">
+            <div className="p-4 border-b border-slate-800">
+              <h2 className="text-sm font-bold text-white">
+                Havale / EFT ve Üyelik Aktivasyon Talepleri ({requests.length})
+              </h2>
+            </div>
+            <div className="divide-y divide-slate-800">
+              {requests.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">
+                  Henüz ödeme / aktivasyon talebi bulunmuyor.
+                </div>
+              ) : (
+                requests.map((req) => (
+                  <div key={req.id} className="p-4 space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-white">
+                          {req.fullName}{' '}
+                          <span className="font-mono font-normal text-sky-400">({req.email})</span>
+                        </div>
+                        <div className="text-slate-400 mt-0.5">
+                          {req.company || 'Bireysel'} · {req.phone || 'Telefon yok'}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-mono font-bold text-white tabular-nums">
+                          {PLAN_LABELS[req.plan]} · {req.amountTry.toLocaleString('tr-TR')} ₺
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {req.billingCycle === 'yearly' ? 'Yıllık' : 'Aylık'} ·{' '}
+                          {new Date(req.createdAt).toLocaleString('tr-TR')}
+                        </div>
+                      </div>
+                    </div>
+
+                    {req.referenceNote && (
+                      <div className="p-2.5 rounded bg-[#0B1120] border border-slate-800 text-slate-300">
+                        Not / Dekont: {req.referenceNote}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span
+                        className={`px-2 py-0.5 rounded font-mono text-[11px] font-semibold ${
+                          req.status === 'approved'
+                            ? 'bg-emerald-950/70 text-emerald-400 border border-emerald-800'
+                            : req.status === 'rejected'
+                            ? 'bg-rose-950/70 text-rose-300 border border-rose-800'
+                            : 'bg-amber-950/70 text-amber-300 border border-amber-800'
+                        }`}
+                      >
+                        {req.status === 'approved'
+                          ? 'Onaylandı'
+                          : req.status === 'rejected'
+                          ? 'Reddedildi'
+                          : 'Onay Bekliyor'}
+                      </span>
+
+                      {req.status === 'pending' && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleProcessRequest(req, 'approved')}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Onayla ve Aktifleştir</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleProcessRequest(req, 'rejected')}
+                            className="px-3 py-1.5 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-200 font-semibold flex items-center gap-1 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Reddet</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Pricing & Bank Settings Editor */}
+          <div className="xl:col-span-5 bg-[#0F172A] border border-slate-800 rounded-xl p-5 space-y-4">
+            <h2 className="text-sm font-bold text-white">
+              Paket Fiyatları ve Banka / IBAN Ayarları
+            </h2>
+
+            <div className="space-y-3 text-xs">
+              {catalogDraft.tiers.map((tier, idx) => (
+                <div
+                  key={tier.id}
+                  className="p-3 rounded-lg bg-[#0B1120] border border-slate-800 space-y-2"
+                >
+                  <div className="font-bold text-white">{tier.name}</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Aylık (₺)</label>
+                      <input
+                        type="number"
+                        value={tier.monthlyPriceTry}
+                        onChange={(e) => {
+                          const next = [...catalogDraft.tiers];
+                          next[idx] = { ...tier, monthlyPriceTry: Number(e.target.value) || 0 };
+                          setCatalogDraft({ ...catalogDraft, tiers: next });
+                        }}
+                        className="w-full bg-[#0F172A] border border-slate-700 rounded px-2.5 py-1.5 text-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Yıllık (₺)</label>
+                      <input
+                        type="number"
+                        value={tier.yearlyPriceTry}
+                        onChange={(e) => {
+                          const next = [...catalogDraft.tiers];
+                          next[idx] = { ...tier, yearlyPriceTry: Number(e.target.value) || 0 };
+                          setCatalogDraft({ ...catalogDraft, tiers: next });
+                        }}
+                        className="w-full bg-[#0F172A] border border-slate-700 rounded px-2.5 py-1.5 text-white font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              <div className="pt-2 border-t border-slate-800 space-y-2">
+                <div>
+                  <label className="block text-slate-400 mb-1">Banka Adı</label>
+                  <input
+                    type="text"
+                    value={catalogDraft.bankName}
+                    onChange={(e) =>
+                      setCatalogDraft({ ...catalogDraft, bankName: e.target.value })
+                    }
+                    className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Hesap Sahibi</label>
+                  <input
+                    type="text"
+                    value={catalogDraft.accountHolder}
+                    onChange={(e) =>
+                      setCatalogDraft({ ...catalogDraft, accountHolder: e.target.value })
+                    }
+                    className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">IBAN</label>
+                  <input
+                    type="text"
+                    value={catalogDraft.iban}
+                    onChange={(e) => setCatalogDraft({ ...catalogDraft, iban: e.target.value })}
+                    className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-sky-400 font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={savingCatalog}
+              onClick={handleSavePricing}
+              className="w-full py-2.5 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {savingCatalog ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Save className="w-3.5 h-3.5" />
+              )}
+              <span>Fiyat ve IBAN Bilgilerini Yayınla</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 4: 15-MINUTE DEMO TRACKING & FULL ACCESS LOGS */}
+      {section === 'logs' && (
+        <div className="space-y-5">
+          <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <Clock className="w-4 h-4 text-amber-400" />
+                <span>15 Dakikalık Demo Oturumları ({demoSessions.length})</span>
+              </h2>
+            </div>
+            {demoSessions.length === 0 ? (
+              <div className="text-xs text-slate-500">Henüz başlatılmış demo oturumu yok.</div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {demoSessions.slice(0, 9).map((ds) => {
+                  const expired = Date.now() >= ds.expiresAtMs;
+                  const remSec = Math.max(0, Math.floor((ds.expiresAtMs - Date.now()) / 1000));
+                  return (
+                    <div
+                      key={ds.clientId}
+                      className="p-3 rounded-lg bg-[#0B1120] border border-slate-800 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-slate-300 truncate">{ds.clientId}</span>
+                        <span
+                          className={`font-mono text-[11px] font-semibold tabular-nums ${
+                            expired ? 'text-slate-500' : 'text-amber-400'
+                          }`}
+                        >
+                          {expired
+                            ? 'Süre Doldu'
+                            : `${Math.floor(remSec / 60)}:${String(remSec % 60).padStart(2, '0')}`}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        GPU: {ds.gpuRenderer || 'Standart'}
+                      </div>
+                      <div className="text-[10px] text-slate-500 font-mono">
+                        Başlangıç: {new Date(ds.startedAtMs).toLocaleString('tr-TR')}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <AccessLogsTab
+            onSelectPatternById={onSelectPatternById}
+            onForceLogoutAll={onForceLogoutAll}
+          />
+        </div>
+      )}
+    </div>
+  );
+};

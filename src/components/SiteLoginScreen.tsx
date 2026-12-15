@@ -100,9 +100,9 @@ export const SiteLoginScreen: React.FC<SiteLoginScreenProps> = ({
           <p className="text-xs font-semibold tracking-widest uppercase text-slate-400">
             TMK TEKSTİL · WARPKNITT CAD
           </p>
-          <h1 className="text-xl font-bold text-white tracking-tight">Sisteme Giriş</h1>
+          <h1 className="text-xl font-bold text-white tracking-tight">Ana Erişim Şifresi</h1>
           <p className="text-xs text-slate-400">
-            Devam etmek için yetkili erişim şifresini girin.
+            Platform şu anda demo aşamasındadır. Siteye devam etmek için ana erişim şifresini girin.
           </p>
         </div>
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ActiveTab, PatternData } from '../types';
+import { ActiveTab, PatternData, PortalView, UserProfile } from '../types';
 import {
   Download,
   Upload,
@@ -14,6 +14,10 @@ import {
   Table2,
   MoreVertical,
   LogOut,
+  ShieldCheck,
+  Clock,
+  Globe,
+  BookOpen,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -32,9 +36,14 @@ interface NavbarProps {
   onChangeFabricWidth?: (widthCm: number) => void;
   isSyncing?: boolean;
   onLogout?: () => void;
+  isAdmin?: boolean;
+  isDemoMode?: boolean;
+  demoRemainingLabel?: string;
+  userProfile?: UserProfile | null;
+  onOpenPortal?: (view: PortalView) => void;
 }
 
-const NAV_TABS: {
+const BASE_NAV_TABS: {
   id: ActiveTab;
   label: string;
   mobileLabel: string;
@@ -92,6 +101,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   fabricWidthCm = 410,
   onChangeFabricWidth,
   onLogout,
+  isAdmin = false,
+  isDemoMode = false,
+  demoRemainingLabel,
+  userProfile,
+  onOpenPortal,
 }) => {
   const [widthDraft, setWidthDraft] = useState<string>(String(fabricWidthCm));
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -148,7 +162,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       <header className="bg-[#0F172A]/95 backdrop-blur-md border-b border-slate-800 text-slate-100 sticky top-0 z-40">
         {/* Desktop & Tablet Bar (sm+) */}
         <div className="hidden sm:flex max-w-[1600px] mx-auto px-3 h-12 items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setActiveTab('simulation')}
@@ -159,8 +173,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             <span className="text-slate-700">|</span>
 
-            <nav className="flex items-center gap-0.5" aria-label="Ana menü">
-              {NAV_TABS.map((tab) => {
+            <nav className="flex items-center gap-0.5 overflow-x-auto no-scrollbar" aria-label="Ana menü">
+              {BASE_NAV_TABS.map((tab) => {
                 const isActive = activeTab === tab.id;
                 return (
                   <button
@@ -169,7 +183,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => setActiveTab(tab.id)}
                     className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                       isActive
-                        ? 'bg-blue-600 text-white'
+                        ? 'bg-sky-600 text-white'
                         : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
                     }`}
                   >
@@ -178,10 +192,47 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </button>
                 );
               })}
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('admin')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    activeTab === 'admin' || activeTab === 'logs'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/50'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>Yönetim</span>
+                </button>
+              )}
             </nav>
           </div>
 
           <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+            {isDemoMode && demoRemainingLabel && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenPortal?.('pricing')}
+                  title="15 Dakikalık Demo — Paketleri görmek için tıklayın"
+                  className="px-2.5 py-1 rounded-lg bg-amber-950/70 border border-amber-700/80 text-amber-300 text-xs font-mono font-semibold flex items-center gap-1.5 tabular-nums whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Demo · {demoRemainingLabel}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenPortal?.('login')}
+                  title="Üye Girişi"
+                  className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Üye Girişi
+                </button>
+              </>
+            )}
+
             {safePatterns.length > 0 && onSelectPattern && (
               <select
                 id="quick-pattern-select"
@@ -191,7 +242,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   if (found) onSelectPattern(found);
                 }}
                 title="Aktif Desen"
-                className="bg-[#111827] border border-slate-700 hover:border-slate-600 text-white text-xs font-medium rounded-lg px-2 py-1.5 focus:outline-none focus:border-blue-500 max-w-[200px] lg:max-w-[240px] truncate cursor-pointer"
+                className="bg-[#111827] border border-slate-700 hover:border-slate-600 text-white text-xs font-medium rounded-lg px-2 py-1.5 focus:outline-none focus:border-sky-500 max-w-[170px] lg:max-w-[210px] truncate cursor-pointer"
               >
                 {safePatterns.map((pat) => (
                   <option key={pat.id} value={pat.id}>
@@ -202,7 +253,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
 
             {onChangeFabricWidth && (
-              <div className="flex items-center gap-1 bg-[#111827] px-2 py-1 rounded-lg border border-slate-700 text-xs shrink-0">
+              <div className="hidden lg:flex items-center gap-1 bg-[#111827] px-2 py-1 rounded-lg border border-slate-700 text-xs shrink-0">
                 <span className="text-[11px] text-slate-400">En</span>
                 <input
                   type="text"
@@ -214,7 +265,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                   }}
                   aria-label="Kumaş Eni (cm)"
-                  className="w-12 bg-[#0B0F17] border border-slate-700 rounded px-1 py-0.5 text-center font-mono font-bold text-emerald-400 focus:outline-none focus:border-blue-500 tabular-nums text-xs"
+                  className="w-12 bg-[#0B0F17] border border-slate-700 rounded px-1 py-0.5 text-center font-mono font-bold text-emerald-400 focus:outline-none focus:border-sky-500 tabular-nums text-xs"
                 />
                 <span className="text-[10px] text-slate-500">cm</span>
               </div>
@@ -224,8 +275,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenSaveToLibrary}
-                title="Kaydet"
-                className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
+                title={isDemoMode ? 'Demo modunda kayıt kapalı — Paketleri inceleyin' : 'Kaydet'}
+                className="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
                 <BookmarkPlus className="w-3.5 h-3.5" />
                 <span>Kaydet</span>
@@ -250,6 +301,27 @@ export const Navbar: React.FC<NavbarProps> = ({
               <Download className="w-3.5 h-3.5" />
             </button>
 
+            {onOpenPortal && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenPortal('wiki')}
+                  title="Kullanım Kılavuzu & Wiki"
+                  className="p-1.5 bg-[#111827] hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 rounded-lg transition-colors cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenPortal('landing')}
+                  title="Ana Sayfa / Portal"
+                  className="p-1.5 bg-[#111827] hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 rounded-lg transition-colors cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+
             {onToggleFullscreen && (
               <button
                 type="button"
@@ -257,7 +329,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 title={isFullscreen ? 'Tam Ekrandan Çık' : 'Tam Ekran'}
                 className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                   isFullscreen
-                    ? 'bg-blue-600 text-white border-blue-500'
+                    ? 'bg-sky-600 text-white border-sky-500'
                     : 'bg-[#111827] text-slate-300 hover:text-white hover:bg-slate-800 border-slate-700'
                 }`}
               >
@@ -273,7 +345,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onLogout}
-                title="Güvenli Çıkış"
+                title={
+                  userProfile
+                    ? `Güvenli Çıkış (${userProfile.email})`
+                    : isDemoMode
+                    ? 'Demodan Çık'
+                    : 'Güvenli Çıkış'
+                }
                 className="p-1.5 bg-[#111827] hover:bg-rose-950/80 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-800 rounded-lg transition-colors cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -292,7 +370,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 const found = safePatterns.find((p) => p.id === e.target.value);
                 if (found) onSelectPattern(found);
               }}
-              className="flex-1 min-w-0 h-9 bg-[#111827] border border-slate-700 text-white text-xs font-semibold rounded-lg px-2 focus:outline-none focus:border-blue-500 truncate"
+              className="flex-1 min-w-0 h-9 bg-[#111827] border border-slate-700 text-white text-xs font-semibold rounded-lg px-2 focus:outline-none focus:border-sky-500 truncate"
             >
               {safePatterns.map((pat) => (
                 <option key={pat.id} value={pat.id}>
@@ -310,22 +388,14 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
-          {onChangeFabricWidth && (
-            <div className="flex items-center gap-1 bg-[#111827] px-1.5 h-9 rounded-lg border border-slate-700 shrink-0">
-              <input
-                type="text"
-                inputMode="decimal"
-                value={widthDraft}
-                onChange={(e) => handleWidthInputChange(e.target.value)}
-                onBlur={handleWidthBlur}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                }}
-                aria-label="Kumaş Eni (cm)"
-                className="w-11 bg-transparent text-center font-mono font-bold text-emerald-400 focus:outline-none tabular-nums text-xs"
-              />
-              <span className="text-[10px] text-slate-400">cm</span>
-            </div>
+          {isDemoMode && demoRemainingLabel && (
+            <button
+              type="button"
+              onClick={() => onOpenPortal?.('pricing')}
+              className="h-9 px-2 rounded-lg bg-amber-950/80 border border-amber-700 text-amber-300 font-mono text-[11px] font-bold tabular-nums shrink-0"
+            >
+              {demoRemainingLabel}
+            </button>
           )}
 
           {onOpenSaveToLibrary && (
@@ -333,7 +403,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={onOpenSaveToLibrary}
               aria-label="Deseni Kaydet"
-              className="h-9 px-2.5 bg-blue-600 active:bg-blue-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0"
+              className="h-9 px-2.5 bg-sky-600 active:bg-sky-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0"
             >
               <BookmarkPlus className="w-3.5 h-3.5" />
               <span>Kaydet</span>
@@ -352,7 +422,46 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
 
             {mobileMenuOpen && (
-              <div className="absolute right-0 mt-1.5 w-44 bg-[#111827] border border-slate-700 rounded-xl shadow-2xl py-1 z-50">
+              <div className="absolute right-0 mt-1.5 w-48 bg-[#111827] border border-slate-700 rounded-xl shadow-2xl py-1 z-50">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setActiveTab('admin');
+                    }}
+                    className="w-full px-3 py-2.5 text-left text-xs font-semibold text-emerald-400 hover:bg-slate-800 flex items-center gap-2.5"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Yönetici Paneli</span>
+                  </button>
+                )}
+                {onOpenPortal && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenPortal('wiki');
+                      }}
+                      className="w-full px-3 py-2.5 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5"
+                    >
+                      <BookOpen className="w-4 h-4 text-sky-400" />
+                      <span>Kullanım Kılavuzu</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenPortal('landing');
+                      }}
+                      className="w-full px-3 py-2.5 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5"
+                    >
+                      <Globe className="w-4 h-4 text-slate-400" />
+                      <span>Ana Sayfa / Paketler</span>
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -372,26 +481,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   }}
                   className="w-full px-3 py-2.5 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5"
                 >
-                  <Download className="w-4 h-4 text-blue-400" />
+                  <Download className="w-4 h-4 text-sky-400" />
                   <span>Dosya İndir</span>
                 </button>
-                {onToggleFullscreen && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      onToggleFullscreen();
-                    }}
-                    className="w-full px-3 py-2.5 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5"
-                  >
-                    {isFullscreen ? (
-                      <Minimize2 className="w-4 h-4 text-slate-400" />
-                    ) : (
-                      <Maximize2 className="w-4 h-4 text-slate-400" />
-                    )}
-                    <span>{isFullscreen ? 'Tam Ekrandan Çık' : 'Tam Ekran'}</span>
-                  </button>
-                )}
                 {onLogout && (
                   <button
                     type="button"
@@ -402,7 +494,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     className="w-full px-3 py-2.5 text-left text-xs font-medium text-rose-300 hover:bg-rose-950/60 border-t border-slate-800 flex items-center gap-2.5"
                   >
                     <LogOut className="w-4 h-4 text-rose-400" />
-                    <span>Güvenli Çıkış</span>
+                    <span>{isDemoMode ? 'Demodan Çık' : 'Güvenli Çıkış'}</span>
                   </button>
                 )}
               </div>
@@ -424,7 +516,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0F172A]/95 backdrop-blur-md border-t border-slate-800 pb-safe"
       >
         <div className="grid grid-cols-6">
-          {NAV_TABS.map((tab) => {
+          {BASE_NAV_TABS.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
               <button
@@ -432,11 +524,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[52px] px-1 transition-colors ${
-                  isActive ? 'text-blue-400' : 'text-slate-400 active:text-slate-200'
+                  isActive ? 'text-sky-400' : 'text-slate-400 active:text-slate-200'
                 }`}
               >
                 {isActive && (
-                  <span className="absolute top-0 inset-x-2.5 h-0.5 rounded-b-full bg-blue-500" />
+                  <span className="absolute top-0 inset-x-2.5 h-0.5 rounded-b-full bg-sky-500" />
                 )}
                 {tab.renderIcon(isActive)}
                 <span className="text-[10px] font-semibold leading-tight truncate max-w-full">

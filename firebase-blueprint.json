@@ -5,188 +5,130 @@
       "description": "A warp knitting pattern design with guide bar movements and machine configurations.",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128,
-          "description": "Unique identifier of the pattern."
-        },
-        "authorId": {
-          "type": "string",
-          "maxLength": 128,
-          "description": "Unique client author ID of the creator."
-        },
-        "title": {
-          "type": "string",
-          "maxLength": 150,
-          "description": "Display title or name of the warp knitting pattern."
-        },
-        "category": {
-          "type": "string",
-          "maxLength": 60,
-          "description": "Textile fabric category."
-        },
-        "description": {
-          "type": "string",
-          "maxLength": 1000,
-          "description": "Detailed notes or technical description of the pattern."
-        },
-        "difficulty": {
-          "type": "string",
-          "maxLength": 30,
-          "description": "Technical difficulty level (Kolay, Orta, İleri)."
-        },
-        "thumbnail": {
-          "type": "string",
-          "maxLength": 100000,
-          "description": "Low-resolution base64 thumbnail preview of the pattern."
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 60,
-          "description": "Creation timestamp."
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 60,
-          "description": "Last updated timestamp."
-        },
-        "repeatX": {
-          "type": "number",
-          "description": "Horizontal pattern repeat multiplier."
-        },
-        "repeatY": {
-          "type": "number",
-          "description": "Vertical pattern repeat multiplier."
-        }
+        "id": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 150 },
+        "category": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "difficulty": { "type": "string", "maxLength": 30 },
+        "thumbnail": { "type": "string", "maxLength": 100000 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 },
+        "repeatX": { "type": "number" },
+        "repeatY": { "type": "number" }
       },
       "required": ["id", "authorId", "title", "category"]
     },
-    "AccessLog": {
-      "title": "AccessLog",
-      "description": "Comprehensive audit log tracking visits, exits, pattern saves/deletes/edits/opens/exports/imports, machine saves/deletes, planner applications, shares, and navigation across devices.",
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered member or admin profile with RBAC role, module permissions, and subscription plan status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 140 },
+        "company": { "type": "string", "maxLength": 140 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "pro", "starter", "viewer", "suspended"] },
+        "plan": { "type": "string", "enum": ["demo", "atolye", "pro", "kurumsal"] },
+        "status": { "type": "string", "enum": ["active", "pending", "expired", "suspended"] },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "expiresAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["uid", "email", "displayName", "role", "plan", "status", "createdAt"]
+    },
+    "AccountInvite": {
+      "title": "AccountInvite",
+      "description": "Admin pre-authorized account invitation specifying initial role, plan, and module permissions.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
-        "type": {
-          "type": "string",
-          "enum": [
-            "visit",
-            "exit",
-            "login_screen_viewed",
-            "login_abandoned",
-            "login_success",
-            "login_failed",
-            "manual_logout",
-            "forced_logout",
-            "share_created",
-            "share_opened",
-            "pattern_saved",
-            "pattern_deleted",
-            "pattern_opened",
-            "pattern_edited",
-            "pattern_exported",
-            "pattern_imported",
-            "machine_saved",
-            "machine_deleted",
-            "planner_applied",
-            "tab_changed"
-          ]
-        },
-        "timestamp": { "type": "string", "maxLength": 60 },
-        "sessionId": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string" },
+        "plan": { "type": "string" },
+        "durationDays": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "email", "role", "plan", "createdAt"]
+    },
+    "SubscriptionRequest": {
+      "title": "SubscriptionRequest",
+      "description": "Paid membership request via Bank Transfer or Stripe checkout awaiting or processed by admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "fullName": { "type": "string", "maxLength": 140 },
+        "plan": { "type": "string", "enum": ["atolye", "pro", "kurumsal"] },
+        "billingCycle": { "type": "string", "enum": ["monthly", "yearly"] },
+        "amountTry": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["bank_transfer", "iyzico"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "email", "fullName", "plan", "billingCycle", "amountTry", "paymentMethod", "status", "createdAt"]
+    },
+    "DemoSession": {
+      "title": "DemoSession",
+      "description": "Tamper-resistant 15-minute interactive demo session anchored by server timestamp.",
+      "type": "object",
+      "properties": {
         "clientId": { "type": "string", "maxLength": 128 },
-        "duration": { "type": "string", "maxLength": 60 },
-        "actionTitle": { "type": "string", "maxLength": 200 },
-        "details": { "type": "string", "maxLength": 500 },
-        "severity": { "type": "string", "enum": ["info", "warning", "danger"] },
-        "isWarning": { "type": "boolean" },
-        "tabName": { "type": "string", "maxLength": 60 },
-        "entryUrl": { "type": "string", "maxLength": 300 },
-        "referrer": { "type": "string", "maxLength": 300 },
-        "patternId": { "type": "string", "maxLength": 128 },
-        "patternTitle": { "type": "string", "maxLength": 200 },
-        "shareToken": { "type": "string", "maxLength": 128 }
+        "startedAtMs": { "type": "number" },
+        "expiresAtMs": { "type": "number" },
+        "lastSeenAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["clientId", "startedAtMs", "expiresAtMs", "lastSeenAt"]
+    },
+    "MailLogRecord": {
+      "title": "MailLogRecord",
+      "description": "Audit log of emails sent through Admin Gmail API Center.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "to": { "type": "string", "maxLength": 200 },
+        "subject": { "type": "string", "maxLength": 240 },
+        "templateType": { "type": "string" },
+        "sentBy": { "type": "string", "maxLength": 200 },
+        "sentAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "to", "subject", "templateType", "sentBy", "sentAt"]
+    },
+    "AccessLog": {
+      "title": "AccessLog",
+      "description": "Comprehensive cross-device audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string" },
+        "timestamp": { "type": "string", "maxLength": 60 }
       },
       "required": ["id", "type", "timestamp"]
     },
-    "SharedLink": {
-      "title": "SharedLink",
-      "description": "Metadata for a shared pattern link.",
-      "type": "object",
-      "properties": {
-        "stoken": { "type": "string", "maxLength": 128 },
-        "patternId": { "type": "string", "maxLength": 128 },
-        "patternTitle": { "type": "string", "maxLength": 200 },
-        "createdAt": { "type": "string", "maxLength": 60 }
-      },
-      "required": ["stoken", "patternId", "createdAt"]
-    },
-    "ActiveUser": {
-      "title": "ActiveUser",
-      "description": "Real-time presence record for currently active online user session across all devices.",
-      "type": "object",
-      "properties": {
-        "sessionId": { "type": "string", "maxLength": 128 },
-        "clientId": { "type": "string", "maxLength": 128 },
-        "startedAt": { "type": "string", "maxLength": 60 },
-        "lastActiveAt": { "type": "string", "maxLength": 60 },
-        "currentTab": { "type": "string", "maxLength": 60 },
-        "currentPatternId": { "type": "string", "maxLength": 128 },
-        "currentPatternTitle": { "type": "string", "maxLength": 200 },
-        "lastAction": { "type": "string", "maxLength": 250 },
-        "pageUrl": { "type": "string", "maxLength": 300 }
-      },
-      "required": ["sessionId", "lastActiveAt"]
-    },
     "SavedMachine": {
       "title": "SavedMachine",
-      "description": "User-saved warp knitting machine profile including exact total machine needles, width, gauge, and production parameters.",
+      "description": "User-saved warp knitting machine profile.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "maxLength": 120 },
         "widthCm": { "type": "number" },
-        "createdAt": { "type": "string", "maxLength": 60 },
-        "updatedAt": { "type": "string", "maxLength": 60 }
+        "createdAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["id", "name", "widthCm", "createdAt"]
-    },
-    "SiteSecurity": {
-      "title": "SiteSecurity",
-      "description": "Global site authentication epoch used to force re-login and clear browser caches across all connected devices.",
-      "type": "object",
-      "properties": {
-        "authEpoch": { "type": "number" },
-        "updatedAt": { "type": "string", "maxLength": 60 },
-        "reason": { "type": "string", "maxLength": 200 }
-      },
-      "required": ["authEpoch", "updatedAt"]
     }
   },
   "firestore": {
-    "/patterns/{patternId}": {
-      "schema": "Pattern",
-      "description": "Shared community repository of warp knitting patterns."
-    },
-    "/machines/{machineId}": {
-      "schema": "SavedMachine",
-      "description": "Shared saved machine profiles with exact needle counts and dimensions."
-    },
-    "/access_logs/{logId}": {
-      "schema": "AccessLog",
-      "description": "Comprehensive cross-device access, visit, exit, login, pattern, machine, planner, and link audit logs."
-    },
-    "/shared_links/{linkId}": {
-      "schema": "SharedLink",
-      "description": "Shared link registry with creator metadata."
-    },
-    "/active_users/{userId}": {
-      "schema": "ActiveUser",
-      "description": "Live active user heartbeats and current screen context across all devices."
-    },
-    "/site_security/{docId}": {
-      "schema": "SiteSecurity",
-      "description": "Global session epoch gate document for site-wide login enforcement."
-    }
+    "/users/{userId}": { "schema": "UserProfile", "description": "Registered member profiles and RBAC permissions." },
+    "/account_invites/{inviteId}": { "schema": "AccountInvite", "description": "Admin pre-authorized account invitations." },
+    "/subscription_requests/{reqId}": { "schema": "SubscriptionRequest", "description": "Membership activation & bank transfer requests." },
+    "/pricing_config/{docId}": { "schema": "PricingCatalog", "description": "Publicly readable pricing tiers & bank info editable by Admin." },
+    "/demo_sessions/{clientId}": { "schema": "DemoSession", "description": "Tamper-resistant 15-minute demo clocks." },
+    "/mail_logs/{logId}": { "schema": "MailLogRecord", "description": "Admin Gmail send history." },
+    "/patterns/{patternId}": { "schema": "Pattern", "description": "Preserved warp knitting patterns library." },
+    "/machines/{machineId}": { "schema": "SavedMachine", "description": "Preserved saved machine profiles." },
+    "/access_logs/{logId}": { "schema": "AccessLog", "description": "Preserved cross-device access & security logs." },
+    "/shared_links/{linkId}": { "schema": "SharedLink", "description": "Preserved shared pattern link registry." },
+    "/active_users/{userId}": { "schema": "ActiveUser", "description": "Live online user presence heartbeats." },
+    "/site_security/{docId}": { "schema": "SiteSecurity", "description": "Global force-logout security epoch." }
   }
 }
