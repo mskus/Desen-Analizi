@@ -9,11 +9,11 @@ import {
   Share2,
   Copy,
   Check,
-  ArrowUpDown,
+  X,
 } from 'lucide-react';
 import { PatternThumbnail } from './PatternThumbnail';
 import { createSharedPatternLink } from '../services/loggingService';
-import { StudioPageHeader } from './ui/StudioPrimitives';
+import { CadWorkspaceLayout, CadSidebarSection } from './ui/StudioPrimitives';
 
 interface LibraryTabProps {
   currentPatternId: string;
@@ -35,6 +35,12 @@ const CATEGORIES = [
 ];
 
 type SortOption = 'recent' | 'alpha' | 'courses';
+
+const SORT_OPTIONS: { id: SortOption; label: string }[] = [
+  { id: 'recent', label: 'Varsayılan Sıra' },
+  { id: 'alpha', label: 'İsme Göre (A–Z)' },
+  { id: 'courses', label: 'Kurs Sayısı (Çoktan Aza)' },
+];
 
 export const LibraryTab: React.FC<LibraryTabProps> = ({
   currentPatternId,
@@ -81,6 +87,15 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     setConfirmDeleteId(null);
   };
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { Tümü: allPatterns.length };
+    allPatterns.forEach((p) => {
+      const c = p.category || 'Teknik';
+      counts[c] = (counts[c] || 0) + 1;
+    });
+    return counts;
+  }, [allPatterns]);
+
   const filteredPatterns = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     const list = (Array.isArray(allPatterns) ? allPatterns : []).filter((pat) => {
@@ -104,8 +119,100 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     return list;
   }, [allPatterns, searchTerm, selectedCategory, sortBy]);
 
+  const librarySidebar = (
+    <>
+      <CadSidebarSection title="Kütüphane İşlemleri">
+        <button
+          type="button"
+          onClick={onSaveCurrentToLibrary}
+          className="w-full h-9 px-3 bg-[#EE6C4D] hover:bg-[#E05A3B] text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+        >
+          <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
+          <span>Aktif Deseni Kaydet</span>
+        </button>
+      </CadSidebarSection>
+
+      <CadSidebarSection title="Desen Ara">
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-[#7C90AA] absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Ad, kategori, açıklama..."
+            className="w-full h-8.5 bg-[#151B26] border border-[#324056] rounded-lg pl-8 pr-7 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              aria-label="Aramayı temizle"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#7C90AA] hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </CadSidebarSection>
+
+      <CadSidebarSection title="Sıralama">
+        <div className="space-y-1">
+          {SORT_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setSortBy(opt.id)}
+              className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium transition-colors cursor-pointer ${
+                sortBy === opt.id
+                  ? 'bg-[#3D5A80] text-[#E0FBFC] font-semibold'
+                  : 'bg-[#151B26] text-[#A7B7CC] hover:text-white border border-[#253042]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </CadSidebarSection>
+
+      <CadSidebarSection title="Kategoriler">
+        <div className="space-y-1">
+          {CATEGORIES.map((cat) => {
+            const count = categoryCounts[cat] || 0;
+            const active = selectedCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#3D5A80] text-[#E0FBFC] font-semibold'
+                    : 'bg-[#151B26] text-[#A7B7CC] hover:text-white border border-[#253042]'
+                }`}
+              >
+                <span className="truncate">{cat}</span>
+                <span
+                  className={`font-mono text-[11px] tabular-nums ${
+                    active ? 'text-[#E0FBFC]' : 'text-[#7C90AA]'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </CadSidebarSection>
+    </>
+  );
+
   return (
-    <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-5 py-4 space-y-4">
+    <CadWorkspaceLayout
+      title="Desen Kütüphanesi"
+      meta={`${filteredPatterns.length} / ${allPatterns.length} desen`}
+      sidebar={librarySidebar}
+      mobileTriggerLabel="Filtre & Arama"
+    >
       {shareToast && (
         <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 fixed top-14 right-3 z-50 shadow-2xl max-w-sm">
           <div className="flex items-center gap-2 min-w-0">
@@ -127,74 +234,6 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
         </div>
       )}
 
-      <StudioPageHeader
-        title="Desen Kütüphanesi"
-        subtitle="Kayıtlı çözgülü örme desenlerini inceleyin, karşılaştırın veya çalışma alanına yükleyin."
-        meta={
-          <span className="font-mono text-xs text-[#A7B7CC] tabular-nums">
-            {filteredPatterns.length} / {allPatterns.length} desen
-          </span>
-        }
-        actions={
-          <button
-            type="button"
-            onClick={onSaveCurrentToLibrary}
-            className="h-9 px-3.5 bg-[#EE6C4D] hover:bg-[#E05A3B] text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
-          >
-            <BookmarkPlus className="w-4 h-4 shrink-0" />
-            <span>Kütüphaneye Kaydet</span>
-          </button>
-        }
-      />
-
-      {/* Search, Sort & Category Strip */}
-      <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-3 space-y-2.5">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#7C90AA] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Desen adı, kategori veya açıklama ara..."
-              className="w-full h-10 sm:h-9 bg-[#151B26] border border-[#324056] rounded-lg pl-9 pr-3 text-xs sm:text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 h-10 sm:h-9 shrink-0">
-            <ArrowUpDown className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              aria-label="Sıralama"
-              className="bg-transparent text-xs font-medium text-[#F1F5F9] focus:outline-none cursor-pointer"
-            >
-              <option value="recent" className="bg-[#1D2432]">Varsayılan Sıra</option>
-              <option value="alpha" className="bg-[#1D2432]">İsme Göre (A–Z)</option>
-              <option value="courses" className="bg-[#1D2432]">Kurs Sayısı (Çoktan Aza)</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                selectedCategory === cat
-                  ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                  : 'bg-[#151B26] text-[#A7B7CC] hover:text-white border border-[#253042]'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Pattern Cards Grid */}
       {filteredPatterns.length === 0 ? (
         <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-10 text-center space-y-3">
           <p className="text-sm font-medium text-[#A7B7CC]">
@@ -216,7 +255,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
           {filteredPatterns.map((pat) => {
             const isActive = pat.id === currentPatternId;
             const guideBars = pat.guideBars || {};
@@ -271,7 +310,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                     <button
                       type="button"
                       onClick={() => handleSharePattern(pat)}
-                      className="h-9 sm:h-8 px-2.5 text-[#A7B7CC] hover:text-white bg-[#151B26] hover:bg-[#293241] border border-[#324056] rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-xs font-medium"
+                      className="h-8 px-2.5 text-[#A7B7CC] hover:text-white bg-[#151B26] hover:bg-[#293241] border border-[#324056] rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-xs font-medium"
                       title="Paylaş"
                     >
                       <Share2 className="w-3.5 h-3.5" />
@@ -280,7 +319,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
 
                     {onDeletePattern &&
                       (confirmDeleteId === pat.id ? (
-                        <div className="flex items-center gap-1 bg-rose-950/90 border border-rose-700 rounded-lg px-2 h-9 sm:h-8">
+                        <div className="flex items-center gap-1 bg-rose-950/90 border border-rose-700 rounded-lg px-2 h-8">
                           <button
                             type="button"
                             onClick={() => handleConfirmDelete(pat)}
@@ -300,7 +339,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(pat.id)}
-                          className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center text-[#7C90AA] hover:text-rose-400 bg-[#151B26] hover:bg-[#293241] border border-[#324056] rounded-lg transition-colors cursor-pointer"
+                          className="w-8 h-8 flex items-center justify-center text-[#7C90AA] hover:text-rose-400 bg-[#151B26] hover:bg-[#293241] border border-[#324056] rounded-lg transition-colors cursor-pointer"
                           title="Sil"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -310,7 +349,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onSelectPattern(pat)}
-                      className={`h-9 sm:h-8 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                      className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                         isActive
                           ? 'bg-[#293241] border border-[#98C1D9]/60 text-[#E0FBFC]'
                           : 'bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC]'
@@ -335,6 +374,6 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
           })}
         </div>
       )}
-    </div>
+    </CadWorkspaceLayout>
   );
 };

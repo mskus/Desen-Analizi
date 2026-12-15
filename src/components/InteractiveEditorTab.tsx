@@ -1,5 +1,4 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { createPortal } from 'react-dom';
 import {
   PatternData,
   PatternRow,
@@ -8,6 +7,8 @@ import {
   SimulationWorkspacePrefs,
 } from '../types';
 import { NumericInput } from './common/NumericInput';
+import { CadWorkspaceLayout, CadSidebarSection } from './ui/StudioPrimitives';
+import { WebGl2DFilamentRenderer } from './gpu/webgpu2dRenderer';
 import {
   Plus,
   Minus,
@@ -30,6 +31,7 @@ import {
   FlipVertical,
   CopyPlus,
   Hand,
+  Cpu,
 } from 'lucide-react';
 import { calculateGuideBarMetrics, GuideBarCalcBadge } from '../utils/fabricCalculator';
 import { ALL_GB_IDS } from '../utils/patternTableCalc';
@@ -84,18 +86,9 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
   const [isCanvasFullscreen, setIsCanvasFullscreen] = useState(false);
   const [isTableFullscreen, setIsTableFullscreen] = useState(false);
   const [isNavMode, setIsNavMode] = useState(false);
-
-  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
-
-  useEffect(() => {
-    const updateSlot = () => {
-      const el = document.getElementById('editor-header-slot');
-      if (el) setHeaderSlot(el);
-    };
-    updateSlot();
-    const timer = setTimeout(updateSlot, 50);
-    return () => clearTimeout(timer);
-  }, []);
+  const previewGpuRendererRef = useRef<WebGl2DFilamentRenderer | null>(null);
+  const previewGpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [previewGpuReady, setPreviewGpuReady] = useState(false);
 
   const toggleFullscreen = (ref: React.RefObject<HTMLDivElement | null>, isTable = false) => {
     if (onToggleFullscreen) {
@@ -141,6 +134,32 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     setInternalIsLivePreviewOpen(next);
     onChangeSimPrefs?.({ editorIsLivePreviewOpen: next });
   };
+
+  useEffect(() => {
+    if (!isLivePreviewOpen) {
+      previewGpuRendererRef.current?.destroy();
+      previewGpuRendererRef.current = null;
+      setPreviewGpuReady(false);
+      return;
+    }
+    const c = previewGpuCanvasRef.current;
+    if (!c) return;
+    const glr = new WebGl2DFilamentRenderer();
+    if (glr.init(c)) {
+      previewGpuRendererRef.current = glr;
+      setPreviewGpuReady(true);
+    } else {
+      glr.destroy();
+      setPreviewGpuReady(false);
+    }
+    return () => {
+      glr.destroy();
+      if (previewGpuRendererRef.current === glr) {
+        previewGpuRendererRef.current = null;
+      }
+      setPreviewGpuReady(false);
+    };
+  }, [isLivePreviewOpen]);
 
   const [internalShowLiveFabricCard, setInternalShowLiveFabricCard] = useState<boolean>(
     simPrefs?.editorShowLiveFabricCard ?? true
@@ -657,9 +676,54 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     pattern.guideBars,
   ]);
 
-  // Mini Floating Preview Window: Full-Pattern Auto-Fit Fabric Surface Simulation
+  // Mini Floating Preview Window: Full-Pattern Auto-Fit GPU Fabric Surface Simulation
   const drawPreviewCanvas = useCallback(() => {
     if (!isLivePreviewOpen) return;
+
+    const currentDrag = draggingRef.current || draggingNode;
+    const patternRepeatCols =
+      pattern.safety?.maxAllowedNeedleNumber !== undefined &&
+      pattern.safety.maxAllowedNeedleNumber >= 3
+        ? Math.max(4, Math.min(300, Math.round(pattern.safety.maxAllowedNeedleNumber) + 1))
+        : Math.max(4, needleCols);
+
+    // GPU-accelerated WebGL2 preview path
+    if (previewGpuReady && previewGpuRendererRef.current?.isReady() && rows.length > 0 && activeBars.length > 0) {
+      const pW = Math.max(120, previewWindow.width - 14);
+      const pH = Math.max(70, previewWindow.height - 36);
+      const effectiveRows = currentDrag
+        ? rows.map((r, idx) =>
+            idx === currentDrag.courseIdx ? { ...r, [currentDrag.gbId]: currentDrag.currentNeedle } : r
+          )
+        : rows;
+      const totNeedles = Math.max(2, patternRepeatCols * previewRepeatX);
+      const totCourses = Math.max(1, effectiveRows.length * previewRepeatY);
+      const padXPrev = 10;
+      const startYPrev = 8;
+      const pitchXPrev = (pW - padXPrev * 2) / Math.max(1, totNeedles - 1);
+      const pitchYPrev = (pH - startYPrev * 2) / Math.max(1, totCourses);
+
+      const res = previewGpuRendererRef.current.render({
+        pattern: { ...pattern, rows: effectiveRows },
+        guideBars: pattern.guideBars,
+        barsToDisplay: activeBars,
+        editingGbId: activeGbId,
+        needleCols: patternRepeatCols,
+        repeatX: previewRepeatX,
+        repeatY: previewRepeatY,
+        canvasWidth: pW,
+        canvasHeight: pH,
+        padX: padXPrev,
+        startY: startYPrev,
+        needlePitch: Math.max(1.2, pitchXPrev),
+        coursePitch: Math.max(2, pitchYPrev),
+        showNeedleDots: false,
+        showPoreMesh: false,
+        paperTheme: 'dark',
+      });
+      if (res.rendered) return;
+    }
+
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -671,12 +735,6 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
 
     if (rows.length === 0 || activeBars.length === 0) return;
 
-    const currentDrag = draggingRef.current || draggingNode;
-    const patternRepeatCols =
-      pattern.safety?.maxAllowedNeedleNumber !== undefined &&
-      pattern.safety.maxAllowedNeedleNumber >= 3
-        ? Math.max(4, Math.min(300, Math.round(pattern.safety.maxAllowedNeedleNumber) + 1))
-        : Math.max(4, needleCols);
     const totalNeedles = Math.max(1, patternRepeatCols * previewRepeatX);
     const totalCourses = Math.max(1, rows.length * previewRepeatY);
 
@@ -813,6 +871,9 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     previewRepeatY,
     pattern.guideBars,
     pattern.safety?.maxAllowedNeedleNumber,
+    previewGpuReady,
+    previewWindow.width,
+    previewWindow.height,
   ]);
 
   const drawLiveFabricCanvas = useCallback(() => {
@@ -1322,12 +1383,18 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     showMsg(`${selectedGbForQuick} zincir kodu uygulandı.`);
   };
 
-  const toolbarContent = (
-    <div className="flex flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2 text-xs">
-      {/* Left: Guide Bar Selection + Independent Needle Count (Max 96) */}
-      <div className="flex flex-wrap items-center justify-between sm:justify-start gap-1.5 w-full sm:w-auto">
-        <div className="flex flex-wrap items-center gap-1 bg-[#151B26] p-0.5 rounded-lg border border-[#324056]">
-          <span className="text-[11px] font-semibold text-[#A7B7CC] px-1.5 hidden xs:inline">Tarak:</span>
+  const editorSidebar = (
+    <>
+      {/* 1. Guide Bar Selector (Taraklar) */}
+      <CadSidebarSection
+        title="Düzenlenen Tarak"
+        right={
+          guideBarCalculations[activeGbId] ? (
+            <GuideBarCalcBadge metrics={guideBarCalculations[activeGbId]!} compact={true} />
+          ) : null
+        }
+      >
+        <div className="grid grid-cols-2 gap-1.5">
           {activeBars.map((gbId) => {
             const gb = pattern.guideBars[gbId];
             const isSelected = activeGbId === gbId;
@@ -1336,584 +1403,359 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                 key={gbId}
                 type="button"
                 onClick={() => setActiveGbId(gbId)}
-                className={`px-2 py-0.5 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
+                className={`h-8.5 px-2.5 rounded-lg text-xs font-mono font-bold border flex items-center gap-2 transition-colors cursor-pointer ${
                   isSelected
-                    ? 'text-white border-transparent'
-                    : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056] hover:text-white'
+                    ? 'bg-[#3D5A80]/55 border-[#98C1D9] text-[#E0FBFC]'
+                    : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
                 }`}
-                style={{ backgroundColor: isSelected ? gb.color : undefined }}
               >
-                {gbId}
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
+                  style={{ backgroundColor: gb?.color || '#98C1D9' }}
+                />
+                <span>{gbId}</span>
               </button>
             );
           })}
-          {guideBarCalculations[activeGbId] && (
-            <div className="ml-0.5 sm:ml-1">
-              <GuideBarCalcBadge metrics={guideBarCalculations[activeGbId]!} compact={true} />
-            </div>
-          )}
         </div>
+      </CadSidebarSection>
 
-        {/* Independent Needle Count Control (Direct Text + Steppers [-] [+]) */}
-        <div
-          className="flex items-center gap-1 bg-[#151B26] px-2 py-0.5 rounded-lg border border-[#324056]"
-          title="Şema İğne Sayısı (8 - 96)"
-        >
-          <span className="font-semibold text-xs text-[#A7B7CC] whitespace-nowrap">İğne:</span>
+      {/* 2. Needle Span & Safety */}
+      <CadSidebarSection
+        title="Şema İğne Sayısı"
+        right={
+          <span className="text-[11px] font-mono text-[#7C90AA] tabular-nums">8–96</span>
+        }
+      >
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center justify-between flex-1 bg-[#151B26] px-2 py-1 rounded-lg border border-[#324056]">
+            <button
+              type="button"
+              onClick={() => {
+                const next = Math.max(8, editorNeedles - 1);
+                setEditorNeedlesInputText(String(next));
+                setEditorNeedles(next);
+              }}
+              className="w-6 h-6 flex items-center justify-center bg-[#293241] border border-[#324056] hover:bg-[#323E52] rounded text-[#E0FBFC] cursor-pointer transition-colors"
+              title="İğne Eksilt (-1)"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              value={editorNeedlesInputText}
+              onChange={(e) => {
+                const valStr = e.target.value;
+                setEditorNeedlesInputText(valStr);
+                const parsed = parseInt(valStr, 10);
+                if (!isNaN(parsed) && parsed >= 8 && parsed <= 96) {
+                  setEditorNeedles(parsed);
+                }
+              }}
+              onBlur={() => {
+                const parsed = parseInt(editorNeedlesInputText, 10);
+                const clamped = isNaN(parsed) ? 32 : Math.max(8, Math.min(96, parsed));
+                setEditorNeedlesInputText(String(clamped));
+                if (clamped !== editorNeedles) {
+                  setEditorNeedles(clamped);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+              className="w-12 bg-[#10151F] border border-[#324056] rounded px-1 py-0.5 text-center font-mono font-bold text-[#E0FBFC] focus:outline-none focus:border-[#98C1D9] tabular-nums text-xs"
+              title="Şema İğne Sayısı"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const next = Math.min(96, editorNeedles + 1);
+                setEditorNeedlesInputText(String(next));
+                setEditorNeedles(next);
+              }}
+              className="w-6 h-6 flex items-center justify-center bg-[#293241] border border-[#324056] hover:bg-[#323E52] rounded text-[#E0FBFC] cursor-pointer transition-colors"
+              title="İğne Artır (+1)"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => {
-              const next = Math.max(8, editorNeedles - 1);
-              setEditorNeedlesInputText(String(next));
-              setEditorNeedles(next);
-            }}
-            className="w-5 h-5 flex items-center justify-center bg-[#293241] border border-[#324056] hover:bg-[#323E52] rounded text-[#E0FBFC] cursor-pointer transition-colors"
-            title="İğne Eksilt (-1)"
+            onClick={onOpenSafetySettings}
+            title="Emniyet & Sınır Ayarları"
+            className="h-8.5 w-8.5 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#98C1D9] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
           >
-            <Minus className="w-3 h-3" />
-          </button>
-          <input
-            type="text"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            value={editorNeedlesInputText}
-            onChange={(e) => {
-              const valStr = e.target.value;
-              setEditorNeedlesInputText(valStr);
-              const parsed = parseInt(valStr, 10);
-              if (!isNaN(parsed) && parsed >= 8 && parsed <= 96) {
-                setEditorNeedles(parsed);
-              }
-            }}
-            onBlur={() => {
-              const parsed = parseInt(editorNeedlesInputText, 10);
-              const clamped = isNaN(parsed) ? 32 : Math.max(8, Math.min(96, parsed));
-              setEditorNeedlesInputText(String(clamped));
-              if (clamped !== editorNeedles) {
-                setEditorNeedles(clamped);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                (e.target as HTMLInputElement).blur();
-              }
-            }}
-            className="w-9 sm:w-10 bg-[#10151F] border border-[#324056] rounded px-1 py-0.5 text-center font-mono font-bold text-[#E0FBFC] focus:outline-none focus:border-[#98C1D9] tabular-nums text-xs"
-            title="Şema İğne Sayısı"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              const next = Math.min(96, editorNeedles + 1);
-              setEditorNeedlesInputText(String(next));
-              setEditorNeedles(next);
-            }}
-            className="w-5 h-5 flex items-center justify-center bg-[#293241] border border-[#324056] hover:bg-[#323E52] rounded text-[#E0FBFC] cursor-pointer transition-colors"
-            title="İğne Artır (+1)"
-          >
-            <Plus className="w-3 h-3" />
+            <ShieldCheck className="w-4 h-4" />
           </button>
         </div>
-      </div>
+      </CadSidebarSection>
 
-      {/* Center: Pattern & Course Actions */}
-      <div className="flex flex-wrap items-center gap-1">
-        <button
-          type="button"
-          onClick={addRow}
-          className="px-2.5 py-1 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-md text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
-          title="Yeni Kurs Satırı Ekle"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Kurs</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={deleteLastRow}
-          disabled={rows.length <= 1}
-          className="px-2 py-1 bg-rose-950/50 hover:bg-rose-900/60 border border-rose-700/70 text-rose-200 disabled:opacity-30 rounded-md text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
-          title="Son Kursu Sil"
-        >
-          <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-          <span>Sil</span>
-        </button>
-
+      {/* 3. Course & Pattern Tools */}
+      <CadSidebarSection title="Kurs & Desen Araçları">
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={addRow}
+            className="h-8.5 px-2.5 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Kurs Ekle</span>
+          </button>
+          <button
+            type="button"
+            onClick={deleteLastRow}
+            disabled={rows.length <= 1}
+            className="h-8.5 px-2.5 bg-rose-950/50 hover:bg-rose-900/60 border border-rose-700/70 text-rose-200 disabled:opacity-30 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+            <span>Sonu Sil</span>
+          </button>
+          <button
+            type="button"
+            onClick={duplicatePattern}
+            className="h-8 px-2 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+            title="Deseni 2x Çoğalt"
+          >
+            <CopyPlus className="w-3.5 h-3.5 text-[#98C1D9]" />
+            <span>2x Çoğalt</span>
+          </button>
+          <button
+            type="button"
+            onClick={mirrorPattern}
+            className="h-8 px-2 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+            title="Simetrik Aynala"
+          >
+            <FlipVertical className="w-3.5 h-3.5 text-[#98C1D9]" />
+            <span>Aynala</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleGenerateRandomPattern}
+            className="h-8 px-2 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+            title="Otomatik Desen Üret"
+          >
+            <Dices className="w-3.5 h-3.5 text-[#98C1D9]" />
+            <span>Üret</span>
+          </button>
+          <div className="grid grid-cols-2 gap-1">
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={!canUndo}
+              className="h-8 bg-[#151B26] border border-[#324056] text-[#F1F5F9] disabled:opacity-30 rounded-lg hover:bg-[#293241] transition-colors flex items-center justify-center cursor-pointer"
+              title="Geri Al"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onRedo}
+              disabled={!canRedo}
+              className="h-8 bg-[#151B26] border border-[#324056] text-[#F1F5F9] disabled:opacity-30 rounded-lg hover:bg-[#293241] transition-colors flex items-center justify-center cursor-pointer"
+              title="İleri Al"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
         {copiedRow && (
           <button
             type="button"
             onClick={pasteRow}
-            className="px-2 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-md text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
-            title="Kopyalanan Satırı Yapıştır"
+            className="w-full h-8 px-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <ClipboardPaste className="w-3.5 h-3.5" />
-            <span>Yapıştır</span>
+            <span>Kopyalanan Satırı Yapıştır</span>
           </button>
         )}
+      </CadSidebarSection>
 
-        <button
-          type="button"
-          onClick={duplicatePattern}
-          className="px-2 py-1 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-md text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
-          title="Deseni 2x Çoğalt"
-        >
-          <CopyPlus className="w-3.5 h-3.5 text-[#98C1D9]" />
-          <span>2x</span>
-        </button>
+      {/* 4. Viewport, Zoom & GPU Preview */}
+      <CadSidebarSection title="Görünüm & Gezinme">
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setIsNavMode((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    draggingRef.current = null;
+                    setDraggingNode(null);
+                    setHoverInfo(null);
+                  }
+                  return next;
+                });
+              }}
+              className={`h-8 px-2 rounded-lg border text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
+                isNavMode
+                  ? 'bg-[#EE6C4D] text-white border-[#EE6C4D]'
+                  : 'bg-[#151B26] text-[#F1F5F9] border-[#324056] hover:bg-[#293241]'
+              }`}
+            >
+              <Hand className="w-3.5 h-3.5 shrink-0" />
+              <span>{isNavMode ? 'Kaydır Açık' : 'Kaydır'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsLivePreviewOpen((prev) => !prev)}
+              className={`h-8 px-2 rounded-lg border text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
+                isLivePreviewOpen
+                  ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+                  : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:bg-[#293241] hover:text-white'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5 shrink-0" />
+              <span>Önizleme</span>
+            </button>
+          </div>
 
-        <button
-          type="button"
-          onClick={mirrorPattern}
-          className="px-2 py-1 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-md text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
-          title="Simetrik Aynala"
-        >
-          <FlipVertical className="w-3.5 h-3.5 text-[#98C1D9]" />
-          <span className="hidden xs:inline">Aynala</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={handleGenerateRandomPattern}
-          className="px-2 py-1 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-md text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
-          title="Otomatik Desen Üret"
-        >
-          <Dices className="w-3.5 h-3.5 text-[#98C1D9]" />
-          <span className="hidden xs:inline">Üret</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setIsLivePreviewOpen((prev) => !prev)}
-          className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
-            isLivePreviewOpen
-              ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
-              : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:bg-[#293241] hover:text-white'
-          }`}
-          title="Ufak Kumaş Önizleme"
-        >
-          <Eye className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onUndo}
-          disabled={!canUndo}
-          className="p-1.5 bg-[#151B26] border border-[#324056] text-[#F1F5F9] disabled:opacity-30 rounded-md hover:bg-[#293241] transition-colors cursor-pointer"
-          title="Geri Al"
-        >
-          <Undo2 className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onRedo}
-          disabled={!canRedo}
-          className="p-1.5 bg-[#151B26] border border-[#324056] text-[#F1F5F9] disabled:opacity-30 rounded-md hover:bg-[#293241] transition-colors cursor-pointer"
-          title="İleri Al"
-        >
-          <Redo2 className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      {/* Right: Mobile Navigation Toggle, Zoom, Fit */}
-      <div className="flex flex-wrap items-center gap-1">
-        <button
-          type="button"
-          onClick={() => {
-            setIsNavMode((prev) => {
-              const next = !prev;
-              if (next) {
-                draggingRef.current = null;
-                setDraggingNode(null);
-                setHoverInfo(null);
-              }
-              return next;
-            });
-          }}
-          className={`px-2 py-1 rounded-md border text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-            isNavMode
-              ? 'bg-[#EE6C4D] text-white border-[#EE6C4D]'
-              : 'bg-[#151B26] text-[#F1F5F9] border-[#324056] hover:bg-[#293241]'
-          }`}
-          title="Seçiliyken desen noktalarını bozmadan parmakla kaydırma ve yakınlaştırma yapabilirsiniz"
-        >
-          <Hand className="w-3.5 h-3.5 shrink-0" />
-          <span>{isNavMode ? 'Ölçek / Kaydır Açık' : 'Ölçek / Kaydır'}</span>
-        </button>
-
-        <div
-          onWheel={(e) => {
-            e.preventDefault();
-            setIsAutoZoom(false);
-            const delta = e.deltaY < 0 ? 0.05 : -0.05;
-            setZoom((z) => Math.max(0.35, Math.min(2.2, Math.round((z + delta) * 100) / 100)));
-          }}
-          className="flex items-center gap-0.5 sm:gap-1 bg-[#151B26] p-0.5 sm:p-1 rounded-lg border border-[#324056]"
-          title="Zoom (Farenin orta tekerleği ile hızlı yakınlaştır/uzaklaştır)"
-        >
-          <button
-            type="button"
-            onClick={() => {
+          <div
+            onWheel={(e) => {
+              e.preventDefault();
               setIsAutoZoom(false);
-              setZoom((z) => Math.max(0.35, Math.round((z - 0.15) * 100) / 100));
+              const delta = e.deltaY < 0 ? 0.05 : -0.05;
+              setZoom((z) => Math.max(0.35, Math.min(2.2, Math.round((z + delta) * 100) / 100)));
             }}
-            className="text-[#A7B7CC] hover:text-white p-1 rounded hover:bg-[#293241] transition-colors cursor-pointer"
-            title="Uzaklaştır"
+            className="flex items-center justify-between gap-1 bg-[#151B26] p-1 rounded-lg border border-[#324056]"
           >
-            <ZoomOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          </button>
-          <span className="text-[11px] sm:text-xs font-mono font-bold text-[#F1F5F9] min-w-[36px] sm:min-w-[40px] text-center tabular-nums">
-            %{Math.round(zoom * 100)}
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setIsAutoZoom(false);
-              setZoom((z) => Math.min(2.2, Math.round((z + 0.15) * 100) / 100));
-            }}
-            className="text-[#A7B7CC] hover:text-white p-1 rounded hover:bg-[#293241] transition-colors cursor-pointer"
-            title="Yakınlaştır"
-          >
-            <ZoomIn className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (containerRef.current) {
-                const availWidth = containerRef.current.clientWidth - 12;
-                if (availWidth > 0 && canvasWidth > 0) {
-                  const fitW = availWidth / canvasWidth;
-                  const clamped = Math.max(
-                    0.3,
-                    Math.min(1.6, Math.floor(fitW * 100) / 100)
-                  );
-                  setIsAutoZoom(false);
-                  setZoom(clamped);
-                }
-              }
-            }}
-            className="p-1 rounded bg-[#293241] text-[#E0FBFC] hover:bg-[#323E52] border border-[#324056] transition-colors cursor-pointer"
-            title="Yatay Sığdır"
-          >
-            <MoveHorizontal className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setIsAutoZoom(true);
-              setTimeout(() => calculateEditorFitZoom(), 20);
-            }}
-            className="p-1 rounded bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] transition-colors cursor-pointer"
-            title="Dikey Sığdır"
-          >
-            <MoveVertical className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-
-  return (
-    <div className="w-full px-2 sm:px-3 py-2 space-y-2">
-      {/* Feedback Toast */}
-      {actionMsg && (
-        <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 fixed top-14 right-4 z-50 shadow-2xl">
-          <Check className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
-          <span>{actionMsg}</span>
-        </div>
-      )}
-
-      {/* Render Operator Toolbar directly inside sticky Header slot via Portal */}
-      {headerSlot ? (
-        createPortal(toolbarContent, headerSlot)
-      ) : (
-        <div className="bg-[#1D2432] p-2 border border-[#324056] rounded-xl">
-          {toolbarContent}
-        </div>
-      )}
-
-      {/* SECTION 1: LIVE DRAG-AND-DROP POINT PAPER CANVAS */}
-      <section
-        ref={canvasCardRef}
-        onPointerLeave={() => {
-          setHoverInfo(null);
-          draggingRef.current = null;
-          setDraggingNode(null);
-        }}
-        className="bg-[#1D2432] border border-[#324056] rounded-xl relative overflow-hidden"
-      >
-
-        {isNavMode && (
-          <div className="px-3 py-1.5 bg-[#EE6C4D]/15 border-b border-[#EE6C4D]/40 text-xs font-medium text-[#FDE8E2] flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5">
-              <Hand className="w-3.5 h-3.5 text-[#EE6C4D] shrink-0" />
-              <span>Ölçek / Kaydır modu aktif: Çizim kilitli, parmakla kaydırıp yakınlaştırabilirsiniz.</span>
+            <button
+              type="button"
+              onClick={() => {
+                setIsAutoZoom(false);
+                setZoom((z) => Math.max(0.35, Math.round((z - 0.15) * 100) / 100));
+              }}
+              className="text-[#A7B7CC] hover:text-white p-1.5 rounded hover:bg-[#293241] transition-colors cursor-pointer"
+              title="Uzaklaştır"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-[11px] font-mono font-bold text-[#F1F5F9] tabular-nums">
+              %{Math.round(zoom * 100)}
             </span>
             <button
               type="button"
-              onClick={() => setIsNavMode(false)}
-              className="px-2 py-0.5 rounded bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+              onClick={() => {
+                setIsAutoZoom(false);
+                setZoom((z) => Math.min(2.2, Math.round((z + 0.15) * 100) / 100));
+              }}
+              className="text-[#A7B7CC] hover:text-white p-1.5 rounded hover:bg-[#293241] transition-colors cursor-pointer"
+              title="Yakınlaştır"
             >
-              Çizime Dön
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (containerRef.current) {
+                  const availWidth = containerRef.current.clientWidth - 12;
+                  if (availWidth > 0 && canvasWidth > 0) {
+                    const fitW = availWidth / canvasWidth;
+                    const clamped = Math.max(0.3, Math.min(1.6, Math.floor(fitW * 100) / 100));
+                    setIsAutoZoom(false);
+                    setZoom(clamped);
+                  }
+                }
+              }}
+              className="p-1.5 rounded bg-[#293241] text-[#E0FBFC] hover:bg-[#323E52] border border-[#324056] transition-colors cursor-pointer"
+              title="Yatay Sığdır"
+            >
+              <MoveHorizontal className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsAutoZoom(true);
+                setTimeout(() => calculateEditorFitZoom(), 20);
+              }}
+              className="p-1.5 rounded bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] transition-colors cursor-pointer"
+              title="Dikey Sığdır"
+            >
+              <MoveVertical className="w-3.5 h-3.5" />
             </button>
           </div>
-        )}
-
-        {/* Canvas Viewport */}
-        <div
-          ref={containerRef}
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          onWheel={(e) => {
-            if (e.ctrlKey || e.metaKey || e.altKey) {
-              e.preventDefault();
-              setIsAutoZoom(false);
-              const delta = e.deltaY < 0 ? 0.08 : -0.08;
-              setZoom((z) => Math.max(0.35, Math.min(2.2, Math.round((z + delta) * 100) / 100)));
-            }
-          }}
-          className={`p-1 bg-[#10151F] flex justify-center select-none touch-pan-x touch-pan-y ${
-            isNavMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
-          } ${
-            isFullscreen || isCanvasFullscreen
-              ? 'overflow-x-auto overflow-y-visible h-auto max-h-none'
-              : 'overflow-auto max-h-[46vh] sm:max-h-[400px]'
-          }`}
-        >
-          <div
-            style={{
-              width: `${Math.round(canvasWidth * zoom)}px`,
-              height: `${Math.round(canvasHeight * zoom)}px`,
-              overflow: 'hidden',
-            }}
-          >
-            <div
-              style={{
-                transform: `scale(${zoom})`,
-                transformOrigin: 'top left',
-                transition: 'transform 0.1s ease-out',
-              }}
-            >
-              <canvas
-                ref={canvasRef}
-                width={canvasWidth}
-                height={canvasHeight}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerUp}
-                onDoubleClick={handleDoubleClickCanvas}
-                className={`rounded border border-[#253042] bg-[#0b101b] block ${
-                  isNavMode ? 'touch-pan-x touch-pan-y cursor-grab' : 'touch-none cursor-pointer'
-                }`}
-              />
-            </div>
-          </div>
         </div>
+      </CadSidebarSection>
 
-        {/* Clean Coordinates Tooltip */}
-        {(draggingNode || hoverInfo) && hoverInfo?.x && hoverInfo?.y && (
-          <div
-            style={{
-              position: 'fixed',
-              left: `${hoverInfo.x}px`,
-              top: `${hoverInfo.y - 60}px`,
-              transform: 'translateX(-50%)',
-              pointerEvents: 'none',
-            }}
-            className="z-50 bg-[#1D2432] border border-[#98C1D9] rounded-md px-2.5 py-1 text-[#F1F5F9] flex items-center gap-1.5 select-none shadow-lg"
-          >
-            <span className="text-xs font-bold text-[#E0FBFC] font-mono">{activeGbId}</span>
-            <span className="text-[#4F617B]">·</span>
-            <span className="text-xs font-mono font-bold text-[#98C1D9] tabular-nums">
-              K{(draggingNode ? draggingNode.courseIdx : hoverInfo.courseIdx) + 1}
-            </span>
-            <span className="text-[#4F617B]">·</span>
-            <span className="text-xs font-mono font-bold text-emerald-400 tabular-nums">
-              İ{draggingNode ? draggingNode.currentNeedle : hoverInfo.needle}
-            </span>
-          </div>
-        )}
-
-        {/* Movable & Resizable Persistent Fabric Surface Preview Window */}
-        {isLivePreviewOpen && (
-          <div
-            style={{
-              position: 'fixed',
-              left: `${Math.max(8, Math.min(previewWindow.x, (typeof window !== 'undefined' ? window.innerWidth : 400) - Math.min(previewWindow.width, 300)))}px`,
-              top: `${Math.max(52, previewWindow.y)}px`,
-              width: `${previewWindow.width}px`,
-              maxWidth: 'calc(100vw - 16px)',
-              height: `${previewWindow.height}px`,
-              zIndex: 60,
-            }}
-            className="bg-[#1D2432]/96 border border-[#324056] shadow-2xl rounded-xl p-2 flex flex-col justify-between overflow-hidden select-none"
-          >
-            <div
-              onPointerDown={handleStartDragPreview}
-              className="flex items-center justify-between text-xs font-bold text-[#F1F5F9] border-b border-[#253042] pb-1.5 cursor-move select-none shrink-0 gap-1"
-              title="Taşımak için sürükleyin"
+      {/* 5. Quick Zincir Code, Copy & Mirror Tools */}
+      <CadSidebarSection title="Hızlı Zincir İşlemleri">
+        <div className="space-y-2 text-xs">
+          {/* Quick Notation Input */}
+          <div className="flex items-center gap-1 bg-[#151B26] p-1 rounded-lg border border-[#324056]">
+            <select
+              value={selectedGbForQuick}
+              onChange={(e) => setSelectedGbForQuick(e.target.value as GuideBarId)}
+              className="bg-[#10151F] border border-[#324056] rounded px-1.5 py-1 text-xs font-bold text-[#F1F5F9] cursor-pointer"
             >
-              <span className="flex items-center gap-1 shrink-0">
-                <GripVertical className="w-3.5 h-3.5 text-[#7C90AA] shrink-0" />
-                <span>Önizleme</span>
-              </span>
-
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setPreviewRepeatX((prev) => (prev === 1 ? 2 : 1));
-                  }}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
-                    previewRepeatX === 2
-                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
-                      : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
-                  }`}
-                >
-                  Y:2x
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setPreviewRepeatY((prev) => (prev === 1 ? 2 : 1));
-                  }}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
-                    previewRepeatY === 2
-                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
-                      : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
-                  }`}
-                >
-                  D:2x
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsLivePreviewOpen(false)}
-                className="text-[#A7B7CC] hover:text-white px-1 rounded transition-colors shrink-0 cursor-pointer"
-                title="Kapat"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="flex-1 w-full overflow-hidden flex items-center justify-center my-1 bg-[#10151F] rounded border border-[#253042]">
-              <canvas
-                ref={previewCanvasRef}
-                width={Math.max(120, previewWindow.width - 14)}
-                height={Math.max(70, previewWindow.height - 36)}
-                className="w-full h-full object-contain rounded block"
-              />
-            </div>
-
-            <div
-              onPointerDown={handleStartResizePreview}
-              className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 cursor-se-resize flex items-center justify-center text-[#7C90AA] hover:text-[#98C1D9] z-10"
-              title="Boyutlandır"
+              {activeBars.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={quickInputText}
+              onChange={(e) => setQuickInputText(e.target.value)}
+              placeholder="1 0 1 2..."
+              className="bg-[#10151F] border border-[#324056] rounded px-2 py-1 text-xs text-[#F1F5F9] placeholder-[#7C90AA] font-mono flex-1 min-w-0 focus:outline-none focus:border-[#98C1D9]"
+            />
+            <button
+              type="button"
+              onClick={handleQuickNotationParse}
+              className="p-1.5 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded transition-colors cursor-pointer shrink-0"
+              title="Hızlı Kodu Uygula"
             >
-              <svg className="w-3 h-3" viewBox="0 0 16 16" fill="currentColor">
-                <path d="M14 14H12V12H14V14ZM14 10H12V8H14V10ZM10 14H8V12H10V14Z" />
-              </svg>
-            </div>
+              <Check className="w-3.5 h-3.5" />
+            </button>
           </div>
-        )}
-      </section>
 
-      {/* SECTION 2: FORMAL PATTERN CODE TABLE WITH MERGED HEADER BAR */}
-      <section
-        ref={tableCardRef}
-        className="bg-[#1D2432] border border-[#324056] rounded-xl p-2 space-y-2"
-      >
-        {/* Single-Row Merged Table Header + Quick Code + Copy + Mirror + Controls */}
-        <div className="flex flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2 bg-[#151B26] px-2.5 py-1.5 rounded-lg border border-[#324056] text-xs">
-          <div className="flex flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2 w-full sm:w-auto">
-            <span className="font-bold text-[#F1F5F9] whitespace-nowrap font-mono tabular-nums">
-              Zincir ({rows.length}K)
-            </span>
+          {/* Copy Single GB Chain Code */}
+          <div className="flex items-center gap-1 bg-[#151B26] p-1 rounded-lg border border-[#324056]">
+            <Copy className="w-3 h-3 text-[#98C1D9] shrink-0 ml-1" />
+            <select
+              value={copySourceGb}
+              onChange={(e) => setCopySourceGb(e.target.value as GuideBarId)}
+              className="bg-[#10151F] border border-[#324056] rounded px-1.5 py-1 font-bold text-[#F1F5F9] text-xs cursor-pointer flex-1 min-w-0"
+            >
+              {activeBars.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+            <span className="text-[#7C90AA] font-bold">→</span>
+            <select
+              value={copyTargetGb}
+              onChange={(e) => setCopyTargetGb(e.target.value)}
+              className="bg-[#10151F] border border-[#324056] rounded px-1.5 py-1 font-bold text-[#F1F5F9] text-xs cursor-pointer flex-1 min-w-0"
+            >
+              <option value="ALL">Tümü</option>
+              {activeBars.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={handleCopyGbChainCode}
+              className="p-1.5 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded transition-colors cursor-pointer shrink-0"
+              title="Zincir Kodunu Kopyala"
+            >
+              <Check className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
-            {/* Quick Notation Input */}
-            <div className="flex items-center gap-1 bg-[#1D2432] px-1.5 py-0.5 rounded-md border border-[#324056] flex-1 sm:flex-initial">
-              <span className="text-[11px] font-medium text-[#A7B7CC] whitespace-nowrap hidden xs:inline">
-                Hızlı:
-              </span>
-              <select
-                value={selectedGbForQuick}
-                onChange={(e) => setSelectedGbForQuick(e.target.value as GuideBarId)}
-                className="bg-[#10151F] border border-[#324056] rounded px-1.5 py-0.5 text-xs font-bold text-[#F1F5F9] cursor-pointer"
-              >
-                {activeBars.map((id) => (
-                  <option key={id} value={id}>
-                    {id}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                value={quickInputText}
-                onChange={(e) => setQuickInputText(e.target.value)}
-                placeholder="1 0 1 2..."
-                className="bg-[#10151F] border border-[#324056] rounded px-2 py-0.5 text-xs text-[#F1F5F9] placeholder-[#7C90AA] font-mono w-full sm:w-36 focus:outline-none focus:border-[#98C1D9] min-w-[70px]"
-              />
-              <button
-                type="button"
-                onClick={handleQuickNotationParse}
-                className="p-1 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded transition-colors cursor-pointer shrink-0"
-                title="Hızlı Kodu Uygula"
-              >
-                <Check className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Copy Single GB Chain Code to Target */}
-            <div className="flex items-center gap-1 bg-[#1D2432] px-1.5 py-0.5 rounded-md border border-[#324056]" title="Zincir Kopyala">
-              <Copy className="w-3 h-3 text-[#98C1D9] shrink-0" />
-              <select
-                value={copySourceGb}
-                onChange={(e) => setCopySourceGb(e.target.value as GuideBarId)}
-                className="bg-[#10151F] border border-[#324056] rounded px-1 py-0.5 font-bold text-[#F1F5F9] text-xs cursor-pointer"
-              >
-                {activeBars.map((id) => (
-                  <option key={id} value={id}>
-                    {id}
-                  </option>
-                ))}
-              </select>
-              <span className="text-[#7C90AA] font-bold">→</span>
-              <select
-                value={copyTargetGb}
-                onChange={(e) => setCopyTargetGb(e.target.value)}
-                className="bg-[#10151F] border border-[#324056] rounded px-1 py-0.5 font-bold text-[#F1F5F9] text-xs cursor-pointer"
-              >
-                <option value="ALL">Tümü</option>
-                {activeBars.map((id) => (
-                  <option key={id} value={id}>
-                    {id}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={handleCopyGbChainCode}
-                className="p-1 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded transition-colors cursor-pointer"
-                title="Zincir Kodunu Kopyala"
-              >
-                <Check className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Mirror Single Guide Bar Chain Code Vertically */}
-            <div className="flex items-center gap-1 bg-[#1D2432] px-1.5 py-0.5 rounded-md border border-[#324056]" title="Dikey Aynala">
-              <FlipVertical className="w-3 h-3 text-[#98C1D9] shrink-0" />
+          {/* Mirror Single GB + Table Reset */}
+          <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 bg-[#151B26] p-1 rounded-lg border border-[#324056] flex-1">
               <select
                 value={mirrorGbId}
                 onChange={(e) => setMirrorGbId(e.target.value as GuideBarId)}
-                className="bg-[#10151F] border border-[#324056] rounded px-1 py-0.5 font-bold text-[#F1F5F9] text-xs cursor-pointer"
+                className="bg-[#10151F] border border-[#324056] rounded px-1.5 py-1 font-bold text-[#F1F5F9] text-xs cursor-pointer"
               >
                 {activeBars.map((id) => (
                   <option key={id} value={id}>
@@ -1924,18 +1766,15 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               <button
                 type="button"
                 onClick={handleMirrorSingleGbChainCode}
-                className="px-2 py-0.5 bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] rounded text-[11px] font-semibold transition-colors cursor-pointer"
-                title="Seçili Tarağı Dikey Aynala"
+                className="flex-1 px-2 py-1 bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] rounded text-[11px] font-semibold transition-colors cursor-pointer"
               >
                 Aynala
               </button>
             </div>
-
-            {/* Table Reset */}
             <button
               type="button"
               onClick={resetRowsToSingle}
-              className="px-2 py-1 bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-700/70 rounded-md text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1"
+              className="h-8.5 px-2.5 bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-700/70 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1 shrink-0"
               title="Tabloyu Sıfırla"
             >
               <Trash2 className="w-3 h-3" />
@@ -1943,9 +1782,245 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             </button>
           </div>
         </div>
+      </CadSidebarSection>
+    </>
+  );
 
-        {/* High-Density Formal Data Grid */}
-        <div className="overflow-x-auto max-h-[420px] rounded-lg border border-[#324056] bg-[#10151F]">
+  return (
+    <CadWorkspaceLayout
+      title="Desen Editörü"
+      meta={`${activeGbId} · ${rows.length}K · ${editorNeedles}İ`}
+      sidebar={editorSidebar}
+      mobileTriggerLabel="Editör Araçları"
+    >
+      <div className="space-y-2.5">
+        {/* Feedback Toast */}
+        {actionMsg && (
+          <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 fixed top-14 right-4 z-50 shadow-2xl">
+            <Check className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+            <span>{actionMsg}</span>
+          </div>
+        )}
+
+        {/* SECTION 1: LIVE DRAG-AND-DROP POINT PAPER CANVAS */}
+        <section
+          ref={canvasCardRef}
+          onPointerLeave={() => {
+            setHoverInfo(null);
+            draggingRef.current = null;
+            setDraggingNode(null);
+          }}
+          className="bg-[#1D2432] border border-[#324056] rounded-xl relative overflow-hidden"
+        >
+          {isNavMode && (
+            <div className="px-3 py-1.5 bg-[#EE6C4D]/15 border-b border-[#EE6C4D]/40 text-xs font-medium text-[#FDE8E2] flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5">
+                <Hand className="w-3.5 h-3.5 text-[#EE6C4D] shrink-0" />
+                <span>Ölçek / Kaydır modu aktif: Çizim kilitli, kaydırıp yakınlaştırabilirsiniz.</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsNavMode(false)}
+                className="px-2 py-0.5 rounded bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+              >
+                Çizime Dön
+              </button>
+            </div>
+          )}
+
+          {/* Canvas Viewport */}
+          <div
+            ref={containerRef}
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            onWheel={(e) => {
+              if (e.ctrlKey || e.metaKey || e.altKey) {
+                e.preventDefault();
+                setIsAutoZoom(false);
+                const delta = e.deltaY < 0 ? 0.08 : -0.08;
+                setZoom((z) => Math.max(0.35, Math.min(2.2, Math.round((z + delta) * 100) / 100)));
+              }
+            }}
+            className={`p-1 bg-[#10151F] flex justify-center select-none touch-pan-x touch-pan-y ${
+              isNavMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+            } ${
+              isFullscreen || isCanvasFullscreen
+                ? 'overflow-x-auto overflow-y-visible h-auto max-h-none'
+                : 'overflow-auto max-h-[52vh] sm:max-h-[470px]'
+            }`}
+          >
+            <div
+              style={{
+                width: `${Math.round(canvasWidth * zoom)}px`,
+                height: `${Math.round(canvasHeight * zoom)}px`,
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  transform: `scale(${zoom})`,
+                  transformOrigin: 'top left',
+                  transition: 'transform 0.1s ease-out',
+                }}
+              >
+                <canvas
+                  ref={canvasRef}
+                  width={canvasWidth}
+                  height={canvasHeight}
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerUp}
+                  onDoubleClick={handleDoubleClickCanvas}
+                  className={`rounded border border-[#253042] bg-[#0b101b] block ${
+                    isNavMode ? 'touch-pan-x touch-pan-y cursor-grab' : 'touch-none cursor-pointer'
+                  }`}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Clean Coordinates Tooltip */}
+          {(draggingNode || hoverInfo) && hoverInfo?.x && hoverInfo?.y && (
+            <div
+              style={{
+                position: 'fixed',
+                left: `${hoverInfo.x}px`,
+                top: `${hoverInfo.y - 60}px`,
+                transform: 'translateX(-50%)',
+                pointerEvents: 'none',
+              }}
+              className="z-50 bg-[#1D2432] border border-[#98C1D9] rounded-md px-2.5 py-1 text-[#F1F5F9] flex items-center gap-1.5 select-none shadow-lg"
+            >
+              <span className="text-xs font-bold text-[#E0FBFC] font-mono">{activeGbId}</span>
+              <span className="text-[#4F617B]">·</span>
+              <span className="text-xs font-mono font-bold text-[#98C1D9] tabular-nums">
+                K{(draggingNode ? draggingNode.courseIdx : hoverInfo.courseIdx) + 1}
+              </span>
+              <span className="text-[#4F617B]">·</span>
+              <span className="text-xs font-mono font-bold text-emerald-400 tabular-nums">
+                İ{draggingNode ? draggingNode.currentNeedle : hoverInfo.needle}
+              </span>
+            </div>
+          )}
+
+          {/* Movable & Resizable GPU Fabric Surface Preview Window */}
+          {isLivePreviewOpen && (
+            <div
+              style={{
+                position: 'fixed',
+                left: `${Math.max(8, Math.min(previewWindow.x, (typeof window !== 'undefined' ? window.innerWidth : 400) - Math.min(previewWindow.width, 300)))}px`,
+                top: `${Math.max(52, previewWindow.y)}px`,
+                width: `${previewWindow.width}px`,
+                maxWidth: 'calc(100vw - 16px)',
+                height: `${previewWindow.height}px`,
+                zIndex: 60,
+              }}
+              className="bg-[#1D2432]/96 border border-[#324056] shadow-2xl rounded-xl p-2 flex flex-col justify-between overflow-hidden select-none"
+            >
+              <div
+                onPointerDown={handleStartDragPreview}
+                className="flex items-center justify-between text-xs font-bold text-[#F1F5F9] border-b border-[#253042] pb-1.5 cursor-move select-none shrink-0 gap-1"
+                title="Taşımak için sürükleyin"
+              >
+                <span className="flex items-center gap-1 shrink-0">
+                  <GripVertical className="w-3.5 h-3.5 text-[#7C90AA] shrink-0" />
+                  <Cpu className="w-3 h-3 text-[#98C1D9] shrink-0" />
+                  <span>GPU Önizleme</span>
+                </span>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPreviewRepeatX((prev) => (prev === 1 ? 2 : 1));
+                    }}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
+                      previewRepeatX === 2
+                        ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+                        : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
+                    }`}
+                  >
+                    Y:2x
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPreviewRepeatY((prev) => (prev === 1 ? 2 : 1));
+                    }}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
+                      previewRepeatY === 2
+                        ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+                        : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
+                    }`}
+                  >
+                    D:2x
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsLivePreviewOpen(false)}
+                  className="text-[#A7B7CC] hover:text-white px-1 rounded transition-colors shrink-0 cursor-pointer"
+                  title="Kapat"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="relative flex-1 w-full overflow-hidden flex items-center justify-center my-1 bg-[#10151F] rounded border border-[#253042]">
+                <canvas
+                  ref={previewGpuCanvasRef}
+                  style={{
+                    width: `${Math.max(120, previewWindow.width - 14)}px`,
+                    height: `${Math.max(70, previewWindow.height - 36)}px`,
+                  }}
+                  className={`w-full h-full object-contain rounded block ${
+                    previewGpuReady ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                  }`}
+                />
+                <canvas
+                  ref={previewCanvasRef}
+                  width={Math.max(120, previewWindow.width - 14)}
+                  height={Math.max(70, previewWindow.height - 36)}
+                  className={`absolute inset-0 w-full h-full object-contain rounded block ${
+                    previewGpuReady ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                  }`}
+                />
+              </div>
+
+              <div
+                onPointerDown={handleStartResizePreview}
+                className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 cursor-se-resize flex items-center justify-center text-[#7C90AA] hover:text-[#98C1D9] z-10"
+                title="Boyutlandır"
+              >
+                <svg className="w-3 h-3" viewBox="0 0 16 16" fill="currentColor">
+                  <path d="M14 14H12V12H14V14ZM14 10H12V8H14V10ZM10 14H8V12H10V14Z" />
+                </svg>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* SECTION 2: FORMAL PATTERN CODE TABLE */}
+        <section
+          ref={tableCardRef}
+          className="bg-[#1D2432] border border-[#324056] rounded-xl p-2 space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs">
+            <span className="font-bold text-[#F1F5F9] font-mono tabular-nums">
+              Desen Zinciri ({rows.length} Kurs)
+            </span>
+            <span className="text-[11px] text-[#7C90AA]">
+              Satırları sürükleyerek sıralayabilirsiniz
+            </span>
+          </div>
+
+          {/* High-Density Formal Data Grid */}
+          <div className="overflow-x-auto max-h-[420px] rounded-lg border border-[#324056] bg-[#10151F]">
           <table className="w-full text-left text-xs font-mono border-collapse tabular-nums">
             <thead className="bg-[#1D2432] sticky top-0 z-10 border-b border-[#324056]">
               <tr>
@@ -2113,8 +2188,9 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               ))}
             </tbody>
           </table>
-        </div>
-      </section>
-    </div>
+          </div>
+        </section>
+      </div>
+    </CadWorkspaceLayout>
   );
 };

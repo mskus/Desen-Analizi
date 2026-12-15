@@ -20,7 +20,11 @@ import {
   BookmarkPlus,
   Trash2,
   Sparkles,
+  Cpu,
+  SlidersHorizontal,
+  Layers,
 } from 'lucide-react';
+import { CadWorkspaceLayout, CadSidebarSection } from './ui/StudioPrimitives';
 import { NumericInput } from './common/NumericInput';
 import {
   calculateGuideBarMetrics,
@@ -1221,89 +1225,140 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     return found ? found.id : '';
   }, [savedMachines, machine.gauge, machine.brandModel, effectiveWidthCm, machineTotalNeedles, isManualTotalNeedles]);
 
-  return (
-    <div className="w-full max-w-6xl mx-auto px-2 sm:px-4 py-2.5 sm:py-3 space-y-3 sm:space-y-4">
-      {/* Bildirim Bandı */}
-      {toastMsg && (
-        <div className="bg-emerald-950/95 border border-emerald-700 text-emerald-100 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 sticky top-12 z-40">
-          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toastMsg}</span>
-        </div>
-      )}
-
-      {/* Üst Sekme Çubuğu & Sade Özet */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#253042]">
-        <div
-          role="tablist"
-          aria-label="Makine Bölümleri"
-          className="flex sm:inline-flex w-full sm:w-auto items-center p-1 bg-[#1D2432] border border-[#324056] rounded-xl gap-1 overflow-x-auto no-scrollbar"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'machine'}
-            onClick={() => setSubTab('machine')}
-            className={`flex-1 sm:flex-initial min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              subTab === 'machine'
-                ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                : 'text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
-            }`}
-          >
-            Makine
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'planner'}
-            onClick={() => setSubTab('planner')}
-            className={`flex-1 sm:flex-initial min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              subTab === 'planner'
-                ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                : 'text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
-            }`}
-          >
-            Tel Planlayıcı
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'bars'}
-            onClick={() => setSubTab('bars')}
-            className={`flex-1 sm:flex-initial min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              subTab === 'bars'
-                ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                : 'text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
-            }`}
-          >
-            Tarak &amp; İplikler
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs text-[#A7B7CC] font-mono tabular-nums">
-          <span className="text-[#E0FBFC] font-semibold">{effectiveWidthCm} cm</span>
-          <span aria-hidden="true" className="text-[#4F617B]">·</span>
-          <span>{machine.gauge || 'E22'}</span>
-          <span aria-hidden="true" className="text-[#4F617B]">·</span>
-          <span>{usableNeedles.toLocaleString('tr-TR')} İğne</span>
-          <span aria-hidden="true" className="text-[#4F617B]">·</span>
-          <span className="text-[#E0FBFC]">
-            Toplam {totalActiveYarns.toLocaleString('tr-TR')} Tel
-          </span>
-          {onNavigateToLogs && (
-            <>
-              <span aria-hidden="true" className="text-[#4F617B]">·</span>
+  const machineSidebar = (
+    <>
+      <CadSidebarSection title="Makine Bölümleri">
+        <div className="space-y-1" role="tablist" aria-label="Makine Bölümleri">
+          {(
+            [
+              { id: 'machine', label: 'Makine Profili', icon: Cpu },
+              { id: 'planner', label: 'Hedef Tel Planlayıcı', icon: SlidersHorizontal },
+              { id: 'bars', label: 'Tarak & İplikler', icon: Layers },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = subTab === item.id;
+            return (
               <button
+                key={item.id}
                 type="button"
-                onClick={onNavigateToLogs}
-                className="text-[#98C1D9] hover:text-[#E0FBFC] inline-flex items-center gap-1 font-sans font-medium transition-colors cursor-pointer whitespace-nowrap"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSubTab(item.id)}
+                className={`w-full h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                    : 'bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-[#F1F5F9] border border-[#324056]'
+                }`}
               >
-                <Lock className="w-3.5 h-3.5" />
-                <span>Loglar</span>
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{item.label}</span>
               </button>
-            </>
-          )}
+            );
+          })}
         </div>
-      </div>
+      </CadSidebarSection>
+
+      <CadSidebarSection title="Canlı Makine Özeti">
+        <div className="space-y-1.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Kumaş Eni</span>
+            <span className="font-mono font-semibold text-[#E0FBFC] tabular-nums">
+              {effectiveWidthCm} cm
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Fayn</span>
+            <span className="font-mono text-[#F1F5F9] tabular-nums">
+              {machine.gauge || 'E22'} ({needlesPerCm}/cm)
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Toplam İğne</span>
+            <span className="font-mono text-[#F1F5F9] tabular-nums">
+              {machineTotalNeedles.toLocaleString('tr-TR')}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Etkin İğne</span>
+            <span className="font-mono text-[#E0FBFC] tabular-nums">
+              {usableNeedles.toLocaleString('tr-TR')}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Toplam Aktif Tel</span>
+            <span className="font-mono font-semibold text-[#98C1D9] tabular-nums">
+              {totalActiveYarns.toLocaleString('tr-TR')}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Tahmini Üretim</span>
+            <span className="font-mono text-[#F1F5F9] tabular-nums">{metersPerHour} m/sa</span>
+          </div>
+        </div>
+      </CadSidebarSection>
+
+      <CadSidebarSection title="Tarak Durumu">
+        <div className="grid grid-cols-2 gap-1.5">
+          {ALL_GB_IDS.map((gbId) => {
+            const gb = guideBars[gbId];
+            const isActive = Boolean(gb?.active);
+            return (
+              <button
+                key={gbId}
+                type="button"
+                onClick={() => setSubTab('bars')}
+                className={`px-2 py-1.5 rounded-lg border text-xs flex items-center justify-between gap-1 cursor-pointer transition-colors ${
+                  isActive
+                    ? 'bg-[#151B26] border-[#324056] hover:border-[#98C1D9] text-[#F1F5F9]'
+                    : 'bg-[#10151F] border-[#253042] text-[#7C90AA] opacity-65 hover:opacity-100'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 font-mono font-bold">
+                  <span
+                    className="w-2 h-2 rounded-xs shrink-0"
+                    style={{ backgroundColor: gb?.color || '#98C1D9' }}
+                  />
+                  <span>{gbId}</span>
+                </span>
+                <span className="text-[10px] font-mono">{isActive ? 'Aktif' : 'Pasif'}</span>
+              </button>
+            );
+          })}
+        </div>
+      </CadSidebarSection>
+
+      {onNavigateToLogs && (
+        <CadSidebarSection title="Sistem & Loglar">
+          <button
+            type="button"
+            onClick={onNavigateToLogs}
+            className="w-full h-8 px-2.5 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#3B4C66] text-[#E0FBFC] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Lock className="w-3.5 h-3.5 text-[#98C1D9]" />
+            <span>Erişim &amp; Aktivite Logları</span>
+          </button>
+        </CadSidebarSection>
+      )}
+    </>
+  );
+
+  return (
+    <CadWorkspaceLayout
+      title="Makine & Planlama"
+      subtitle="Profil, hedef tel ve tarak ayarları"
+      meta={`${effectiveWidthCm} cm · ${machine.gauge || 'E22'} · ${totalActiveYarns.toLocaleString('tr-TR')} Tel`}
+      sidebar={machineSidebar}
+      mobileTriggerLabel="Makine Bölümleri"
+    >
+      <div className="space-y-3 sm:space-y-4">
+        {/* Bildirim Bandı */}
+        {toastMsg && (
+          <div className="bg-emerald-950/95 border border-emerald-700 text-emerald-100 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 sticky top-12 z-40">
+            <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{toastMsg}</span>
+          </div>
+        )}
 
       {/* ============================================================
           SEKME 1: MAKİNE AYARLARI (Sade, Ferah, Tek Seviye)
@@ -3056,6 +3111,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
           </div>
         </section>
       )}
-    </div>
+      </div>
+    </CadWorkspaceLayout>
   );
 };

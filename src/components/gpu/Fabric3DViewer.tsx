@@ -412,7 +412,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
 
   if (!gpuInfo.supported || contextLost) {
     return (
-      <div className="w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-64px)] min-h-[440px] bg-[#1D2432] border border-[#324056] rounded-xl flex flex-col items-center justify-center p-6 text-center space-y-3">
+      <div className="w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-[#1D2432] border border-[#324056] rounded-xl flex flex-col items-center justify-center p-6 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-amber-400" />
         <div className="text-sm font-bold text-[#F1F5F9]">
           {contextLost ? '3D WebGL Bağlamı Yenileniyor' : 'WebGL2 3D Donanımı Algılanamadı'}
@@ -425,7 +425,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
   }
 
   return (
-    <div className="relative w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-64px)] min-h-[440px] bg-[#10151F] border border-[#324056] rounded-xl overflow-hidden select-none">
+    <div className="relative w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-[#10151F] border border-[#324056] rounded-xl overflow-hidden select-none">
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* Minimal Top-Left Spec Badge (Zero Center Occlusion) */}

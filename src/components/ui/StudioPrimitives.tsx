@@ -267,3 +267,187 @@ export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
     </div>
   );
 };
+
+interface CadSidebarSectionProps {
+  title?: string;
+  right?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}
+
+export const CadSidebarSection: React.FC<CadSidebarSectionProps> = ({
+  title,
+  right,
+  children,
+  className = '',
+}) => (
+  <div className={`p-3 space-y-2 ${className}`}>
+    {(title || right) && (
+      <div className="flex items-center justify-between gap-2">
+        {title && <span className="text-xs font-semibold text-[#98C1D9]">{title}</span>}
+        {right && <div className="shrink-0">{right}</div>}
+      </div>
+    )}
+    {children}
+  </div>
+);
+
+interface CadWorkspaceLayoutProps {
+  title: string;
+  subtitle?: string;
+  meta?: React.ReactNode;
+  sidebar: React.ReactNode;
+  mobileTriggerLabel?: string;
+  topStrip?: React.ReactNode;
+  children: React.ReactNode;
+  defaultCollapsed?: boolean;
+  sidebarWidthClass?: string;
+  className?: string;
+}
+
+export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
+  title,
+  subtitle,
+  meta,
+  sidebar,
+  mobileTriggerLabel = 'Araçlar & Ayarlar',
+  topStrip,
+  children,
+  defaultCollapsed = false,
+  sidebarWidthClass = 'lg:w-[264px] xl:w-[276px]',
+  className = '',
+}) => {
+  const [collapsed, setCollapsed] = React.useState(defaultCollapsed);
+  const [mobileOpen, setMobileOpen] = React.useState(false);
+
+  return (
+    <div className={`w-full max-w-none px-2 sm:px-3 py-2 space-y-2 ${className}`}>
+      {topStrip}
+
+      {/* Mobile / Tablet compact CAD trigger bar (< lg) */}
+      <div className="flex lg:hidden items-center justify-between gap-2 bg-[#1D2432] border border-[#324056] rounded-xl px-3 py-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-bold text-[#F1F5F9] truncate">{title}</div>
+          {meta && <div className="text-[11px] font-mono text-[#98C1D9] truncate tabular-nums">{meta}</div>}
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          className="h-9 px-3 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+        >
+          <svg
+            className="w-3.5 h-3.5 shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <line x1="21" y1="4" x2="14" y2="4" />
+            <line x1="10" y1="4" x2="3" y2="4" />
+            <line x1="21" y1="12" x2="12" y2="12" />
+            <line x1="8" y1="12" x2="3" y2="12" />
+            <line x1="21" y1="20" x2="16" y2="20" />
+            <line x1="12" y1="20" x2="3" y2="20" />
+            <line x1="14" y1="2" x2="14" y2="6" />
+            <line x1="8" y1="10" x2="8" y2="14" />
+            <line x1="16" y1="18" x2="16" y2="22" />
+          </svg>
+          <span>{mobileTriggerLabel}</span>
+        </button>
+      </div>
+
+      {/* Desktop CAD split: Left collapsible inspector sidebar + Right full-bleed workspace */}
+      <div className="flex flex-col lg:flex-row items-start gap-2.5">
+        {collapsed ? (
+          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-10 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-58px)] lg:sticky lg:top-[52px]">
+            <button
+              type="button"
+              onClick={() => setCollapsed(false)}
+              title={`${title} Panelini Aç`}
+              className="w-8 h-8 rounded-lg bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <svg
+                className="w-4 h-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect width="18" height="18" x="3" y="3" rx="2" />
+                <path d="M9 3v18" />
+                <path d="m14 9 3 3-3 3" />
+              </svg>
+            </button>
+            <span
+              className="mt-4 text-[11px] font-semibold text-[#98C1D9] tracking-wide select-none"
+              style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+            >
+              {title}
+            </span>
+          </aside>
+        ) : (
+          <aside
+            className={`hidden lg:flex lg:flex-col ${sidebarWidthClass} shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-58px)] lg:sticky lg:top-[52px] overflow-hidden`}
+          >
+            {/* CAD Inspector Header */}
+            <div className="px-3 py-2.5 bg-[#293241]/80 border-b border-[#324056] flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#F1F5F9] truncate">{title}</div>
+                {meta ? (
+                  <div className="text-[11px] font-mono text-[#98C1D9] truncate tabular-nums mt-0.5">
+                    {meta}
+                  </div>
+                ) : subtitle ? (
+                  <div className="text-[11px] text-[#A7B7CC] truncate mt-0.5">{subtitle}</div>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={() => setCollapsed(true)}
+                title="Sol Paneli Daralt"
+                className="w-7 h-7 rounded-md bg-[#151B26] hover:bg-[#323E52] border border-[#324056] text-[#98C1D9] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              >
+                <svg
+                  className="w-3.5 h-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect width="18" height="18" x="3" y="3" rx="2" />
+                  <path d="M9 3v18" />
+                  <path d="m16 15-3-3 3-3" />
+                </svg>
+              </button>
+            </div>
+
+            {/* Scrollable stacked CAD tool sections */}
+            <div className="flex-1 overflow-y-auto divide-y divide-[#324056]/80">
+              {sidebar}
+            </div>
+          </aside>
+        )}
+
+        {/* Right Main CAD Content Viewport */}
+        <div className="flex-1 min-w-0 w-full">{children}</div>
+      </div>
+
+      {/* Mobile / Tablet Bottom Sheet */}
+      <MobileBottomSheet
+        open={mobileOpen}
+        onClose={() => setMobileOpen(false)}
+        title={title}
+        subtitle={subtitle}
+      >
+        <div className="divide-y divide-[#324056]/80">{sidebar}</div>
+      </MobileBottomSheet>
+    </div>
+  );
+};
+

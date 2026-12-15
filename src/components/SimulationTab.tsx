@@ -11,9 +11,10 @@ import {
 import { calculateGuideBarMetrics } from '../utils/fabricCalculator';
 import { NumericInput } from './common/NumericInput';
 import {
-  WebGpu2DRenderer,
-  probeWebGpuSupport,
+  UnifiedGpu2DRenderer,
+  probeGpu2DSupport,
   WebGpuSupportInfo,
+  Gpu2DBackendType,
 } from './gpu/webgpu2dRenderer';
 import {
   ALL_GB_IDS,
@@ -313,20 +314,14 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
   const [customCoursePitch] = useState<number>(36);
 
-  // WebGPU 2D Accelerated Renderer State (Graceful fallback to Canvas 2D)
+  // Unified GPU 2D Accelerated Renderer State (WebGPU primary -> WebGL2 GPU secondary)
   const [webgpuSupport, setWebgpuSupport] = useState<WebGpuSupportInfo>({
     supported: false,
-    adapterName: 'Kontrol ediliyor...',
+    backend: 'none',
+    adapterName: 'GPU hazırlanıyor...',
   });
-  const [useWebGpuState, setUseWebGpuState] = useState<boolean>(simPrefs?.useWebGpu ?? true);
-  const useWebGpu = simPrefs?.useWebGpu ?? useWebGpuState;
-  const setUseWebGpu = (val: boolean) => {
-    setUseWebGpuState(val);
-    onChangeSimPrefs?.({ useWebGpu: val });
-  };
   const [webgpuReady, setWebgpuReady] = useState<boolean>(false);
-  const [webgpuRetryNonce, setWebgpuRetryNonce] = useState<number>(0);
-  const [webgpuError, setWebgpuError] = useState<string | null>(null);
+  const [activeGpuBackend, setActiveGpuBackend] = useState<Gpu2DBackendType>('none');
   const [webgpuDrawInfo, setWebgpuDrawInfo] = useState<{
     active: boolean;
     drawMs: number;
@@ -334,11 +329,11 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   }>({ active: false, drawMs: 0, segmentCount: 0 });
   const webgpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fabricOverlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const webgpuRendererRef = useRef<WebGpu2DRenderer | null>(null);
+  const webgpuRendererRef = useRef<UnifiedGpu2DRenderer | null>(null);
 
   useEffect(() => {
     let active = true;
-    probeWebGpuSupport()
+    probeGpu2DSupport()
       .then((info) => {
         if (active) setWebgpuSupport(info);
       })
@@ -346,8 +341,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         if (active) {
           setWebgpuSupport({
             supported: false,
-            adapterName: 'Desteklenmiyor',
-            reason: 'WebGPU kullanılamıyor',
+            backend: 'none',
+            adapterName: 'Standart',
+            reason: 'GPU bağlamı kullanılamıyor',
           });
         }
       });
@@ -1494,16 +1490,16 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     }
   };
 
-  // Initialize WebGPU renderer on dedicated sibling canvas whenever Kumaş 2D is active & WebGPU enabled
+  // Initialize Unified GPU 2D renderer (WebGPU primary -> WebGL2 GPU secondary) whenever Kumaş 2D is active
   useEffect(() => {
     const wantsFabric = !hasCustomViewport;
-    if (!wantsFabric || !webgpuSupport.supported || !useWebGpu) {
+    if (!wantsFabric || !webgpuSupport.supported) {
       if (webgpuRendererRef.current) {
         webgpuRendererRef.current.destroy();
         webgpuRendererRef.current = null;
       }
       setWebgpuReady(false);
-      setWebgpuError(null);
+      setActiveGpuBackend('none');
       setWebgpuDrawInfo((prev) => (prev.active ? { active: false, drawMs: 0, segmentCount: 0 } : prev));
       return;
     }
@@ -1512,41 +1508,27 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     if (!gpuCanvas) return;
 
     let cancelled = false;
-    const renderer = new WebGpu2DRenderer();
+    const renderer = new UnifiedGpu2DRenderer();
     webgpuRendererRef.current = renderer;
 
     renderer
-      .init(gpuCanvas)
-      .then((ok) => {
+      .init(gpuCanvas, webgpuSupport.backend || 'webgpu')
+      .then(({ ok, backend }) => {
         if (cancelled) {
           renderer.destroy();
           return;
         }
         setWebgpuReady(ok);
+        setActiveGpuBackend(ok ? backend : 'none');
         if (!ok) {
-          setWebgpuError(null);
           setWebgpuDrawInfo({ active: false, drawMs: 0, segmentCount: 0 });
-          setWebgpuSupport((prev) => ({
-            ...prev,
-            supported: false,
-            reason: renderer.getLastError() || 'Canvas 2D aktif',
-          }));
-          setUseWebGpu(false);
-        } else {
-          setWebgpuError(null);
         }
       })
-      .catch((err) => {
+      .catch(() => {
         if (!cancelled) {
           setWebgpuReady(false);
-          setWebgpuError(null);
+          setActiveGpuBackend('none');
           setWebgpuDrawInfo({ active: false, drawMs: 0, segmentCount: 0 });
-          setWebgpuSupport((prev) => ({
-            ...prev,
-            supported: false,
-            reason: err instanceof Error ? err.message : 'Canvas 2D aktif',
-          }));
-          setUseWebGpu(false);
         }
       });
 
@@ -1557,8 +1539,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         webgpuRendererRef.current = null;
       }
       setWebgpuReady(false);
+      setActiveGpuBackend('none');
     };
-  }, [hasCustomViewport, webgpuSupport.supported, useWebGpu, webgpuRetryNonce]);
+  }, [hasCustomViewport, webgpuSupport.supported, webgpuSupport.backend]);
 
   const drawFabricSimulation = (overrideGuideBars?: Record<GuideBarId, GuideBarConfig>) => {
     if (hasCustomViewport) return;
@@ -1568,10 +1551,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       ? [editingGbId]
       : activeBars.filter((id) => visibleBars[id] !== false);
 
-    // Hardware-accelerated WebGPU 2D path when available & enabled, with automatic Canvas 2D fallback
+    // Hardware-accelerated GPU 2D path (WebGPU or WebGL2 GPU), with silent emergency fallback
     if (
       webgpuSupport.supported &&
-      useWebGpu &&
       webgpuReady &&
       webgpuRendererRef.current?.isReady() &&
       activeAndVisibleBars.length > 0
@@ -1597,15 +1579,12 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
       if (result.rendered) {
         drawFabricTechnicalOverlay(gbMap, activeAndVisibleBars);
-        setWebgpuError(null);
         setWebgpuDrawInfo({
           active: true,
           drawMs: result.drawMs,
           segmentCount: result.segmentCount,
         });
         return;
-      } else if (result.error) {
-        setWebgpuError(result.error);
       }
     }
 
@@ -1613,7 +1592,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     drawFabricSimulationCanvas2D(overrideGuideBars);
   };
 
-  // Always keep latest draw handlers synced for scheduleRedraw (fixes stale WebGPU closure!)
+  // Always keep latest draw handlers synced for scheduleRedraw
   drawTechnicalDiagramRef.current = drawTechnicalDiagram;
   drawFabricSimulationRef.current = drawFabricSimulation;
 
@@ -1625,7 +1604,6 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     };
 
     const animId = requestAnimationFrame(render);
-    // Double trigger to ensure canvas renders even if DOM is resolving on tab switch
     const t1 = setTimeout(render, 40);
     const t2 = setTimeout(render, 150);
 
@@ -1651,7 +1629,6 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     editingGbId,
     visibleBars,
     coursePitch,
-    useWebGpu,
     webgpuReady,
     webgpuSupport.supported,
   ]);
@@ -2825,62 +2802,29 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
             </span>
           </div>
 
-          {/* Clean WebGPU / Canvas 2D Engine Switcher */}
-          {webgpuSupport.supported ? (
-            <div className="grid grid-cols-2 gap-1 bg-[#151B26] p-1 rounded-lg border border-[#324056] text-[11px] font-mono">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!useWebGpu) {
-                    setUseWebGpu(true);
-                  } else if (!webgpuDrawInfo.active) {
-                    setWebgpuRetryNonce((n) => n + 1);
-                  }
-                }}
-                title={
-                  webgpuDrawInfo.active
-                    ? `WebGPU aktif (${webgpuSupport.adapterName}) · ${webgpuDrawInfo.segmentCount.toLocaleString('tr-TR')} segment · ${webgpuDrawInfo.drawMs.toFixed(1)} ms`
-                    : `WebGPU hızlandırma (${webgpuSupport.adapterName})`
-                }
-                className={`px-2 py-1 rounded-md font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                  useWebGpu && webgpuDrawInfo.active
-                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                    : useWebGpu
-                    ? 'bg-[#3D5A80]/70 text-[#E0FBFC]'
-                    : 'text-[#A7B7CC] hover:text-white'
-                }`}
-              >
-                <Cpu className="w-3 h-3 shrink-0" />
-                <span>
-                  {useWebGpu && webgpuDrawInfo.active
-                    ? `WebGPU ${webgpuDrawInfo.drawMs.toFixed(0)}ms`
-                    : 'WebGPU'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setUseWebGpu(false)}
-                className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
-                  !useWebGpu
-                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                    : 'text-[#A7B7CC] hover:text-white'
-                }`}
-              >
-                Canvas 2D
-              </button>
-            </div>
-          ) : (
-            <div
-              title={webgpuSupport.reason || 'Canvas 2D motoru aktif'}
-              className="px-2.5 py-1.5 rounded-lg border border-[#324056] bg-[#151B26] text-[11px] font-mono text-[#A7B7CC] flex items-center justify-between"
-            >
-              <span className="flex items-center gap-1.5">
-                <Cpu className="w-3.5 h-3.5 text-[#98C1D9]" />
-                <span>Canvas 2D</span>
+          {/* Pure GPU Engine Indicator (WebGPU primary / WebGL2 GPU secondary) */}
+          <div
+            title={
+              webgpuDrawInfo.active
+                ? `${activeGpuBackend === 'webgpu' ? 'WebGPU' : 'WebGL2 GPU'} aktif (${webgpuSupport.adapterName}) · ${webgpuDrawInfo.segmentCount.toLocaleString('tr-TR')} segment · ${webgpuDrawInfo.drawMs.toFixed(1)} ms`
+                : `GPU Motoru (${webgpuSupport.adapterName})`
+            }
+            className="px-2.5 py-1.5 rounded-lg border border-[#324056] bg-[#151B26] text-[11px] font-mono text-[#E0FBFC] flex items-center justify-between gap-2"
+          >
+            <span className="flex items-center gap-1.5 min-w-0 truncate">
+              <Cpu className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+              <span className="truncate font-semibold">
+                {activeGpuBackend === 'webgpu'
+                  ? 'WebGPU 2D'
+                  : activeGpuBackend === 'webgl2'
+                  ? 'WebGL2 GPU'
+                  : 'GPU Motoru'}
               </span>
-              <span className="text-emerald-400">Aktif</span>
-            </div>
-          )}
+            </span>
+            <span className="text-emerald-400 tabular-nums shrink-0">
+              {webgpuDrawInfo.active ? `${webgpuDrawInfo.drawMs.toFixed(1)} ms` : 'Aktif'}
+            </span>
+          </div>
 
           {/* Zoom & Fit Controls */}
           <div className="flex items-center justify-between gap-1 bg-[#151B26] p-1 rounded-lg border border-[#324056]">
@@ -3185,9 +3129,26 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
       {/* MAIN CAD WORKSPACE: LEFT VERTICAL CAD SIDEBAR (DESKTOP) + RIGHT FULL-HEIGHT VIEWPORT */}
       <div className="flex flex-col lg:flex-row items-start gap-2.5">
-        {/* LEFT PROFESSIONAL VERTICAL CAD TOOL BAR (Desktop lg+ only; collapsible) */}
-        {!sidebarCollapsed && (
-          <aside className="hidden lg:block lg:w-[264px] xl:w-[276px] shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[58px] overflow-y-auto">
+        {/* LEFT PROFESSIONAL VERTICAL CAD TOOL BAR (Desktop lg+ only; collapsible with slim rail) */}
+        {sidebarCollapsed ? (
+          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-10 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-58px)] lg:sticky lg:top-[52px]">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Simülasyon Araç Panelini Aç"
+              className="w-8 h-8 rounded-lg bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+            <span
+              className="mt-4 text-[11px] font-semibold text-[#98C1D9] tracking-wide select-none"
+              style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+            >
+              Simülasyon
+            </span>
+          </aside>
+        ) : (
+          <aside className="hidden lg:block lg:w-[264px] xl:w-[276px] shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-58px)] lg:sticky lg:top-[52px] overflow-y-auto">
             {sidebarControlsContent}
           </aside>
         )}
@@ -3213,8 +3174,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                 }}
                 className={`px-1 py-1 overflow-auto bg-[#10151F] flex justify-center touch-pan-x touch-pan-y ${
                   isFullscreen || externalFs
-                    ? 'h-[calc(100vh-64px)] max-h-none'
-                    : 'h-[calc(100vh-140px)] lg:h-[calc(100vh-64px)] min-h-[440px]'
+                    ? 'h-[calc(100vh-58px)] max-h-none'
+                    : 'h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px]'
                 }`}
               >
                 <div
@@ -3242,7 +3203,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                         webgpuDrawInfo.active ? 'opacity-0 pointer-events-none' : 'opacity-100'
                       }`}
                     />
-                    {webgpuSupport.supported && useWebGpu && (
+                    {webgpuSupport.supported && (
                       <>
                         <canvas
                           ref={webgpuCanvasRef}

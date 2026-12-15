@@ -38,6 +38,7 @@ import {
 } from '../../services/membershipService';
 import { logActivityEvent } from '../../services/loggingService';
 import { AccessLogsTab } from '../AccessLogsTab';
+import { CadWorkspaceLayout, CadSidebarSection } from '../ui/StudioPrimitives';
 import {
   Users,
   Mail,
@@ -406,76 +407,120 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
     setMailBody(tpl.bodyText);
   };
 
-  return (
-    <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-5 space-y-5">
-      {/* Top Admin Header */}
-      <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-mono tracking-[0.12em] text-[#98C1D9] font-semibold">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Yönetici Konsolu · Yetkilendirme &amp; Gmail Altyapısı</span>
+  const adminSidebar = (
+    <>
+      <CadSidebarSection title="Yönetim Bölümleri">
+        <div className="space-y-1">
+          {(
+            [
+              {
+                id: 'users',
+                label: 'Kullanıcılar & Yetki',
+                icon: Users,
+                count: users.length,
+              },
+              {
+                id: 'gmail',
+                label: 'Gmail Merkezi',
+                icon: Mail,
+                count: undefined,
+              },
+              {
+                id: 'billing',
+                label: 'Ödeme & Fiyatlar',
+                icon: CreditCard,
+                count: pendingReqCount > 0 ? pendingReqCount : undefined,
+                highlight: pendingReqCount > 0,
+              },
+              {
+                id: 'logs',
+                label: 'Demo & Canlı Loglar',
+                icon: Activity,
+                count: demoSessions.length > 0 ? demoSessions.length : undefined,
+              },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = section === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSection(item.id)}
+                className={`w-full h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                    : 'bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-[#F1F5F9] border border-[#324056]'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.count !== undefined && (
+                  <span
+                    className={`font-mono text-[11px] tabular-nums shrink-0 ${
+                      'highlight' in item && item.highlight && !active
+                        ? 'text-[#EE6C4D] font-bold'
+                        : active
+                        ? 'text-[#E0FBFC]/90'
+                        : 'text-[#7C90AA]'
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </CadSidebarSection>
+
+      <CadSidebarSection title="Sistem Özeti">
+        <div className="space-y-1.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Kayıtlı Hesap</span>
+            <span className="font-mono font-semibold text-[#E0FBFC] tabular-nums">
+              {users.length}
+            </span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#F1F5F9] mt-1">
-            Hesap Yönetimi, Üyelik Onayları ve Kurumsal Mail Merkezi
-          </h1>
-          <p className="text-xs text-[#A7B7CC] mt-1 font-mono tabular-nums">
-            Aktif Yönetici: {currentProfile.email} · {users.length} kayıtlı hesap · {pendingReqCount} bekleyen ödeme talebi
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Bekleyen Talep</span>
+            <span
+              className={`font-mono font-semibold tabular-nums ${
+                pendingReqCount > 0 ? 'text-[#EE6C4D]' : 'text-[#98C1D9]'
+              }`}
+            >
+              {pendingReqCount}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Demo Oturumu</span>
+            <span className="font-mono text-[#F1F5F9] tabular-nums">{demoSessions.length}</span>
+          </div>
         </div>
+      </CadSidebarSection>
 
-        {/* Section Switcher */}
-        <div className="flex flex-wrap items-center gap-1 bg-[#151B26] border border-[#324056] p-1 rounded-lg">
-          <button
-            type="button"
-            onClick={() => setSection('users')}
-            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              section === 'users'
-                ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Kullanıcılar &amp; Yetki ({users.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('gmail')}
-            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              section === 'gmail'
-                ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
-            }`}
-          >
-            <Mail className="w-3.5 h-3.5" />
-            <span>Gmail Merkezi</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('billing')}
-            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              section === 'billing'
-                ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
-            }`}
-          >
-            <CreditCard className="w-3.5 h-3.5" />
-            <span>Ödeme &amp; Fiyatlar {pendingReqCount > 0 ? `(${pendingReqCount})` : ''}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('logs')}
-            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              section === 'logs'
-                ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
-            }`}
-          >
-            <Activity className="w-3.5 h-3.5" />
-            <span>Demo &amp; Canlı Loglar</span>
-          </button>
+      <CadSidebarSection title="Aktif Yönetici">
+        <div className="flex items-center gap-2 text-xs text-[#E0FBFC]">
+          <ShieldCheck className="w-4 h-4 text-[#98C1D9] shrink-0" />
+          <span className="font-mono text-[11px] truncate" title={currentProfile.email}>
+            {currentProfile.email}
+          </span>
         </div>
-      </div>
+      </CadSidebarSection>
+    </>
+  );
 
+  return (
+    <CadWorkspaceLayout
+      title="Yönetici Konsolu"
+      subtitle="Yetki, ödeme & kurumsal mail"
+      meta={`${users.length} hesap · ${pendingReqCount} bekleyen`}
+      sidebar={adminSidebar}
+      mobileTriggerLabel="Yönetim Bölümleri"
+    >
+      <div className="space-y-4">
       {toastMsg && (
         <div className="bg-emerald-950/70 border border-emerald-700/80 text-emerald-100 px-4 py-2.5 rounded-lg text-xs font-semibold flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -1487,6 +1532,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
           />
         </div>
       )}
-    </div>
+      </div>
+    </CadWorkspaceLayout>
   );
 };

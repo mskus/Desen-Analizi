@@ -35,7 +35,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-40 bg-[#293241]/95 backdrop-blur-md border-b border-[#324056]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div className="max-w-7xl mx-auto px-3 sm:px-5 h-12 flex items-center justify-between gap-3">
         {/* Left: Brand Wordmark */}
         <button
           type="button"
@@ -43,16 +43,16 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
             setMobileMenuOpen(false);
             onNavigate('landing');
           }}
-          className="text-base font-bold tracking-tight text-[#F1F5F9] whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#98C1D9] rounded-lg px-1 py-0.5"
+          className="text-sm font-bold tracking-tight text-[#F1F5F9] whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#98C1D9] rounded-md px-1 py-0.5"
         >
-          <span className="w-7 h-7 rounded-lg bg-[#3D5A80] border border-[#98C1D9]/35 flex items-center justify-center text-[#E0FBFC] font-mono text-xs font-bold">
+          <span className="w-6 h-6 rounded-md bg-[#3D5A80] border border-[#98C1D9]/35 flex items-center justify-center text-[#E0FBFC] font-mono text-[11px] font-bold">
             WK
           </span>
           <span className="tracking-wide">WARPKNITT</span>
         </button>
 
-        {/* Center: Clean Navigation */}
-        <nav className="hidden md:flex items-center gap-1" aria-label="Portal menüsü">
+        {/* Center: Clean CAD Menu Navigation */}
+        <nav className="hidden md:flex items-center gap-0.5" aria-label="Portal menüsü">
           {navItems.map((item) => {
             const active = activeView === item.id;
             return (
@@ -60,7 +60,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'text-[#E0FBFC] bg-[#3D5A80] border border-[#98C1D9]/30'
                     : 'text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#323E52]'
@@ -76,9 +76,9 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
               <button
                 type="button"
                 onClick={onEnterCad}
-                className="px-3.5 py-2 rounded-lg text-sm font-medium text-[#98C1D9] hover:text-[#E0FBFC] hover:bg-[#323E52] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-8 px-3 rounded-md text-xs font-semibold text-[#98C1D9] hover:text-[#E0FBFC] hover:bg-[#323E52] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <ShieldCheck className="w-4 h-4" />
+                <ShieldCheck className="w-3.5 h-3.5" />
                 <span>Yönetim</span>
               </button>
             </>
@@ -86,19 +86,19 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
         </nav>
 
         {/* Right: Member Sign-in + Demo / CAD action */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {canEnterCad && (
             <button
               type="button"
               onClick={onEnterCad}
-              className="hidden sm:flex px-3.5 py-2 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-xs sm:text-sm font-semibold transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:flex h-8 px-3 rounded-md bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-xs font-semibold transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="tabular-nums">
                 {isDemoActive && demoRemainingLabel
                   ? `Demo (${demoRemainingLabel})`
                   : 'CAD Çalışma Alanı'}
               </span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-3.5 h-3.5" />
             </button>
           )}
 
@@ -106,9 +106,9 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
             <button
               type="button"
               onClick={onStartDemo}
-              className="hidden sm:flex px-3.5 py-2 rounded-lg bg-[#1D2432] hover:bg-[#323E52] border border-[#324056] text-[#E0FBFC] text-xs sm:text-sm font-semibold transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:flex h-8 px-3 rounded-md bg-[#1D2432] hover:bg-[#323E52] border border-[#324056] text-[#E0FBFC] text-xs font-semibold transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Play className="w-3.5 h-3.5 fill-current text-[#EE6C4D]" />
+              <Play className="w-3 h-3 fill-current text-[#EE6C4D]" />
               <span>15 Dk Demo</span>
             </button>
           )}
@@ -120,20 +120,20 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
                 setMobileMenuOpen(false);
                 onNavigate('login');
               }}
-              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'login' || activeView === 'register'
                   ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/40'
                   : 'bg-[#3D5A80] hover:bg-[#496B96] text-[#F1F5F9]'
               }`}
             >
-              <LogIn className="w-4 h-4" />
+              <LogIn className="w-3.5 h-3.5" />
               <span>Üye Girişi</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={() => onNavigate('login')}
-              className="px-3 py-2 rounded-lg bg-[#1D2432] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] text-xs font-semibold whitespace-nowrap shrink-0 max-w-[150px] truncate cursor-pointer"
+              className="h-8 px-2.5 rounded-md bg-[#1D2432] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] text-xs font-semibold whitespace-nowrap shrink-0 max-w-[150px] truncate cursor-pointer"
               title={userProfile?.email}
             >
               {userProfile?.displayName || 'Hesabım'}
@@ -145,9 +145,9 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
             aria-label="Menüyü aç"
-            className="md:hidden p-2.5 rounded-lg bg-[#1D2432] border border-[#324056] text-[#A7B7CC] hover:text-[#F1F5F9]"
+            className="md:hidden w-8 h-8 flex items-center justify-center rounded-md bg-[#1D2432] border border-[#324056] text-[#A7B7CC] hover:text-[#F1F5F9]"
           >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
         </div>
       </div>

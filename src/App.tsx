@@ -20,7 +20,7 @@ import {
   UserWorkspaceState,
 } from './types';
 import { patternLibrary, defaultSafetyConfig } from './data/patternLibrary';
-import { Navbar } from './components/Navbar';
+import { Navbar, CadLeftRail } from './components/Navbar';
 import { SimulationModeShell } from './components/gpu/SimulationModeShell';
 import { PortalHeader } from './components/portal/PortalHeader';
 import { LandingPage } from './components/portal/LandingPage';
@@ -1236,10 +1236,31 @@ export default function App() {
           setPortalView(view);
           setInCadWorkspace(false);
         }}
+        simEngineMode={simPrefs.engineMode}
+        onSelectSimEngineMode={(mode) => handleChangeSimPrefs({ engineMode: mode, displayMode: 'fabric' })}
       />
 
-      <main className="flex-1 pb-20 sm:pb-3">
-        <Suspense fallback={<TabLoadingFallback />}>
+      <div className="flex-1 flex min-w-0">
+        <CadLeftRail
+          activeTab={activeTab}
+          setActiveTab={(tab) => {
+            if ((tab === 'admin' || tab === 'logs') && !isAdmin) {
+              showGuardToast('Yönetici konsolu ve sistem logları yalnızca yetkili yöneticilere açıktır.');
+              return;
+            }
+            setActiveTab(tab);
+          }}
+          isAdmin={isAdmin}
+          onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
+          onOpenPortal={(view) => {
+            setPortalView(view);
+            setInCadWorkspace(false);
+          }}
+          onLogout={handleManualLogout}
+        />
+
+        <main className="flex-1 min-w-0 pb-20 sm:pb-3">
+          <Suspense fallback={<TabLoadingFallback />}>
           {activeTab === 'machine' && (
             <MachineSettingsTab
               machine={currentPattern.machine}
@@ -1353,7 +1374,8 @@ export default function App() {
             />
           )}
         </Suspense>
-      </main>
+        </main>
+      </div>
 
       <Suspense fallback={null}>
         {modalMode !== null && (

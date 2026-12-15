@@ -1,46 +1,52 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { ActiveTab, PatternData, PortalView, SaveSyncStatus, UserProfile } from '../types';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActiveTab, PatternData, PortalView, SaveSyncStatus, SimulationEngineMode, UserProfile } from '../types';
+import { NumericInput } from './common/NumericInput';
 import {
   Download,
   Upload,
+  ShieldAlert,
   BookmarkPlus,
+  Cpu,
+  Sliders,
   Maximize2,
   Minimize2,
-  Layers,
-  Sliders,
-  Grid,
-  FolderKanban,
-  Activity,
+  Library,
+  BarChart3,
   Table2,
+  Edit3,
   MoreHorizontal,
   LogOut,
   ShieldCheck,
-  Clock,
-  Globe,
   BookOpen,
-  Check,
-  Loader2,
-  AlertTriangle,
+  Home,
+  CreditCard,
+  Clock,
   Save,
+  Loader2,
+  Check,
+  AlertCircle,
   Search,
-  Shield,
+  ChevronDown,
+  Box,
+  Cog,
+  LayoutTemplate,
 } from 'lucide-react';
 
 interface NavbarProps {
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
   currentPattern: PatternData;
-  allPatterns?: PatternData[];
-  onSelectPattern?: (pattern: PatternData) => void;
+  allPatterns: PatternData[];
+  onSelectPattern: (pattern: PatternData) => void;
   onOpenExport: () => void;
   onOpenImport: () => void;
-  onOpenSafetySettings?: () => void;
-  onOpenSaveToLibrary?: () => void;
+  onOpenSafetySettings: () => void;
+  onOpenSaveToLibrary: () => void;
   onOpenCommandPalette?: () => void;
   onToggleFullscreen?: () => void;
   isFullscreen?: boolean;
-  fabricWidthCm?: number;
-  onChangeFabricWidth?: (widthCm: number) => void;
+  fabricWidthCm: number;
+  onChangeFabricWidth: (widthCm: number) => void;
   isSyncing?: boolean;
   saveStatus?: SaveSyncStatus;
   hasUnsavedChanges?: boolean;
@@ -51,57 +57,33 @@ interface NavbarProps {
   demoRemainingLabel?: string;
   userProfile?: UserProfile | null;
   onOpenPortal?: (view: PortalView) => void;
+  simEngineMode?: SimulationEngineMode;
+  onSelectSimEngineMode?: (mode: SimulationEngineMode) => void;
 }
 
-const BASE_NAV_TABS: {
+export interface CadNavTabDef {
   id: ActiveTab;
   label: string;
-  mobileLabel: string;
-  renderIcon: () => React.ReactNode;
-}[] = [
-  {
-    id: 'simulation',
-    label: 'Simülasyon',
-    mobileLabel: 'Simül.',
-    renderIcon: () => <Layers className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />,
-  },
-  {
-    id: 'editor',
-    label: 'Editör',
-    mobileLabel: 'Editör',
-    renderIcon: () => <Grid className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />,
-  },
-  {
-    id: 'library',
-    label: 'Kütüphane',
-    mobileLabel: 'Desenler',
-    renderIcon: () => <FolderKanban className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />,
-  },
-  {
-    id: 'machine',
-    label: 'Makine',
-    mobileLabel: 'Makine',
-    renderIcon: () => <Sliders className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />,
-  },
-  {
-    id: 'analysis',
-    label: 'Analiz',
-    mobileLabel: 'Analiz',
-    renderIcon: () => <Activity className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />,
-  },
-  {
-    id: 'table',
-    label: 'Tablo',
-    mobileLabel: 'Tablo',
-    renderIcon: () => <Table2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />,
-  },
+  shortLabel: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+export const CAD_MODULE_TABS: CadNavTabDef[] = [
+  { id: 'simulation', label: 'Simülasyon', shortLabel: 'Simül.', icon: Cpu },
+  { id: 'editor', label: 'Desen Editörü', shortLabel: 'Editör', icon: Edit3 },
+  { id: 'library', label: 'Kütüphane', shortLabel: 'Kütüp.', icon: Library },
+  { id: 'machine', label: 'Makine & Plan', shortLabel: 'Makine', icon: Sliders },
+  { id: 'analysis', label: 'Analiz & Gerilim', shortLabel: 'Analiz', icon: BarChart3 },
+  { id: 'table', label: 'Desen Tablosu', shortLabel: 'Tablo', icon: Table2 },
 ];
+
+type CadTopMenuId = 'file' | 'view' | 'tools' | 'account' | null;
 
 export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   setActiveTab,
   currentPattern,
-  allPatterns = [],
+  allPatterns,
   onSelectPattern,
   onOpenExport,
   onOpenImport,
@@ -109,9 +91,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenSaveToLibrary,
   onOpenCommandPalette,
   onToggleFullscreen,
-  isFullscreen,
-  fabricWidthCm = 410,
+  isFullscreen = false,
+  fabricWidthCm,
   onChangeFabricWidth,
+  isSyncing = false,
   saveStatus = 'idle',
   hasUnsavedChanges = false,
   onSaveWorkspace,
@@ -121,441 +104,502 @@ export const Navbar: React.FC<NavbarProps> = ({
   demoRemainingLabel,
   userProfile,
   onOpenPortal,
+  simEngineMode = 'standard_2d',
+  onSelectSimEngineMode,
 }) => {
-  const [widthDraft, setWidthDraft] = useState<string>(String(fabricWidthCm));
-  const [widthFocused, setWidthFocused] = useState(false);
-  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
-  const desktopMenuRef = useRef<HTMLDivElement | null>(null);
-  const mobileMenuRef = useRef<HTMLDivElement | null>(null);
+  const [openMenu, setOpenMenu] = useState<CadTopMenuId>(null);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const isSaving = saveStatus === 'saving' || isSyncing;
 
   useEffect(() => {
-    if (!widthFocused) {
-      setWidthDraft(String(fabricWidthCm));
-    }
-  }, [fabricWidthCm, widthFocused]);
-
-  useEffect(() => {
-    if (!workspaceMenuOpen) return;
-    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
-      const target = e.target as Node;
-      const inDesktop = desktopMenuRef.current?.contains(target);
-      const inMobile = mobileMenuRef.current?.contains(target);
-      if (!inDesktop && !inMobile) {
-        setWorkspaceMenuOpen(false);
+    if (!openMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
       }
     };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setWorkspaceMenuOpen(false);
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null);
     };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('touchstart', handlePointerDown);
-    document.addEventListener('keydown', handleKey);
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('touchstart', handlePointerDown);
-      document.removeEventListener('keydown', handleKey);
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
     };
-  }, [workspaceMenuOpen]);
+  }, [openMenu]);
 
-  const safePatterns = Array.isArray(allPatterns)
-    ? allPatterns.filter((p): p is PatternData => Boolean(p && p.id))
-    : [];
-
-  const handleWidthInputChange = (raw: string) => {
-    setWidthDraft(raw);
-    if (!onChangeFabricWidth) return;
-    const parsed = parseFloat(raw.replace(',', '.'));
-    if (!Number.isNaN(parsed) && parsed >= 10 && parsed <= 2000) {
-      onChangeFabricWidth(Math.round(parsed * 10) / 10);
-    }
+  const toggleMenu = (id: Exclude<CadTopMenuId, null>) => {
+    setOpenMenu((prev) => (prev === id ? null : id));
   };
 
-  const handleWidthBlur = () => {
-    if (!onChangeFabricWidth) return;
-    const parsed = parseFloat(widthDraft.replace(',', '.'));
-    if (Number.isNaN(parsed)) {
-      setWidthDraft(String(fabricWidthCm));
-      return;
-    }
-    const clamped = Math.max(10, Math.min(2000, Math.round(parsed * 10) / 10));
-    setWidthDraft(String(clamped));
-    if (clamped !== fabricWidthCm) {
-      onChangeFabricWidth(clamped);
-    }
+  const handlePickViewMode = (mode: SimulationEngineMode) => {
+    setOpenMenu(null);
+    setActiveTab('simulation');
+    onSelectSimEngineMode?.(mode);
   };
 
-  const renderWorkspaceDropdown = () => (
-    <div className="absolute right-0 mt-1.5 w-60 bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl py-1.5 z-50 wk-animate-fade">
-      {userProfile && (
-        <div className="px-3.5 py-2 border-b border-[#324056] mb-1">
-          <div className="text-xs font-semibold text-[#F1F5F9] truncate">
-            {userProfile.displayName}
-          </div>
-          <div className="text-[11px] font-mono text-[#98C1D9] truncate">{userProfile.email}</div>
-        </div>
-      )}
+  const saveLabel = isSaving
+    ? 'Kaydediliyor...'
+    : saveStatus === 'error'
+    ? 'Kayıt Hatası'
+    : hasUnsavedChanges
+    ? 'Kaydedilmemiş'
+    : saveStatus === 'saved'
+    ? 'Kaydedildi'
+    : 'Hazır';
 
-      {onOpenCommandPalette && (
-        <button
-          type="button"
-          onClick={() => {
-            setWorkspaceMenuOpen(false);
-            onOpenCommandPalette();
-          }}
-          className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#E2ECF5] hover:bg-[#293241] flex items-center justify-between gap-2 cursor-pointer"
-        >
-          <span className="flex items-center gap-2.5">
-            <Search className="w-3.5 h-3.5 text-[#98C1D9]" />
-            <span>Hızlı Arama &amp; Komutlar</span>
-          </span>
-          <span className="text-[10px] font-mono text-[#7C90AA]">Ctrl+K</span>
-        </button>
-      )}
+  const saveToneClass =
+    saveStatus === 'error'
+      ? 'text-rose-400'
+      : hasUnsavedChanges
+      ? 'text-[#F5A894]'
+      : saveStatus === 'saved'
+      ? 'text-emerald-400'
+      : 'text-[#A7B7CC]';
 
-      {onOpenSaveToLibrary && (
-        <button
-          type="button"
-          onClick={() => {
-            setWorkspaceMenuOpen(false);
-            onOpenSaveToLibrary();
-          }}
-          className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#E0FBFC] hover:bg-[#293241] flex items-center gap-2.5 cursor-pointer"
-        >
-          <BookmarkPlus className="w-3.5 h-3.5 text-[#98C1D9]" />
-          <span>Kütüphaneye Kaydet</span>
-        </button>
-      )}
-
-      {onOpenSafetySettings && (
-        <button
-          type="button"
-          onClick={() => {
-            setWorkspaceMenuOpen(false);
-            onOpenSafetySettings();
-          }}
-          className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#E2ECF5] hover:bg-[#293241] flex items-center gap-2.5 cursor-pointer"
-        >
-          <Shield className="w-3.5 h-3.5 text-amber-400" />
-          <span>Güvenlik Sınırları</span>
-        </button>
-      )}
-
-      <div className="my-1 border-t border-[#324056]" />
-
-      <button
-        type="button"
-        onClick={() => {
-          setWorkspaceMenuOpen(false);
-          onOpenImport();
-        }}
-        className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#E2ECF5] hover:bg-[#293241] flex items-center gap-2.5 cursor-pointer"
-      >
-        <Upload className="w-3.5 h-3.5 text-[#98C1D9]" />
-        <span>Desen Yükle (JSON)</span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => {
-          setWorkspaceMenuOpen(false);
-          onOpenExport();
-        }}
-        className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#E2ECF5] hover:bg-[#293241] flex items-center gap-2.5 cursor-pointer"
-      >
-        <Download className="w-3.5 h-3.5 text-[#98C1D9]" />
-        <span>Desen İndir (JSON / CSV)</span>
-      </button>
-
-      {onToggleFullscreen && (
-        <button
-          type="button"
-          onClick={() => {
-            setWorkspaceMenuOpen(false);
-            onToggleFullscreen();
-          }}
-          className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#E2ECF5] hover:bg-[#293241] flex items-center gap-2.5 cursor-pointer"
-        >
-          {isFullscreen ? (
-            <Minimize2 className="w-3.5 h-3.5 text-[#98C1D9]" />
-          ) : (
-            <Maximize2 className="w-3.5 h-3.5 text-[#98C1D9]" />
-          )}
-          <span>{isFullscreen ? 'Tam Ekrandan Çık' : 'Tam Ekran'}</span>
-        </button>
-      )}
-
-      {isAdmin && (
-        <>
-          <div className="my-1 border-t border-[#324056]" />
-          <button
-            type="button"
-            onClick={() => {
-              setWorkspaceMenuOpen(false);
-              setActiveTab('admin');
-            }}
-            className="w-full px-3.5 py-2 text-left text-xs font-semibold text-emerald-300 hover:bg-emerald-950/40 flex items-center gap-2.5 cursor-pointer"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Yönetici Paneli</span>
-          </button>
-        </>
-      )}
-
-      {onOpenPortal && (
-        <>
-          <div className="my-1 border-t border-[#324056]" />
-          <button
-            type="button"
-            onClick={() => {
-              setWorkspaceMenuOpen(false);
-              onOpenPortal('wiki');
-            }}
-            className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#E2ECF5] hover:bg-[#293241] flex items-center gap-2.5 cursor-pointer"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-[#98C1D9]" />
-            <span>Kullanım Kılavuzu</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setWorkspaceMenuOpen(false);
-              onOpenPortal('landing');
-            }}
-            className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#E2ECF5] hover:bg-[#293241] flex items-center gap-2.5 cursor-pointer"
-          >
-            <Globe className="w-3.5 h-3.5 text-[#98C1D9]" />
-            <span>Ana Sayfa &amp; Paketler</span>
-          </button>
-        </>
-      )}
-
-      {onLogout && (
-        <>
-          <div className="my-1 border-t border-[#324056]" />
-          <button
-            type="button"
-            onClick={() => {
-              setWorkspaceMenuOpen(false);
-              onLogout();
-            }}
-            className="w-full px-3.5 py-2 text-left text-xs font-medium text-rose-300 hover:bg-rose-950/50 flex items-center gap-2.5 cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5 text-rose-400" />
-            <span>{isDemoMode ? 'Demodan Çık' : 'Güvenli Çıkış'}</span>
-          </button>
-        </>
-      )}
-    </div>
-  );
+  const activeModuleMeta =
+    activeTab === 'admin'
+      ? { label: 'Yönetici Konsolu' }
+      : CAD_MODULE_TABS.find((t) => t.id === activeTab) || CAD_MODULE_TABS[0];
 
   return (
     <>
-      <header className="bg-[#293241]/95 backdrop-blur-md border-b border-[#324056] text-[#F1F5F9] sticky top-0 z-40">
-        {/* Desktop & Tablet Bar (sm+) */}
-        <div className="hidden sm:flex max-w-[1680px] mx-auto px-3 lg:px-4 h-13 items-center justify-between gap-3">
-          {/* Zone 1: Brand + Independent Module Navigation */}
-          <div className="flex items-center gap-3 min-w-0">
+      <header
+        ref={menuContainerRef}
+        className="bg-[#293241] border-b border-[#324056] sticky top-0 z-40 select-none"
+      >
+        <div className="w-full px-2 sm:px-3 h-11 flex items-center justify-between gap-2">
+          {/* LEFT: CAD Brand + Classic CAD Pull-Down Menu Bar (Dosya · Görünüm · Araçlar) */}
+          <div className="flex items-center gap-1 min-w-0 shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('simulation')}
-              className="flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer group"
+              title="WARPKNITT CAD Studio"
+              className="flex items-center gap-2 pr-1.5 py-1 rounded-md hover:bg-[#323E52] transition-colors cursor-pointer shrink-0"
             >
-              <span className="w-6 h-6 rounded-md bg-[#3D5A80] border border-[#98C1D9]/40 flex items-center justify-center font-mono text-[11px] font-bold text-[#E0FBFC] group-hover:border-[#E0FBFC]/70 transition-colors">
-                W
+              <span className="w-6.5 h-6.5 rounded-md bg-[#3D5A80] border border-[#98C1D9]/35 flex items-center justify-center text-[#E0FBFC] font-mono text-[11px] font-bold">
+                WK
               </span>
-              <span className="font-display text-sm font-bold tracking-tight text-white">
+              <span className="hidden md:inline font-display text-xs font-bold tracking-wider text-[#F1F5F9]">
                 WARPKNITT
               </span>
             </button>
 
-            <span className="h-4 w-px bg-[#3D5A80]/60 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline-block h-4 w-px bg-[#3B4C66] mx-0.5" aria-hidden="true" />
 
-            <nav className="flex items-center gap-0.5 overflow-x-auto no-scrollbar" aria-label="Ana menü">
-              {BASE_NAV_TABS.map((tab) => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`relative px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                      isActive
-                        ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                        : 'text-[#A7B7CC] hover:text-white hover:bg-[#1D2432]/70'
-                    }`}
-                  >
-                    {tab.renderIcon()}
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
+            {/* Desktop CAD Pull-down Menus */}
+            <nav className="hidden sm:flex items-center gap-0.5 text-xs" aria-label="CAD Üst Menü">
+              {/* DOSYA */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => toggleMenu('file')}
+                  aria-expanded={openMenu === 'file'}
+                  className={`h-7 px-2.5 rounded-md font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    openMenu === 'file'
+                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                      : 'text-[#D6E3F0] hover:bg-[#323E52] hover:text-white'
+                  }`}
+                >
+                  <span>Dosya</span>
+                  <ChevronDown className="w-3 h-3 opacity-70" />
+                </button>
+                {openMenu === 'file' && (
+                  <div className="absolute left-0 top-full mt-1 w-60 bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl py-1.5 z-50 wk-animate-fade">
+                    {onSaveWorkspace && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          onSaveWorkspace();
+                        }}
+                        disabled={isSaving}
+                        className="w-full px-3 py-2 text-left text-xs font-semibold text-[#F1F5F9] hover:bg-[#293241] flex items-center justify-between gap-2 cursor-pointer disabled:opacity-50"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Save className="w-3.5 h-3.5 text-[#EE6C4D]" />
+                          <span>Çalışma Alanını Kaydet</span>
+                        </span>
+                        <kbd className="text-[10px] font-mono text-[#7C90AA]">Ctrl+S</kbd>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenSaveToLibrary();
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                    >
+                      <BookmarkPlus className="w-3.5 h-3.5 text-[#98C1D9]" />
+                      <span>Kütüphaneye Farklı Kaydet</span>
+                    </button>
+                    <div className="my-1 border-t border-[#253042]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenImport();
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-[#98C1D9]" />
+                      <span>Desen İçe Aktar (JSON/CSV)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenExport();
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#98C1D9]" />
+                      <span>Desen Dışa Aktar</span>
+                    </button>
+                    {onOpenPortal && (
+                      <>
+                        <div className="my-1 border-t border-[#253042]" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenu(null);
+                            onOpenPortal('landing');
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-[#A7B7CC] hover:text-white hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                        >
+                          <Home className="w-3.5 h-3.5 text-[#98C1D9]" />
+                          <span>Ana Sayfa / Portal</span>
+                        </button>
+                      </>
+                    )}
+                    {onLogout && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          onLogout();
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs font-medium text-rose-300 hover:bg-rose-950/50 flex items-center gap-2 cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Oturumu Kapat</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
 
-              {isAdmin && (
-                <>
-                  <span className="h-4 w-px bg-[#3D5A80]/50 mx-1 shrink-0" aria-hidden="true" />
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('admin')}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                      activeTab === 'admin' || activeTab === 'logs'
-                        ? 'bg-emerald-700 text-white'
-                        : 'text-emerald-300/90 hover:text-emerald-200 hover:bg-emerald-950/50'
-                    }`}
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>Yönetim</span>
-                  </button>
-                </>
-              )}
+              {/* GÖRÜNÜM (All GPU View Modes) */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => toggleMenu('view')}
+                  aria-expanded={openMenu === 'view'}
+                  className={`h-7 px-2.5 rounded-md font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    openMenu === 'view'
+                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                      : 'text-[#D6E3F0] hover:bg-[#323E52] hover:text-white'
+                  }`}
+                >
+                  <span>Görünüm</span>
+                  <ChevronDown className="w-3 h-3 opacity-70" />
+                </button>
+                {openMenu === 'view' && (
+                  <div className="absolute left-0 top-full mt-1 w-60 bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl py-1.5 z-50 wk-animate-fade">
+                    <div className="px-3 py-1 text-[11px] font-semibold text-[#7C90AA]">
+                      GPU Simülasyon Görünümleri
+                    </div>
+                    {[
+                      { id: 'standard_2d' as const, label: 'Kumaş 2D (GPU)', icon: LayoutTemplate },
+                      { id: 'gpu_2d' as const, label: 'GPU 2D Ortografik', icon: Cpu },
+                      { id: 'fabric_3d' as const, label: '3D Kumaş (GPU)', icon: Box },
+                      { id: 'kinematics_3d' as const, label: '3D Tarak & İğne (GPU)', icon: Cog },
+                    ].map((vm) => {
+                      const VmIcon = vm.icon;
+                      const isCurrent = activeTab === 'simulation' && simEngineMode === vm.id;
+                      return (
+                        <button
+                          key={vm.id}
+                          type="button"
+                          onClick={() => handlePickViewMode(vm.id)}
+                          className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                            isCurrent
+                              ? 'bg-[#3D5A80]/40 text-[#E0FBFC] font-semibold'
+                              : 'text-[#F1F5F9] hover:bg-[#293241]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <VmIcon className="w-3.5 h-3.5 text-[#98C1D9]" />
+                            <span>{vm.label}</span>
+                          </span>
+                          {isCurrent && <Check className="w-3.5 h-3.5 text-[#E0FBFC]" />}
+                        </button>
+                      );
+                    })}
+                    <div className="my-1 border-t border-[#253042]" />
+                    {onOpenCommandPalette && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          onOpenCommandPalette();
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Search className="w-3.5 h-3.5 text-[#98C1D9]" />
+                          <span>Komut Paleti</span>
+                        </span>
+                        <kbd className="text-[10px] font-mono text-[#7C90AA]">Ctrl+K</kbd>
+                      </button>
+                    )}
+                    {onToggleFullscreen && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          onToggleFullscreen();
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                      >
+                        {isFullscreen ? (
+                          <Minimize2 className="w-3.5 h-3.5 text-[#98C1D9]" />
+                        ) : (
+                          <Maximize2 className="w-3.5 h-3.5 text-[#98C1D9]" />
+                        )}
+                        <span>{isFullscreen ? 'Tam Ekrandan Çık' : 'Tam Ekran Modu'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ARAÇLAR */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => toggleMenu('tools')}
+                  aria-expanded={openMenu === 'tools'}
+                  className={`h-7 px-2.5 rounded-md font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    openMenu === 'tools'
+                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                      : 'text-[#D6E3F0] hover:bg-[#323E52] hover:text-white'
+                  }`}
+                >
+                  <span>Araçlar</span>
+                  <ChevronDown className="w-3 h-3 opacity-70" />
+                </button>
+                {openMenu === 'tools' && (
+                  <div className="absolute left-0 top-full mt-1 w-60 bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl py-1.5 z-50 wk-animate-fade">
+                    <div className="px-3 py-1 text-[11px] font-semibold text-[#7C90AA]">
+                      CAD Çalışma Modülleri
+                    </div>
+                    {CAD_MODULE_TABS.map((mod) => {
+                      const ModIcon = mod.icon;
+                      const isCurrent = activeTab === mod.id;
+                      return (
+                        <button
+                          key={mod.id}
+                          type="button"
+                          onClick={() => {
+                            setOpenMenu(null);
+                            setActiveTab(mod.id);
+                          }}
+                          className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                            isCurrent
+                              ? 'bg-[#3D5A80]/40 text-[#E0FBFC] font-semibold'
+                              : 'text-[#F1F5F9] hover:bg-[#293241]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <ModIcon className="w-3.5 h-3.5 text-[#98C1D9]" />
+                            <span>{mod.label}</span>
+                          </span>
+                          {isCurrent && <Check className="w-3.5 h-3.5 text-[#E0FBFC]" />}
+                        </button>
+                      );
+                    })}
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          setActiveTab('admin');
+                        }}
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                          activeTab === 'admin'
+                            ? 'bg-[#3D5A80]/40 text-[#E0FBFC] font-semibold'
+                            : 'text-[#F1F5F9] hover:bg-[#293241]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <ShieldCheck className="w-3.5 h-3.5 text-[#98C1D9]" />
+                          <span>Yönetici Konsolu</span>
+                        </span>
+                        {activeTab === 'admin' && <Check className="w-3.5 h-3.5 text-[#E0FBFC]" />}
+                      </button>
+                    )}
+                    <div className="my-1 border-t border-[#253042]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenSafetySettings();
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5 text-[#EE6C4D]" />
+                      <span>Emniyet &amp; İğne Sınırları</span>
+                    </button>
+                    {onOpenPortal && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenu(null);
+                            onOpenPortal('wiki');
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                        >
+                          <BookOpen className="w-3.5 h-3.5 text-[#98C1D9]" />
+                          <span>Kullanım Kılavuzu</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenu(null);
+                            onOpenPortal('pricing');
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                        >
+                          <CreditCard className="w-3.5 h-3.5 text-[#98C1D9]" />
+                          <span>Paketler &amp; Lisans</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             </nav>
+
+            {/* Active Module Breadcrumb Tag */}
+            <span className="hidden xl:inline-flex items-center gap-1.5 ml-1 pl-2 border-l border-[#3B4C66] text-[11px] font-medium text-[#98C1D9] whitespace-nowrap">
+              <span>{activeModuleMeta.label}</span>
+            </span>
           </div>
 
-          {/* Zone 2: Active Project Context + Clean Manual Save + Overflow Menu */}
-          <div className="flex items-center gap-2 min-w-0 shrink-0">
-            {isDemoMode && demoRemainingLabel && (
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onOpenPortal?.('pricing')}
-                  title="15 Dakikalık Demo — Paketleri görmek için tıklayın"
-                  className="px-2.5 py-1 rounded-lg bg-[#1D2432] border border-amber-500/50 text-amber-200 text-xs font-mono font-semibold flex items-center gap-1.5 tabular-nums whitespace-nowrap shrink-0 cursor-pointer hover:border-amber-400"
-                >
-                  <Clock className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{demoRemainingLabel}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenPortal?.('login')}
-                  className="px-2.5 py-1 rounded-lg bg-[#3D5A80] hover:bg-[#4A6C96] text-[#E0FBFC] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Üye Girişi
-                </button>
-              </div>
-            )}
+          {/* CENTER / RIGHT: Pattern Document Bar + Fabric Width + Quick Search + Manual Save */}
+          <div className="flex items-center gap-1.5 min-w-0">
+            {/* Active Pattern Document Picker */}
+            <select
+              value={currentPattern.id}
+              onChange={(e) => {
+                const found = allPatterns.find((p) => p.id === e.target.value);
+                if (found) onSelectPattern(found);
+              }}
+              aria-label="Aktif Desen"
+              title={currentPattern.title}
+              className="h-7.5 bg-[#151B26] border border-[#324056] hover:border-[#4A6C96] rounded-md px-2 text-xs text-[#F1F5F9] font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer max-w-[130px] sm:max-w-[175px] md:max-w-[210px] truncate"
+            >
+              {allPatterns.map((p) => (
+                <option key={p.id} value={p.id} className="bg-[#1D2432] text-[#F1F5F9]">
+                  {p.title}
+                </option>
+              ))}
+            </select>
 
-            {safePatterns.length > 0 && onSelectPattern && (
-              <select
-                id="quick-pattern-select"
-                value={currentPattern?.id || ''}
-                onChange={(e) => {
-                  const found = safePatterns.find((p) => p.id === e.target.value);
-                  if (found) onSelectPattern(found);
-                }}
-                title="Aktif Desen"
-                className="h-8 bg-[#1D2432] border border-[#3B4C66] hover:border-[#98C1D9]/60 text-[#F1F5F9] text-xs font-medium rounded-lg px-2.5 focus:outline-none focus:border-[#98C1D9] max-w-[165px] lg:max-w-[205px] truncate cursor-pointer"
-              >
-                {safePatterns.map((pat) => (
-                  <option key={pat.id} value={pat.id}>
-                    {pat.title || pat.id} ({Array.isArray(pat.rows) ? pat.rows.length : 0}K)
-                  </option>
-                ))}
-              </select>
-            )}
+            {/* Fabric Width cm */}
+            <div
+              className="hidden md:flex items-center gap-1 h-7.5 bg-[#151B26] border border-[#324056] rounded-md px-2 text-xs shrink-0"
+              title="Kumaş Çalışma Eni (cm)"
+            >
+              <span className="text-[#7C90AA] font-medium">En</span>
+              <NumericInput
+                value={fabricWidthCm}
+                min={50}
+                max={600}
+                integer
+                fallbackValue={410}
+                onChange={onChangeFabricWidth}
+                ariaLabel="Kumaş Eni (cm)"
+                className="w-10 bg-transparent text-right font-mono font-bold text-[#E0FBFC] focus:outline-none tabular-nums"
+              />
+              <span className="text-[#7C90AA] text-[11px]">cm</span>
+            </div>
 
-            {onChangeFabricWidth && (
-              <div className="hidden xl:flex items-center gap-1.5 h-8 bg-[#1D2432] px-2 rounded-lg border border-[#3B4C66] text-xs shrink-0">
-                <span className="text-[11px] text-[#98C1D9] font-medium">En</span>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={widthDraft}
-                  onFocus={() => setWidthFocused(true)}
-                  onChange={(e) => handleWidthInputChange(e.target.value)}
-                  onBlur={() => {
-                    setWidthFocused(false);
-                    handleWidthBlur();
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                  }}
-                  aria-label="Kumaş Eni (cm)"
-                  className="w-12 bg-[#151B26] border border-[#324056] rounded px-1 py-0.5 text-center font-mono font-semibold text-[#E0FBFC] focus:outline-none focus:border-[#98C1D9] tabular-nums text-xs"
-                />
-                <span className="text-[10px] text-[#7C90AA]">cm</span>
-              </div>
-            )}
-
+            {/* Command Palette Shortcut */}
             {onOpenCommandPalette && (
               <button
                 type="button"
                 onClick={onOpenCommandPalette}
-                title="Hızlı Arama & Komutlar (Ctrl+K)"
-                className="hidden lg:flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#1D2432] hover:bg-[#323E52] border border-[#3B4C66] text-[#A7B7CC] hover:text-[#E0FBFC] text-xs transition-colors cursor-pointer shrink-0"
+                title="Komut Paleti (Ctrl+K)"
+                className="hidden lg:flex items-center gap-1.5 h-7.5 px-2 bg-[#151B26] hover:bg-[#1D2432] border border-[#324056] rounded-md text-xs text-[#A7B7CC] hover:text-[#E0FBFC] cursor-pointer transition-colors shrink-0"
               >
                 <Search className="w-3.5 h-3.5 text-[#98C1D9]" />
-                <span className="font-mono text-[10px] text-[#7C90AA]">Ctrl+K</span>
+                <kbd className="font-mono text-[10px] text-[#7C90AA]">Ctrl+K</kbd>
               </button>
             )}
 
-            {/* Clean Unboxed Save State Readout */}
-            {(hasUnsavedChanges || saveStatus === 'saving' || saveStatus === 'saved' || saveStatus === 'error') && (
+            {/* Demo Remaining Time */}
+            {isDemoMode && demoRemainingLabel && (
               <span
-                title={
-                  saveStatus === 'saving'
-                    ? 'Ayarlarınız Firebase hesabınıza kaydediliyor...'
-                    : saveStatus === 'error'
-                    ? 'Kayıt başarısız oldu — Kaydet butonuna tekrar basın'
-                    : hasUnsavedChanges
-                    ? 'Kaydedilmemiş değişiklikler geçici bellekte tutuluyor. Kalıcı kayıt için Kaydet butonuna basın.'
-                    : 'Tüm çalışma alanı ayarları kaydedildi'
-                }
-                className={`hidden md:inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap shrink-0 px-1 ${
-                  saveStatus === 'saving'
-                    ? 'text-[#98C1D9]'
-                    : saveStatus === 'error'
-                    ? 'text-rose-300'
-                    : hasUnsavedChanges
-                    ? 'text-[#F5A894]'
-                    : 'text-emerald-300/90'
-                }`}
+                className="hidden xl:inline-flex items-center gap-1 text-[11px] font-mono text-[#F5A894] tabular-nums whitespace-nowrap shrink-0 px-1"
+                title="15 dakikalık demo kalan süre"
               >
-                {saveStatus === 'saving' && <Loader2 className="w-3 h-3 animate-spin" />}
-                {saveStatus === 'error' && <AlertTriangle className="w-3 h-3" />}
-                {saveStatus === 'saved' && !hasUnsavedChanges && <Check className="w-3 h-3" />}
-                <span>
-                  {saveStatus === 'saving'
-                    ? 'Kaydediliyor'
-                    : saveStatus === 'error'
-                    ? 'Hata'
-                    : hasUnsavedChanges
-                    ? 'Kaydedilmedi'
-                    : 'Kaydedildi'}
-                </span>
+                <Clock className="w-3 h-3" />
+                <span>{demoRemainingLabel}</span>
               </span>
             )}
 
-            {/* Explicit Manual KAYDET CTA — Coral accent when dirty, Steel Blue when clean */}
+            {/* Unboxed Save State Text */}
+            <span
+              className={`hidden xl:inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap shrink-0 px-1 ${saveToneClass}`}
+            >
+              {isSaving ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : saveStatus === 'error' ? (
+                <AlertCircle className="w-3 h-3" />
+              ) : !hasUnsavedChanges && saveStatus === 'saved' ? (
+                <Check className="w-3 h-3" />
+              ) : null}
+              <span>{saveLabel}</span>
+            </span>
+
+            {/* Manual Save CTA (Strictly manual save only) */}
             {onSaveWorkspace && (
               <button
                 type="button"
                 onClick={onSaveWorkspace}
-                disabled={saveStatus === 'saving'}
-                title="Tüm ayarları ve seçimleri kalıcı olarak kaydet (Ctrl+S)"
-                className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
-                  hasUnsavedChanges || saveStatus === 'error'
-                    ? 'bg-[#EE6C4D] hover:bg-[#F27D60] text-white shadow-sm'
+                disabled={isSaving}
+                title={
+                  hasUnsavedChanges
+                    ? 'Kaydedilmemiş değişiklikleri buluta kaydet (Ctrl+S)'
+                    : 'Çalışma alanını manuel kaydet (Ctrl+S)'
+                }
+                className={`h-7.5 px-2.5 sm:px-3 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
+                  hasUnsavedChanges
+                    ? 'bg-[#EE6C4D] hover:bg-[#F27D60] text-white'
                     : 'bg-[#3D5A80] hover:bg-[#4A6C96] text-[#E0FBFC]'
                 }`}
               >
-                {saveStatus === 'saving' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                {isSaving ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                 ) : (
-                  <Save className="w-3.5 h-3.5" />
+                  <Save className="w-3.5 h-3.5 shrink-0" />
                 )}
                 <span>Kaydet</span>
               </button>
             )}
 
+            {/* Fullscreen Toggle */}
             {onToggleFullscreen && (
               <button
                 type="button"
                 onClick={onToggleFullscreen}
                 title={isFullscreen ? 'Tam Ekrandan Çık' : 'Tam Ekran'}
-                className={`w-8 h-8 flex items-center justify-center rounded-lg border transition-colors cursor-pointer shrink-0 ${
-                  isFullscreen
-                    ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
-                    : 'bg-[#1D2432] text-[#A7B7CC] hover:text-white hover:bg-[#323E52] border-[#3B4C66]'
-                }`}
+                className="hidden sm:flex items-center justify-center w-7.5 h-7.5 rounded-md bg-[#151B26] hover:bg-[#323E52] border border-[#324056] text-[#A7B7CC] hover:text-white cursor-pointer transition-colors shrink-0"
               >
                 {isFullscreen ? (
                   <Minimize2 className="w-3.5 h-3.5" />
@@ -565,137 +609,309 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {/* Consolidated Workspace Actions Menu (Eliminates 7-icon clutter) */}
-            <div className="relative shrink-0" ref={desktopMenuRef}>
+            {/* Mobile Quick Menu / Account Overflow */}
+            <div className="relative">
               <button
                 type="button"
-                onClick={() => setWorkspaceMenuOpen((prev) => !prev)}
-                aria-label="Çalışma Alanı Menüsü"
-                aria-expanded={workspaceMenuOpen}
-                title="Dosya, Kütüphane, Kılavuz ve Hesap"
-                className={`w-8 h-8 flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
-                  workspaceMenuOpen
+                onClick={() => toggleMenu('account')}
+                aria-label="Hesap ve hızlı işlemler"
+                title={userProfile?.email || 'Menü'}
+                className={`h-7.5 px-2 rounded-md border flex items-center gap-1.5 text-xs transition-colors cursor-pointer shrink-0 ${
+                  openMenu === 'account'
                     ? 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC]'
-                    : 'bg-[#1D2432] border-[#3B4C66] text-[#A7B7CC] hover:text-white hover:bg-[#323E52]'
+                    : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white hover:bg-[#323E52]'
                 }`}
               >
-                <MoreHorizontal className="w-4 h-4" />
+                <MoreHorizontal className="w-4 h-4 shrink-0" />
+                {userProfile?.displayName && (
+                  <span className="hidden 2xl:inline max-w-[110px] truncate text-[#E2ECF5] font-medium">
+                    {userProfile.displayName}
+                  </span>
+                )}
               </button>
-              {workspaceMenuOpen && renderWorkspaceDropdown()}
+
+              {openMenu === 'account' && (
+                <div className="absolute right-0 top-full mt-1 w-64 bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl py-1.5 z-50 wk-animate-fade">
+                  {userProfile && (
+                    <div className="px-3 py-2 border-b border-[#253042]">
+                      <div className="text-xs font-bold text-[#F1F5F9] truncate">
+                        {userProfile.displayName || 'Kullanıcı'}
+                      </div>
+                      <div className="text-[11px] font-mono text-[#7C90AA] truncate">
+                        {userProfile.email}
+                      </div>
+                      {isDemoMode && demoRemainingLabel && (
+                        <div className="text-[11px] font-mono text-[#F5A894] mt-1">
+                          Demo Süresi: {demoRemainingLabel}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Mobile Fabric Width Control */}
+                  <div className="md:hidden px-3 py-2 border-b border-[#253042] flex items-center justify-between gap-2">
+                    <span className="text-xs text-[#A7B7CC]">Kumaş Eni (cm)</span>
+                    <NumericInput
+                      value={fabricWidthCm}
+                      min={50}
+                      max={600}
+                      integer
+                      fallbackValue={410}
+                      onChange={onChangeFabricWidth}
+                      ariaLabel="Kumaş Eni (cm)"
+                      className="w-16 h-7 bg-[#151B26] border border-[#324056] rounded px-2 text-right font-mono text-xs font-bold text-[#E0FBFC]"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onOpenSaveToLibrary();
+                    }}
+                    className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                  >
+                    <BookmarkPlus className="w-3.5 h-3.5 text-[#98C1D9]" />
+                    <span>Kütüphaneye Kaydet</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onOpenSafetySettings();
+                    }}
+                    className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 text-[#EE6C4D]" />
+                    <span>Emniyet &amp; İğne Sınırları</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onOpenImport();
+                    }}
+                    className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[#98C1D9]" />
+                    <span>İçe Aktar (JSON/CSV)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onOpenExport();
+                    }}
+                    className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#98C1D9]" />
+                    <span>Dışa Aktar</span>
+                  </button>
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        setActiveTab('admin');
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs text-[#E0FBFC] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#98C1D9]" />
+                      <span>Yönetici Konsolu</span>
+                    </button>
+                  )}
+
+                  {onOpenPortal && (
+                    <>
+                      <div className="my-1 border-t border-[#253042]" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          onOpenPortal('wiki');
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs text-[#A7B7CC] hover:text-white hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                      >
+                        <BookOpen className="w-3.5 h-3.5 text-[#98C1D9]" />
+                        <span>Kullanım Kılavuzu</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          onOpenPortal('landing');
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs text-[#A7B7CC] hover:text-white hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                      >
+                        <Home className="w-3.5 h-3.5 text-[#98C1D9]" />
+                        <span>Ana Sayfa / Portal</span>
+                      </button>
+                    </>
+                  )}
+
+                  {onLogout && (
+                    <>
+                      <div className="my-1 border-t border-[#253042]" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          onLogout();
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs font-medium text-rose-300 hover:bg-rose-950/50 flex items-center gap-2 cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Oturumu Kapat</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
-
-        {/* Mobile Compact Single-Row Top Bar (< sm) — respects 15% mobile sticky cap */}
-        <div className="flex sm:hidden items-center gap-1.5 px-2.5 h-12">
-          {safePatterns.length > 0 && onSelectPattern ? (
-            <select
-              aria-label="Aktif Desen"
-              value={currentPattern?.id || ''}
-              onChange={(e) => {
-                const found = safePatterns.find((p) => p.id === e.target.value);
-                if (found) onSelectPattern(found);
-              }}
-              className="flex-1 min-w-0 h-9 bg-[#1D2432] border border-[#3B4C66] text-[#F1F5F9] text-xs font-semibold rounded-lg px-2.5 focus:outline-none focus:border-[#98C1D9] truncate"
-            >
-              {safePatterns.map((pat) => (
-                <option key={pat.id} value={pat.id}>
-                  {pat.title || pat.id} ({Array.isArray(pat.rows) ? pat.rows.length : 0}K)
-                </option>
-              ))}
-            </select>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setActiveTab('simulation')}
-              className="flex-1 text-left font-display text-sm font-bold text-white truncate"
-            >
-              WARPKNITT
-            </button>
-          )}
-
-          {isDemoMode && demoRemainingLabel && (
-            <button
-              type="button"
-              onClick={() => onOpenPortal?.('pricing')}
-              className="h-9 px-2 rounded-lg bg-[#1D2432] border border-amber-500/60 text-amber-200 font-mono text-[11px] font-bold tabular-nums shrink-0"
-            >
-              {demoRemainingLabel}
-            </button>
-          )}
-
-          {onSaveWorkspace && (
-            <button
-              type="button"
-              onClick={onSaveWorkspace}
-              disabled={saveStatus === 'saving'}
-              aria-label="Ayarları Kaydet"
-              className={`h-9 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0 ${
-                hasUnsavedChanges || saveStatus === 'error'
-                  ? 'bg-[#EE6C4D] active:bg-[#D95A3C] text-white'
-                  : 'bg-[#3D5A80] active:bg-[#334D6E] text-[#E0FBFC]'
-              }`}
-            >
-              {saveStatus === 'saving' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Save className="w-3.5 h-3.5" />
-              )}
-              <span>{hasUnsavedChanges ? 'Kaydet*' : 'Kaydet'}</span>
-            </button>
-          )}
-
-          <div className="relative shrink-0" ref={mobileMenuRef}>
-            <button
-              type="button"
-              onClick={() => setWorkspaceMenuOpen((prev) => !prev)}
-              aria-label="Diğer İşlemler"
-              aria-expanded={workspaceMenuOpen}
-              className="w-9 h-9 flex items-center justify-center bg-[#1D2432] border border-[#3B4C66] rounded-lg text-[#E2ECF5] active:bg-[#323E52]"
-            >
-              <MoreHorizontal className="w-4 h-4" />
-            </button>
-            {workspaceMenuOpen && renderWorkspaceDropdown()}
-          </div>
-        </div>
-
-        {activeTab === 'editor' && (
-          <div
-            id="editor-header-slot"
-            className="border-t border-[#324056] px-2 sm:px-3 py-1.5 bg-[#1D2432]"
-          />
-        )}
       </header>
 
-      {/* Fixed Mobile Bottom Navigation Bar (< sm) — 48px+ touch targets */}
+      {/* MOBILE BOTTOM CAD MODULE BAR (< sm) */}
       <nav
-        aria-label="Alt menü"
-        className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-[#293241]/95 backdrop-blur-md border-t border-[#324056] pb-safe"
+        aria-label="Mobil CAD Modülleri"
+        className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#1D2432]/96 border-t border-[#324056] pb-safe"
       >
-        <div className="grid grid-cols-6">
-          {BASE_NAV_TABS.map((tab) => {
-            const isActive = activeTab === tab.id;
+        <div className="grid grid-cols-6 gap-0.5 px-1 py-1">
+          {CAD_MODULE_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[52px] px-1 transition-colors ${
-                  isActive ? 'text-[#E0FBFC]' : 'text-[#A7B7CC] active:text-white'
+                className={`min-h-[46px] rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                    : 'text-[#A7B7CC] hover:text-white'
                 }`}
               >
-                {isActive && (
-                  <span className="absolute top-0 inset-x-3 h-0.5 rounded-b-full bg-[#EE6C4D]" />
-                )}
-                {tab.renderIcon()}
-                <span className="text-[10px] font-semibold leading-tight truncate max-w-full">
-                  {tab.mobileLabel}
-                </span>
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate max-w-full px-0.5">{tab.shortLabel}</span>
               </button>
             );
           })}
         </div>
       </nav>
     </>
+  );
+};
+
+interface CadLeftRailProps {
+  activeTab: ActiveTab;
+  setActiveTab: (tab: ActiveTab) => void;
+  isAdmin?: boolean;
+  onOpenSafetySettings: () => void;
+  onOpenPortal?: (view: PortalView) => void;
+  onLogout?: () => void;
+}
+
+/**
+ * Persistent Desktop Far-Left CAD Activity / Module Dock Rail
+ * Mirrors professional CAD suites (AutoCAD / SolidWorks / Blender) so every workspace
+ * module is reachable via a slim vertical dock while keeping maximum vertical canvas space.
+ */
+export const CadLeftRail: React.FC<CadLeftRailProps> = ({
+  activeTab,
+  setActiveTab,
+  isAdmin = false,
+  onOpenSafetySettings,
+  onOpenPortal,
+  onLogout,
+}) => {
+  return (
+    <aside
+      aria-label="CAD Modül Çubuğu"
+      className="hidden sm:flex flex-col justify-between items-center w-[62px] shrink-0 bg-[#19202D] border-r border-[#324056] sticky top-11 h-[calc(100vh-44px)] py-2 px-1 select-none z-30"
+    >
+      {/* Primary CAD Modules */}
+      <div className="flex flex-col items-center gap-1 w-full">
+        {CAD_MODULE_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              title={tab.label}
+              aria-current={active ? 'page' : undefined}
+              className={`w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
+                  : 'text-[#96A8BF] hover:text-[#F1F5F9] hover:bg-[#242E40] border border-transparent'
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="leading-none truncate max-w-full">{tab.shortLabel}</span>
+            </button>
+          );
+        })}
+
+        {isAdmin && (
+          <>
+            <div className="w-8 h-px bg-[#324056] my-1" />
+            <button
+              type="button"
+              onClick={() => setActiveTab('admin')}
+              title="Yönetici Konsolu"
+              aria-current={activeTab === 'admin' ? 'page' : undefined}
+              className={`w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer ${
+                activeTab === 'admin'
+                  ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
+                  : 'text-[#98C1D9] hover:text-white hover:bg-[#242E40] border border-transparent'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span className="leading-none truncate max-w-full">Yönetim</span>
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Bottom CAD Quick Utilities */}
+      <div className="flex flex-col items-center gap-1 w-full pt-2 border-t border-[#253042]">
+        <button
+          type="button"
+          onClick={onOpenSafetySettings}
+          title="Emniyet & İğne Sınırları"
+          className="w-full py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#96A8BF] hover:text-[#F1F5F9] hover:bg-[#242E40] transition-colors cursor-pointer"
+        >
+          <ShieldAlert className="w-3.5 h-3.5 text-[#EE6C4D]" />
+          <span className="leading-none">Emniyet</span>
+        </button>
+
+        {onOpenPortal && (
+          <button
+            type="button"
+            onClick={() => onOpenPortal('wiki')}
+            title="Kullanım Kılavuzu"
+            className="w-full py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#96A8BF] hover:text-[#F1F5F9] hover:bg-[#242E40] transition-colors cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-[#98C1D9]" />
+            <span className="leading-none">Kılavuz</span>
+          </button>
+        )}
+
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            title="Oturumu Kapat"
+            className="w-full py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#96A8BF] hover:text-rose-300 hover:bg-rose-950/40 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="leading-none">Çıkış</span>
+          </button>
+        )}
+      </div>
+    </aside>
   );
 };

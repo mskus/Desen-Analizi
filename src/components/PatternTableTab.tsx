@@ -22,7 +22,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { StudioPageHeader } from './ui/StudioPrimitives';
+import { CadWorkspaceLayout, CadSidebarSection } from './ui/StudioPrimitives';
 import {
   ALL_GB_IDS,
   ALL_DOUBLE_MODES,
@@ -903,60 +903,291 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
     return rows.find((r, idx) => (r.courseIndex || idx + 1) === cIdx) || null;
   }, [rows, selectedCourse, activeSelectedRow]);
 
-  return (
-    <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-5 py-4 space-y-3.5 font-sans">
-      <StudioPageHeader
-        title="Desen Tablosu & Rack Tansiyon"
-        subtitle="4 adımlı makine zinciri, ilmek yapısı, may sıklığı ve rapor notları."
-        meta={
-          <span className="text-xs text-[#A7B7CC] font-mono tabular-nums">
-            {displayCourseCount}K · {finalExpandedRows.length} Adım · Maks {maxTelCount.toLocaleString('tr-TR')} Tel · {difficultyInfo.shortLabel}
-            {totalSkipCount > 0 ? ` · ${totalSkipCount} Atlama` : ''}
-          </span>
-        }
-        actions={
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShowAllBars((prev) => !prev)}
-              className="h-9 sm:h-8 px-2.5 bg-[#293241] hover:bg-[#323E52] text-[#F1F5F9] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <Layers className="w-3.5 h-3.5 text-[#98C1D9]" />
-              <span>{showAllBars ? 'Tüm Taraklar' : 'Aktif Taraklar'}</span>
-            </button>
+  const targetBarsForControls =
+    selectedDescendingTarget === 'ALL' ? displayBars : [selectedDescendingTarget];
+  const firstSkipForControls = skipBehaviors[targetBarsForControls[0]];
+  const allSameSkipForControls = targetBarsForControls.every(
+    (id) => skipBehaviors[id] === firstSkipForControls
+  );
+  const firstDescModeForControls = descendingStartModes[targetBarsForControls[0]];
+  const allSameDescModeForControls = targetBarsForControls.every(
+    (id) => descendingStartModes[id] === firstDescModeForControls
+  );
+  const nextDescModeForControls: DescendingStartMode = allSameDescModeForControls
+    ? getNextDescendingMode(firstDescModeForControls)
+    : 'smooth_chain';
+  const targetControlLabel =
+    selectedDescendingTarget === 'ALL' ? 'Tümü' : selectedDescendingTarget;
+  const descModeLabel = allSameDescModeForControls
+    ? DESC_MODE_LABELS[firstDescModeForControls]
+    : 'Düşüş: Karma';
 
-            <button
-              type="button"
-              onClick={handleCopyTable}
-              className="h-9 sm:h-8 px-2.5 bg-[#293241] hover:bg-[#323E52] text-[#F1F5F9] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <Copy className="w-3.5 h-3.5 text-[#98C1D9]" />
-              <span>Kopyala</span>
-            </button>
-
+  const tableSidebar = (
+    <>
+      <CadSidebarSection title="Dışa Aktar & Görünüm">
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
               onClick={handleExportCsv}
-              className="h-9 sm:h-8 px-3 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+              className="h-8 px-2.5 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5 shrink-0" />
               <span>CSV İndir</span>
             </button>
+            <button
+              type="button"
+              onClick={handleCopyTable}
+              className="h-8 px-2.5 bg-[#293241] hover:bg-[#323E52] text-[#F1F5F9] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+              <span>Kopyala</span>
+            </button>
           </div>
-        }
-      />
-
-      {copyStatus && (
-        <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2">
-          <Check className="w-4 h-4 text-[#98C1D9] shrink-0" />
-          <span>{copyStatus}</span>
+          <button
+            type="button"
+            onClick={() => setShowAllBars((prev) => !prev)}
+            className="w-full h-8 px-2.5 bg-[#151B26] hover:bg-[#293241] text-[#E2ECF5] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-[#98C1D9]" />
+              <span>Sütun Filtresi</span>
+            </span>
+            <span className="font-mono text-[11px] text-[#98C1D9]">
+              {showAllBars ? 'Tümü' : 'Aktif'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowStitchConfig((prev) => !prev)}
+            className={`w-full h-8 px-2.5 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+              showStitchConfig
+                ? 'bg-[#3D5A80]/30 text-[#E0FBFC] border-[#98C1D9]/50'
+                : 'bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] border-[#324056]'
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Tarak İlmek Kartları</span>
+            </span>
+            <span className="font-mono text-[11px]">{showStitchConfig ? 'Açık' : 'Kapalı'}</span>
+          </button>
+          {(isTableManualOverride || tableEditCount > 0) && (
+            <button
+              type="button"
+              onClick={handleResetManualTableOverrides}
+              className="w-full h-8 px-2.5 bg-amber-950/60 hover:bg-amber-900/70 text-amber-200 border border-amber-700/70 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Otomatik Hesaba Dön</span>
+            </button>
+          )}
         </div>
-      )}
+      </CadSidebarSection>
 
-      {/* Stitch Structure Configuration Strip (Collapsible without mutating pattern) */}
-      <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-3 space-y-2.5">
-        <div className={`flex flex-wrap items-center justify-between gap-2 text-xs ${showStitchConfig ? 'pb-2.5 border-b border-[#253042]' : ''}`}>
-          <div className="flex flex-wrap items-center gap-2">
+      <CadSidebarSection title="Hızlı İlmek Presetleri">
+        <div className="space-y-1">
+          <button
+            type="button"
+            onClick={() => setBarModes({ ...DEFAULT_HRD6_MODES })}
+            className="w-full h-8 px-2.5 bg-[#3D5A80]/30 hover:bg-[#3D5A80]/50 text-[#E0FBFC] border border-[#3D5A80] rounded-lg text-xs font-semibold text-left cursor-pointer transition-colors"
+          >
+            HRD6-EL Karma (Ön/Arka/Çift)
+          </button>
+          <button
+            type="button"
+            onClick={() => setBarModes({ ...ALL_DOUBLE_MODES })}
+            className="w-full h-8 px-2.5 bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-white border border-[#324056] rounded-lg text-xs font-semibold text-left cursor-pointer transition-colors"
+          >
+            Tümü Çift Ray İlmek
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setBarModes({ ...DEFAULT_HRD6_MODES });
+              setSkipBehaviors({ ...DEFAULT_SKIP_BEHAVIORS });
+              setLoopWidth(1);
+              setDescendingStartModes({ ...DEFAULT_DESCENDING_MODES });
+              setSelectedDescendingTarget('ALL');
+            }}
+            className="w-full h-8 px-2.5 bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-white border border-[#324056] rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Varsayılana Sıfırla</span>
+          </button>
+        </div>
+      </CadSidebarSection>
+
+      <CadSidebarSection
+        title="Hedef Tarak & Atlama"
+        right={<span className="text-[11px] font-mono text-[#E0FBFC]">{targetControlLabel}</span>}
+      >
+        <div className="space-y-2">
+          <div className="flex flex-wrap gap-1">
+            <button
+              type="button"
+              onClick={() => setSelectedDescendingTarget('ALL')}
+              className={`px-2 py-1 rounded text-[11px] font-bold border cursor-pointer transition-colors ${
+                selectedDescendingTarget === 'ALL'
+                  ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+                  : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
+              }`}
+            >
+              Tümü
+            </button>
+            {displayBars.map((gbId) => {
+              const isSelectedTarget = selectedDescendingTarget === gbId;
+              const gbColor = pattern.guideBars[gbId]?.color || '#98C1D9';
+              return (
+                <button
+                  key={gbId}
+                  type="button"
+                  onClick={() => setSelectedDescendingTarget(gbId)}
+                  className={`px-2 py-1 rounded text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
+                    isSelectedTarget
+                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]'
+                      : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
+                  }`}
+                  style={
+                    !isSelectedTarget
+                      ? { borderBottomColor: gbColor, borderBottomWidth: '2px' }
+                      : undefined
+                  }
+                >
+                  {gbId}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px] text-amber-300 font-semibold">
+              <span>Atlama (Skip)</span>
+              {!allSameSkipForControls && <span className="text-[10px]">Karma</span>}
+            </div>
+            {[
+              { id: 'front_skip' as const, label: 'Ön Atla (a·a·a·b)' },
+              { id: 'back_skip' as const, label: 'Arka Atla (a·b·b·b)' },
+              { id: 'full_skip' as const, label: 'Tam Atla (N·N·N·N)' },
+            ].map((opt) => {
+              const isActiveSkip = allSameSkipForControls && firstSkipForControls === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setSkipBehaviors((prev) => {
+                      const updated = { ...prev };
+                      if (selectedDescendingTarget === 'ALL') {
+                        ALL_GB_IDS.forEach((id) => {
+                          updated[id] = opt.id;
+                        });
+                      } else {
+                        updated[selectedDescendingTarget] = opt.id;
+                      }
+                      return updated;
+                    });
+                  }}
+                  className={`w-full h-7 px-2 rounded text-[11px] font-mono font-semibold border text-left cursor-pointer transition-colors ${
+                    isActiveSkip
+                      ? 'bg-[#EE6C4D] text-white border-[#EE6C4D]'
+                      : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-1.5 pt-1">
+            <div className="text-[11px] text-[#A7B7CC] font-semibold">İlmek Adımı</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {[1, 2].map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => setLoopWidth(w)}
+                  className={`h-7 rounded text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
+                    loopWidth === w
+                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+                      : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
+                  }`}
+                >
+                  +{w} İğne
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDescendingStartModes((prev) => {
+                  const updated = { ...prev };
+                  if (selectedDescendingTarget === 'ALL') {
+                    ALL_GB_IDS.forEach((id) => {
+                      updated[id] = nextDescModeForControls;
+                    });
+                  } else {
+                    updated[selectedDescendingTarget] = nextDescModeForControls;
+                  }
+                  return updated;
+                });
+              }}
+              className="w-full h-8 px-2 rounded-lg text-[11px] font-semibold border bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] border-[#3B4C66] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <ArrowDownUp className="w-3 h-3 shrink-0 text-[#98C1D9]" />
+              <span className="truncate">{descModeLabel}</span>
+            </button>
+          </div>
+        </div>
+      </CadSidebarSection>
+
+      <CadSidebarSection title="Tablo Özeti">
+        <div className="space-y-1.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Kurs / Adım</span>
+            <span className="font-mono text-[#E0FBFC] tabular-nums">
+              {displayCourseCount}K · {finalExpandedRows.length} Adım
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Maks Tel</span>
+            <span className="font-mono text-[#F1F5F9] tabular-nums">
+              {maxTelCount.toLocaleString('tr-TR')}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Örme Zorluğu</span>
+            <span className="font-mono text-[#98C1D9]">{difficultyInfo.shortLabel}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#7C90AA]">Atlama Sayısı</span>
+            <span className="font-mono text-amber-300 tabular-nums">{totalSkipCount}</span>
+          </div>
+        </div>
+      </CadSidebarSection>
+    </>
+  );
+
+  return (
+    <CadWorkspaceLayout
+      title="Desen Tablosu"
+      subtitle="4-adımlı zincir & rack tansiyon"
+      meta={`${displayCourseCount}K · ${finalExpandedRows.length} Adım · Maks ${maxTelCount.toLocaleString('tr-TR')} Tel`}
+      sidebar={tableSidebar}
+      mobileTriggerLabel="Tablo Ayarları"
+    >
+      <div className="space-y-3 font-sans">
+        {copyStatus && (
+          <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2">
+            <Check className="w-4 h-4 text-[#98C1D9] shrink-0" />
+            <span>{copyStatus}</span>
+          </div>
+        )}
+
+        {/* Per-Bar Mode Grid (toggled via Left CAD Sidebar) */}
+        <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-3 space-y-2.5">
+          <div className={`flex flex-wrap items-center justify-between gap-2 text-xs ${showStitchConfig ? 'pb-2 border-b border-[#253042]' : ''}`}>
             <button
               type="button"
               onClick={() => setShowStitchConfig((prev) => !prev)}
@@ -967,217 +1198,12 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
               ) : (
                 <ChevronDown className="w-4 h-4 text-[#98C1D9]" />
               )}
-              <span>Tarak İlmek Yapısı &amp; Atlama Ayarları</span>
+              <span>Tarak Bazlı İlmek Yapısı ({displayBars.length} Tarak)</span>
             </button>
-            {showStitchConfig && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setBarModes({ ...DEFAULT_HRD6_MODES })}
-                  className="px-2.5 py-1 bg-[#3D5A80]/30 hover:bg-[#3D5A80]/50 text-[#E0FBFC] border border-[#3D5A80] rounded-md text-[11px] font-semibold cursor-pointer transition-colors"
-                >
-                  HRD6-EL Karma (Ön/Arka/Çift)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBarModes({ ...ALL_DOUBLE_MODES })}
-                  className="px-2.5 py-1 bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-white border border-[#324056] rounded-md text-[11px] font-semibold cursor-pointer transition-colors"
-                >
-                  Tümü Çift Ray İlmek
-                </button>
-              </>
-            )}
+            <span className="text-[11px] font-mono text-[#98C1D9] tabular-nums">
+              İlmek +{loopWidth} · {difficultyInfo.shortLabel}
+            </span>
           </div>
-
-          {!showStitchConfig ? (
-            <button
-              type="button"
-              onClick={() => setShowStitchConfig(true)}
-              className="text-xs text-[#98C1D9] hover:text-[#E0FBFC] font-medium cursor-pointer"
-            >
-              Ayarları Aç
-            </button>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Shared Tarak Selector for Atlama (Skip) & Düşüş */}
-              <div className="flex flex-wrap items-center gap-1 bg-[#151B26] px-2 py-0.5 rounded-md border border-[#324056]">
-                <span className="text-[11px] text-[#A7B7CC] font-medium mr-0.5">Tarak:</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedDescendingTarget('ALL')}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition-colors ${
-                    selectedDescendingTarget === 'ALL'
-                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
-                      : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056] hover:text-white'
-                  }`}
-                >
-                  Tümü
-                </button>
-                {displayBars.map((gbId) => {
-                  const isSelectedTarget = selectedDescendingTarget === gbId;
-                  const gbColor = pattern.guideBars[gbId]?.color || '#98C1D9';
-                  return (
-                    <button
-                      key={gbId}
-                      type="button"
-                      onClick={() => setSelectedDescendingTarget(gbId)}
-                      title={`Atlama (Skip) ve Düşüş yönü değişimi için ${gbId} tarağını seç`}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
-                        isSelectedTarget
-                          ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]'
-                          : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056] hover:text-white'
-                      }`}
-                      style={
-                        !isSelectedTarget
-                          ? { borderBottomColor: gbColor, borderBottomWidth: '2px' }
-                          : undefined
-                      }
-                    >
-                      {gbId}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {(() => {
-                const targetBars =
-                  selectedDescendingTarget === 'ALL' ? displayBars : [selectedDescendingTarget];
-                const firstSkip = skipBehaviors[targetBars[0]];
-                const allSameSkip = targetBars.every((id) => skipBehaviors[id] === firstSkip);
-                const targetLabel =
-                  selectedDescendingTarget === 'ALL' ? 'Tümü' : selectedDescendingTarget;
-
-                return (
-                  <div className="flex flex-wrap items-center gap-1 bg-[#151B26] px-2 py-1 rounded-md border border-[#324056]">
-                    <span className="text-[11px] text-amber-300 font-semibold mr-1">
-                      Atlama (Skip){selectedDescendingTarget !== 'ALL' ? ` · ${targetLabel}` : ''}:
-                    </span>
-                    {[
-                      { id: 'front_skip' as const, label: 'Ön Atla (a·a·a·b)', title: `${targetLabel} için ön iğne rayını atlar, arka rayda ilmek bağlar (0,0,0,1 / 1,1,1,0)` },
-                      { id: 'back_skip' as const, label: 'Arka Atla (a·b·b·b)', title: `${targetLabel} için ön rayda ilmek yapar, arka rayı atlar` },
-                      { id: 'full_skip' as const, label: 'Tam Atla (N·N·N·N)', title: `${targetLabel} için her iki rayda da ilmek yapmadan düz geçer` },
-                    ].map((opt) => {
-                      const isActiveSkip = allSameSkip && firstSkip === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            setSkipBehaviors((prev) => {
-                              const updated = { ...prev };
-                              if (selectedDescendingTarget === 'ALL') {
-                                ALL_GB_IDS.forEach((id) => {
-                                  updated[id] = opt.id;
-                                });
-                              } else {
-                                updated[selectedDescendingTarget] = opt.id;
-                              }
-                              return updated;
-                            });
-                          }}
-                          title={opt.title}
-                          className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
-                            isActiveSkip
-                              ? 'bg-[#EE6C4D] text-white border-[#EE6C4D]'
-                              : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056] hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                    {!allSameSkip && (
-                      <span className="text-[10px] font-semibold text-amber-300 px-1">
-                        (Karma)
-                      </span>
-                    )}
-                  </div>
-                );
-              })()}
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-[#A7B7CC] font-medium">İlmek Adımı:</span>
-                {[1, 2].map((w) => (
-                  <button
-                    key={w}
-                    type="button"
-                    onClick={() => setLoopWidth(w)}
-                    className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
-                      loopWidth === w
-                        ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
-                        : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
-                    }`}
-                  >
-                    +{w} İğne
-                  </button>
-                ))}
-
-                {(() => {
-                  const targetBars =
-                    selectedDescendingTarget === 'ALL' ? displayBars : [selectedDescendingTarget];
-                  const firstMode = descendingStartModes[targetBars[0]];
-                  const allSame = targetBars.every((id) => descendingStartModes[id] === firstMode);
-                  const nextMode: DescendingStartMode = allSame
-                    ? getNextDescendingMode(firstMode)
-                    : 'smooth_chain';
-                  const targetLabel =
-                    selectedDescendingTarget === 'ALL' ? 'Tümü' : selectedDescendingTarget;
-                  const modeLabel = allSame ? DESC_MODE_LABELS[firstMode] : 'Düşüş: Karma';
-
-                  const btnColors = !allSame
-                    ? 'bg-amber-950/80 text-amber-200 border-amber-700 hover:bg-amber-900/80'
-                    : firstMode === 'smooth_chain'
-                    ? 'bg-emerald-950/80 text-emerald-200 border-emerald-700 hover:bg-emerald-900/80'
-                    : firstMode === 'low_first'
-                    ? 'bg-[#3D5A80]/40 text-[#E0FBFC] border-[#98C1D9]/60 hover:bg-[#3D5A80]/60'
-                    : 'bg-[#293241] text-[#E0FBFC] border-[#324056] hover:bg-[#323E52]';
-
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDescendingStartModes((prev) => {
-                          const updated = { ...prev };
-                          if (selectedDescendingTarget === 'ALL') {
-                            ALL_GB_IDS.forEach((id) => {
-                              updated[id] = nextMode;
-                            });
-                          } else {
-                            updated[selectedDescendingTarget] = nextMode;
-                          }
-                          return updated;
-                        });
-                      }}
-                      title={`${targetLabel} için tüm kurslarda geçiş/düşüş yönünü değiştir (Zincir ±1 / Düşükten / Yüksekten)`}
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer transition-colors flex items-center gap-1 ${btnColors}`}
-                    >
-                      <ArrowDownUp className="w-3 h-3 shrink-0" />
-                      <span>
-                        {selectedDescendingTarget !== 'ALL' ? `${selectedDescendingTarget} ` : ''}
-                        {modeLabel}
-                      </span>
-                    </button>
-                  );
-                })()}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBarModes({ ...DEFAULT_HRD6_MODES });
-                    setSkipBehaviors({ ...DEFAULT_SKIP_BEHAVIORS });
-                    setLoopWidth(1);
-                    setDescendingStartModes({ ...DEFAULT_DESCENDING_MODES });
-                    setSelectedDescendingTarget('ALL');
-                  }}
-                  className="p-1 bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-white border border-[#324056] rounded cursor-pointer"
-                  title="Varsayılana Sıfırla"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
 
         {/* Per-Bar Mode Grid */}
         {showStitchConfig && (
@@ -1844,6 +1870,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
           </section>
         </div>
       </div>
-    </div>
+      </div>
+    </CadWorkspaceLayout>
   );
 };
