@@ -1927,7 +1927,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                 <span className="flex items-center gap-1 shrink-0">
                   <GripVertical className="w-3.5 h-3.5 text-[#7C90AA] shrink-0" />
                   <Cpu className="w-3 h-3 text-[#98C1D9] shrink-0" />
-                  <span>GPU Önizleme</span>
+                  <span>Canlı Önizleme</span>
                 </span>
 
                 <div className="flex items-center gap-1 shrink-0">

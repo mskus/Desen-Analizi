@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { PatternData } from '../types';
-import { BookmarkPlus, X, Check, Users, AlertTriangle } from 'lucide-react';
+import { BookmarkPlus, X, Check, Lock, AlertTriangle, GitBranch } from 'lucide-react';
 import { generatePatternThumbnail } from '../utils/thumbnailGenerator';
 import { loadPatternTableExtras, savePatternTableExtras } from '../utils/patternTableCalc';
 
@@ -9,7 +9,10 @@ interface SavePatternModalProps {
   onClose: () => void;
   currentPattern: PatternData;
   allPatterns: PatternData[];
-  onSavePattern: (newPattern: PatternData) => void;
+  currentUserUid?: string;
+  currentUserEmail?: string;
+  isSuperAdmin?: boolean;
+  onSavePattern: (newPattern: PatternData, versionNote?: string) => void;
 }
 
 export const SavePatternModal: React.FC<SavePatternModalProps> = ({
@@ -17,6 +20,9 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
   onClose,
   currentPattern,
   allPatterns,
+  currentUserUid,
+  currentUserEmail,
+  isSuperAdmin = false,
   onSavePattern,
 }) => {
   const [title, setTitle] = useState(currentPattern.title);
@@ -27,6 +33,7 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
   const [difficulty, setDifficulty] = useState<PatternData['difficulty']>(
     currentPattern.difficulty || 'Orta'
   );
+  const [versionNote, setVersionNote] = useState('');
   const [successMode, setSuccessMode] = useState<'new' | 'overwrite' | null>(null);
 
   useEffect(() => {
@@ -35,6 +42,7 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
       setCategory(currentPattern.category || 'Teknik');
       setDescription(currentPattern.description || '');
       setDifficulty(currentPattern.difficulty || 'Orta');
+      setVersionNote('');
       setSuccessMode(null);
     }
   }, [isOpen, currentPattern]);
@@ -47,6 +55,19 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
         (p) => (p.title || '').trim().toLocaleLowerCase('tr-TR') === normalizedInputTitle
       )
     : undefined;
+
+  const isEditingOtherOwner = Boolean(
+    isSuperAdmin &&
+      existingMatch?.ownerEmail &&
+      currentUserEmail &&
+      existingMatch.ownerEmail.toLowerCase() !== currentUserEmail.toLowerCase()
+  );
+
+  const nextVersionNumber = existingMatch
+    ? (typeof existingMatch.version === 'number' && existingMatch.version >= 1
+        ? existingMatch.version
+        : 1) + 1
+    : 1;
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,16 +92,33 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
 
     const thumbnail = generatePatternThumbnail(currentPattern);
 
+    const resolvedOwnerUid =
+      isSuperAdmin && existingMatch?.ownerUid && existingMatch.ownerUid !== 'common_library'
+        ? existingMatch.ownerUid
+        : currentUserUid || currentPattern.ownerUid || 'local_user';
+    const resolvedOwnerEmail =
+      isSuperAdmin && existingMatch?.ownerEmail
+        ? existingMatch.ownerEmail
+        : currentUserEmail || currentPattern.ownerEmail;
+
+    const cleanNote =
+      versionNote.trim() ||
+      (existingMatch ? `v${nextVersionNumber} güncellemesi` : 'İlk kayıt');
+
     const savedPattern: PatternData = {
       ...currentPattern,
       id: targetId,
-      authorId: 'common_library',
+      authorId: resolvedOwnerUid,
+      ownerUid: resolvedOwnerUid,
+      ...(resolvedOwnerEmail ? { ownerEmail: resolvedOwnerEmail } : {}),
+      version: existingMatch ? existingMatch.version || 1 : 0,
+      versionNote: cleanNote,
       thumbnail,
       title: title.trim(),
       category,
       description: description.trim(),
       difficulty,
-      createdAt: formattedDate,
+      createdAt: existingMatch?.createdAt || formattedDate,
       updatedAt: now.toISOString(),
       mayDensity: extras.mayDensity,
       isRackManualOverride: extras.isRackManualOverride,
@@ -97,7 +135,7 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
     };
 
     const isOverwrite = Boolean(existingMatch);
-    onSavePattern(savedPattern);
+    onSavePattern(savedPattern, cleanNote);
     setSuccessMode(isOverwrite ? 'overwrite' : 'new');
     setTimeout(() => {
       setSuccessMode(null);
@@ -116,10 +154,13 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
       >
         <div className="flex items-center justify-between pb-3 border-b border-[#324056]">
           <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#98C1D9] shrink-0" />
+            <Lock className="w-4 h-4 text-[#98C1D9] shrink-0" />
             <h3 className="font-display text-base font-bold text-white">
-              Ortak Kütüphaneye Kaydet
+              Deseni Hesabıma Kaydet
             </h3>
+            <span className="px-1.5 py-0.5 rounded bg-[#3D5A80]/60 border border-[#98C1D9]/40 font-mono text-[10px] font-bold text-[#E0FBFC]">
+              v{nextVersionNumber}
+            </span>
           </div>
           <button
             type="button"
@@ -132,16 +173,22 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
         </div>
 
         <p className="text-xs text-[#A7B7CC] leading-relaxed">
-          Bu desen bulut veri tabanına kaydedilecek ve yetkili kullanıcılar tarafından ortak kütüphanede anında görülebilecektir.
+          Bu desen yalnızca sizin hesabınıza özel olarak bulutta saklanır ve her kayıtta otomatik sürüm geçmişi (v1, v2...) oluşturulur.
         </p>
+
+        {isEditingOtherOwner && existingMatch?.ownerEmail && (
+          <div className="p-2.5 rounded-xl bg-[#3D5A80]/25 border border-[#98C1D9]/45 text-[#E0FBFC] text-xs">
+            Süper Yönetici düzenlemesi: Bu desen <strong>{existingMatch.ownerEmail}</strong> hesabına aittir ve sahibi korunarak güncellenecektir.
+          </div>
+        )}
 
         {successMode ? (
           <div className="p-4 bg-emerald-950/60 border border-emerald-700/80 rounded-xl text-center space-y-1.5">
             <Check className="w-5 h-5 text-emerald-400 mx-auto" />
             <div className="text-xs font-bold text-white">
               {successMode === 'overwrite'
-                ? 'Mevcut Desenin Üzerine Yazıldı'
-                : 'Ortak Kütüphaneye Eklendi'}
+                ? `Yeni Sürüm Kaydedildi (v${nextVersionNumber})`
+                : 'Desen Hesabınıza Eklendi (v1)'}
             </div>
           </div>
         ) : (
@@ -163,7 +210,7 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
               <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-950/50 border border-amber-600/60 text-amber-200 text-xs">
                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <span>
-                  Aynı isimde desen mevcut — kaydedildiğinde mevcut desenin üzerine yazılacak ve en üste taşınacak.
+                  Aynı isimde desen mevcut — kaydedildiğinde <strong>v{nextVersionNumber}</strong> olarak güncellenecek ve önceki sürüm geçmişte korunacaktır.
                 </span>
               </div>
             )}
@@ -217,6 +264,21 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
               />
             </div>
 
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-[#E2ECF5] mb-1.5">
+                <GitBranch className="w-3.5 h-3.5 text-[#98C1D9]" />
+                <span>Sürüm Notu (Opsiyonel)</span>
+              </label>
+              <input
+                type="text"
+                value={versionNote}
+                onChange={(e) => setVersionNote(e.target.value)}
+                maxLength={240}
+                className="w-full h-10 bg-[#151B26] border border-[#3B4C66] rounded-lg px-3 text-xs text-white placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
+                placeholder={`Örn: GB2 iğne adımı revize edildi (v${nextVersionNumber})`}
+              />
+            </div>
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -234,7 +296,11 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
                 }`}
               >
                 <BookmarkPlus className="w-3.5 h-3.5" />
-                <span>{existingMatch ? 'Üzerine Yaz ve Kaydet' : 'Ortak Kaydet'}</span>
+                <span>
+                  {existingMatch
+                    ? `v${nextVersionNumber} Olarak Güncelle`
+                    : 'Hesabıma Kaydet (v1)'}
+                </span>
               </button>
             </div>
           </form>

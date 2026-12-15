@@ -284,7 +284,7 @@ export const CadSidebarSection: React.FC<CadSidebarSectionProps> = ({
   <div className={`p-3 space-y-2 ${className}`}>
     {(title || right) && (
       <div className="flex items-center justify-between gap-2">
-        {title && <span className="text-xs font-semibold text-[#98C1D9]">{title}</span>}
+        {title && <span className="text-[13px] font-semibold text-[#98C1D9]">{title}</span>}
         {right && <div className="shrink-0">{right}</div>}
       </div>
     )}
@@ -361,7 +361,7 @@ export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
       {/* Desktop CAD split: Left collapsible inspector sidebar + Right full-bleed workspace */}
       <div className="flex flex-col lg:flex-row items-start gap-2.5">
         {collapsed ? (
-          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-10 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-58px)] lg:sticky lg:top-[52px]">
+          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-10 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px]">
             <button
               type="button"
               onClick={() => setCollapsed(false)}
@@ -391,12 +391,12 @@ export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
           </aside>
         ) : (
           <aside
-            className={`hidden lg:flex lg:flex-col ${sidebarWidthClass} shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-58px)] lg:sticky lg:top-[52px] overflow-hidden`}
+            className={`hidden lg:flex lg:flex-col ${sidebarWidthClass} shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px] overflow-hidden`}
           >
             {/* CAD Inspector Header */}
-            <div className="px-3 py-2.5 bg-[#293241]/80 border-b border-[#324056] flex items-center justify-between gap-2 shrink-0">
+            <div className="px-3.5 py-2.5 bg-[#293241]/80 border-b border-[#324056] flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
-                <div className="text-xs font-bold text-[#F1F5F9] truncate">{title}</div>
+                <div className="text-[13px] font-bold text-[#F1F5F9] truncate">{title}</div>
                 {meta ? (
                   <div className="text-[11px] font-mono text-[#98C1D9] truncate tabular-nums mt-0.5">
                     {meta}

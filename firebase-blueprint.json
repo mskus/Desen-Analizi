@@ -7,6 +7,10 @@
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
         "authorId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerEmail": { "type": "string", "maxLength": 200 },
+        "version": { "type": "number" },
+        "versionNote": { "type": "string", "maxLength": 300 },
         "title": { "type": "string", "maxLength": 150 },
         "category": { "type": "string", "maxLength": 60 },
         "description": { "type": "string", "maxLength": 1000 },
@@ -18,6 +22,22 @@
         "repeatY": { "type": "number" }
       },
       "required": ["id", "authorId", "title", "category"]
+    },
+    "PatternVersion": {
+      "title": "PatternVersion",
+      "description": "Immutable version snapshot for a user-owned warp knitting pattern.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "patternId": { "type": "string", "maxLength": 128 },
+        "version": { "type": "number" },
+        "note": { "type": "string", "maxLength": 300 },
+        "savedAt": { "type": "string", "maxLength": 60 },
+        "savedByUid": { "type": "string", "maxLength": 128 },
+        "savedByEmail": { "type": "string", "maxLength": 200 },
+        "snapshot": { "type": "object" }
+      },
+      "required": ["id", "patternId", "version", "savedAt", "savedByUid", "savedByEmail", "snapshot"]
     },
     "UserProfile": {
       "title": "UserProfile",
@@ -88,11 +108,15 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
-        "activeTab": { "type": "string", "enum": ["simulation", "editor", "library", "machine", "analysis", "table", "logs", "admin"] },
+        "activeTab": { "type": "string", "enum": ["simulation", "editor", "library", "machine", "analysis", "table", "settings", "logs", "admin"] },
         "fabricWidthCm": { "type": "number" },
         "activePatternId": { "type": "string", "maxLength": 128 },
         "simulation": { "type": "object" },
         "machinePrefs": { "type": "object" },
+        "uiTheme": { "type": "string", "enum": ["standard", "vscode_dark_plus", "nord_polar", "tokyo_night", "catppuccin_mocha", "one_dark_soft", "gruvbox_soft", "quiet_light"] },
+        "uiScale": { "type": "string", "enum": ["compact", "standard", "comfortable"] },
+        "highContrastBorders": { "type": "boolean" },
+        "deletedPatternIds": { "type": "array" },
         "updatedAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["uid", "activeTab", "fabricWidthCm", "activePatternId", "simulation", "machinePrefs", "updatedAt"]
@@ -133,6 +157,31 @@
         "createdAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["id", "name", "widthCm", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "User or visitor support/contact message answered by Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "company": { "type": "string", "maxLength": 140 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "maxLength": 180 },
+        "category": { "type": "string", "enum": ["technical", "sales", "pattern", "account"] },
+        "message": { "type": "string", "maxLength": 3000 },
+        "source": { "type": "string", "enum": ["landing", "settings", "portal"] },
+        "status": { "type": "string", "enum": ["open", "answered", "closed"] },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 },
+        "adminReply": { "type": "string", "maxLength": 3000 },
+        "repliedBy": { "type": "string", "maxLength": 200 },
+        "repliedAt": { "type": "string", "maxLength": 60 },
+        "replies": { "type": "array" }
+      },
+      "required": ["id", "name", "email", "subject", "category", "message", "source", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -143,11 +192,13 @@
     "/pricing_config/{docId}": { "schema": "PricingCatalog", "description": "Publicly readable pricing tiers & bank info editable by Admin." },
     "/demo_sessions/{demoUid}": { "schema": "DemoSession", "description": "Tamper-resistant 15-minute demo clocks strictly bound to authenticated email users." },
     "/mail_logs/{logId}": { "schema": "MailLogRecord", "description": "Admin Gmail send history." },
-    "/patterns/{patternId}": { "schema": "Pattern", "description": "Preserved warp knitting patterns library." },
+    "/patterns/{patternId}": { "schema": "Pattern", "description": "Per-account private warp knitting patterns library (super_admin can view/edit all)." },
+    "/patterns/{patternId}/versions/{versionId}": { "schema": "PatternVersion", "description": "Version history snapshots for saved patterns." },
     "/machines/{machineId}": { "schema": "SavedMachine", "description": "Preserved saved machine profiles." },
     "/access_logs/{logId}": { "schema": "AccessLog", "description": "Preserved cross-device access & security logs." },
     "/shared_links/{linkId}": { "schema": "SharedLink", "description": "Preserved shared pattern link registry." },
     "/active_users/{userId}": { "schema": "ActiveUser", "description": "Live online user presence heartbeats." },
-    "/site_security/{docId}": { "schema": "SiteSecurity", "description": "Global force-logout security epoch." }
+    "/site_security/{docId}": { "schema": "SiteSecurity", "description": "Global force-logout security epoch." },
+    "/support_tickets/{ticketId}": { "schema": "SupportTicket", "description": "Support & contact inquiries answered by super_admin." }
   }
 }

@@ -71,97 +71,6 @@ function isWarningLog(log: AccessLogItem): boolean {
   );
 }
 
-// SHA-256 digest of the access passcode (avoids storing literal plaintext secret in source)
-const PASSCODE_SHA256 =
-  '0e06a93f7888d926e3f96ca2d5607e220ed183f20b5332e885a0bfae947d2241';
-
-// Pure-JS SHA-256 fallback for non-HTTPS LAN browsers where crypto.subtle is unavailable
-function sha256Fallback(ascii: string): string {
-  const rightRotate = (value: number, amount: number) =>
-    (value >>> amount) | (value << (32 - amount));
-  const mathPow = Math.pow;
-  const maxWord = mathPow(2, 32);
-  let result = '';
-  const words: number[] = [];
-  const asciiBitLength = ascii.length * 8;
-
-  const hash: number[] = [];
-  const k: number[] = [];
-  let primeCounter = 0;
-  const isComposite: Record<number, number> = {};
-  for (let candidate = 2; primeCounter < 64; candidate++) {
-    if (!isComposite[candidate]) {
-      for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
-      hash[primeCounter] = (mathPow(candidate, 0.5) * maxWord) | 0;
-      k[primeCounter++] = (mathPow(candidate, 1 / 3) * maxWord) | 0;
-    }
-  }
-
-  let msg = ascii + '\x80';
-  while ((msg.length % 64) - 56) msg += '\x00';
-  for (let i = 0; i < msg.length; i++) {
-    const j = msg.charCodeAt(i);
-    words[i >> 2] |= j << (((3 - i) % 4) * 8);
-  }
-  words[words.length] = (asciiBitLength / maxWord) | 0;
-  words[words.length] = asciiBitLength;
-
-  for (let j = 0; j < words.length; ) {
-    const w = words.slice(j, (j += 16));
-    const oldHash = hash.slice(0);
-    for (let i = 0; i < 64; i++) {
-      const w15 = w[i - 15];
-      const w2 = w[i - 2];
-      const a = hash[0];
-      const e = hash[4];
-      const temp1 =
-        hash[7] +
-        (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
-        ((e & hash[5]) ^ (~e & hash[6])) +
-        k[i] +
-        (w[i] =
-          i < 16
-            ? w[i]
-            : (w[i - 16] +
-                (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
-                w[i - 7] +
-                (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) |
-              0);
-      const temp2 =
-        (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
-        ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
-
-      hash.unshift((temp1 + temp2) | 0);
-      hash[4] = (hash[4] + temp1) | 0;
-      hash.pop();
-    }
-    for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
-  }
-
-  for (let i = 0; i < 8; i++) {
-    for (let j = 3; j + 1; j--) {
-      const b = (hash[i] >> (j * 8)) & 255;
-      result += (b < 16 ? '0' : '') + b.toString(16);
-    }
-  }
-  return result;
-}
-
-async function computeSha256Hex(input: string): Promise<string> {
-  try {
-    if (typeof window !== 'undefined' && window.crypto?.subtle) {
-      const bytes = new TextEncoder().encode(input);
-      const buf = await window.crypto.subtle.digest('SHA-256', bytes);
-      return Array.from(new Uint8Array(buf))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-    }
-  } catch {
-    // Fallback below
-  }
-  return sha256Fallback(input);
-}
-
 function getSafeMapsUrl(lat?: number, lon?: number): string | null {
   if (
     typeof lat !== 'number' ||
@@ -467,25 +376,6 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
   onSelectPatternById,
   onForceLogoutAll,
 }) => {
-  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => {
-    if (
-      typeof localStorage !== 'undefined' &&
-      localStorage.getItem('warpknitt_logs_unlocked') === 'true'
-    ) {
-      return true;
-    }
-    if (
-      typeof sessionStorage !== 'undefined' &&
-      sessionStorage.getItem('warpknitt_logs_unlocked') === 'true'
-    ) {
-      return true;
-    }
-    return false;
-  });
-
-  const [passwordInput, setPasswordInput] = useState('');
-  const [authError, setAuthError] = useState(false);
-
   const [logs, setLogs] = useState<AccessLogItem[]>(() => getCachedAccessLogs());
   const [allActiveDocs, setAllActiveDocs] = useState<ActiveUser[]>([]);
   const [logLimit, setLogLimit] = useState<number>(500);
@@ -507,15 +397,13 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
 
   // Refresh relative timestamps & live online threshold every 10s
   useEffect(() => {
-    if (!isUnlocked) return;
     const timer = window.setInterval(() => {
       setNowTick(Date.now());
     }, 10000);
     return () => window.clearInterval(timer);
-  }, [isUnlocked]);
+  }, []);
 
   useEffect(() => {
-    if (!isUnlocked) return;
     setSyncError(null);
     const unsubLogs = subscribeToAccessLogs(
       (fetchedLogs) => {
@@ -535,35 +423,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
       unsubLogs();
       unsubActive();
     };
-  }, [isUnlocked, logLimit]);
-
-  const handleUnlock = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const digest = await computeSha256Hex(passwordInput.trim());
-    if (digest === PASSCODE_SHA256) {
-      setIsUnlocked(true);
-      setAuthError(false);
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('warpknitt_logs_unlocked', 'true');
-      }
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem('warpknitt_logs_unlocked', 'true');
-      }
-    } else {
-      setAuthError(true);
-      setPasswordInput('');
-    }
-  };
-
-  const handleLockOut = () => {
-    setIsUnlocked(false);
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('warpknitt_logs_unlocked');
-    }
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.removeItem('warpknitt_logs_unlocked');
-    }
-  };
+  }, [logLimit]);
 
   const handleDeleteLog = (id: string) => {
     deleteAccessLog(id).then(() => {
@@ -1062,62 +922,6 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
     setActiveSubTab('events');
   };
 
-  if (!isUnlocked) {
-    return (
-      <div className="w-full max-w-md mx-auto px-4 py-12">
-        <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-6 shadow-2xl space-y-4 text-center">
-          <div className="w-12 h-12 bg-[#3D5A80]/40 border border-[#98C1D9]/40 rounded-full flex items-center justify-center mx-auto text-[#E0FBFC]">
-            <Lock className="w-6 h-6" />
-          </div>
-
-          <div>
-            <h2 className="text-base font-bold text-[#F1F5F9] tracking-tight">
-              Canlı İzleme &amp; Sistem Logları
-            </h2>
-            <p className="text-xs text-[#A7B7CC] mt-1">
-              Tüm cihazları, canlı kullanıcıları ve geçmiş hareketleri görmek için şifreyi girin.
-            </p>
-          </div>
-
-          <form onSubmit={handleUnlock} className="space-y-3 pt-2">
-            <div>
-              <input
-                type="password"
-                inputMode="numeric"
-                value={passwordInput}
-                onChange={(e) => {
-                  setPasswordInput(e.target.value);
-                  if (authError) setAuthError(false);
-                }}
-                placeholder="6 haneli şifre"
-                className={`w-full bg-[#151B26] border rounded-lg px-3 py-2.5 text-center text-sm font-mono font-bold text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none transition-colors ${
-                  authError
-                    ? 'border-rose-500 focus:border-rose-500'
-                    : 'border-[#324056] focus:border-[#98C1D9]'
-                }`}
-                autoFocus
-              />
-              {authError && (
-                <p className="text-xs font-semibold text-rose-400 mt-1.5 flex items-center justify-center gap-1">
-                  <ShieldAlert className="w-3.5 h-3.5" />
-                  <span>Hatalı şifre! Tekrar deneyin.</span>
-                </p>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-2.5 bg-[#3D5A80] hover:bg-[#496B96] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Unlock className="w-4 h-4" />
-              <span>Giriş Yap</span>
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="w-full px-2 sm:px-3 py-2.5 space-y-3">
       {/* Toast Notification */}
@@ -1175,15 +979,6 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">CSV İndir</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleLockOut}
-              className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
-              title="Log Ekranını Kilitle"
-            >
-              <Lock className="w-3.5 h-3.5 text-rose-400" />
-              <span>Kilitle</span>
             </button>
           </div>
         </div>

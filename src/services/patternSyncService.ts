@@ -1,13 +1,18 @@
 import {
   collection,
   doc,
+  getDoc,
   setDoc,
   deleteDoc,
   getDocs,
   onSnapshot,
+  query,
+  where,
+  orderBy,
+  limit,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { GuideBarId, PatternData } from '../types';
+import { GuideBarId, PatternData, PatternVersionEntry } from '../types';
 import {
   createCarpetGuideBars,
   createThreadingArray,
@@ -17,8 +22,26 @@ import {
 
 const CACHED_PATTERNS_KEY = 'warpknitt_cached_patterns';
 const DELETED_IDS_STORAGE_KEY = 'warpknitt_deleted_pattern_ids';
-const DEFAULTS_SEEDED_KEY = 'warpknitt_defaults_seeded_v1';
 export const SYSTEM_DELETED_DOC_ID = '__system_deleted_ids__';
+export const SUPER_ADMIN_OWNER_EMAIL = 'msafakkus@gmail.com';
+
+export interface PatternSyncUserContext {
+  uid: string;
+  email: string;
+  isSuperAdmin: boolean;
+}
+
+function getCacheKey(uid?: string): string {
+  return uid ? `${CACHED_PATTERNS_KEY}_${uid}` : CACHED_PATTERNS_KEY;
+}
+
+function getDeletedKey(uid?: string): string {
+  return uid ? `${DELETED_IDS_STORAGE_KEY}_${uid}` : DELETED_IDS_STORAGE_KEY;
+}
+
+function stripUndefined<T>(obj: T): T {
+  return JSON.parse(JSON.stringify(obj)) as T;
+}
 
 export function parsePatternTimestamp(
   pat: Pick<PatternData, 'updatedAt' | 'createdAt'>
@@ -55,10 +78,10 @@ export function sortPatternsBySaveTime(patterns: PatternData[]): PatternData[] {
   return [...patterns].sort((a, b) => parsePatternTimestamp(b) - parsePatternTimestamp(a));
 }
 
-export function getDeletedPatternIds(): string[] {
+export function getDeletedPatternIds(uid?: string): string[] {
   if (typeof localStorage === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(DELETED_IDS_STORAGE_KEY);
+    const raw = localStorage.getItem(getDeletedKey(uid));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
@@ -69,38 +92,23 @@ export function getDeletedPatternIds(): string[] {
   }
 }
 
-function saveDeletedPatternIdsLocal(ids: string[]): string[] {
+export function saveDeletedPatternIdsLocal(ids: string[], uid?: string): string[] {
   const unique = Array.from(
-    new Set(ids.filter((id) => typeof id === 'string' && id.trim().length > 0 && id !== SYSTEM_DELETED_DOC_ID))
+    new Set(
+      ids.filter(
+        (id) =>
+          typeof id === 'string' && id.trim().length > 0 && id !== SYSTEM_DELETED_DOC_ID
+      )
+    )
   );
   if (typeof localStorage !== 'undefined') {
     try {
-      localStorage.setItem(DELETED_IDS_STORAGE_KEY, JSON.stringify(unique));
+      localStorage.setItem(getDeletedKey(uid), JSON.stringify(unique));
     } catch {
       // Ignore storage quota
     }
   }
   return unique;
-}
-
-async function syncDeletedIdsTombstoneToCloud(
-  deletedIds: string[],
-  defaultsSeeded = true
-): Promise<void> {
-  const path = `patterns/${SYSTEM_DELETED_DOC_ID}`;
-  try {
-    await setDoc(doc(db, 'patterns', SYSTEM_DELETED_DOC_ID), {
-      id: SYSTEM_DELETED_DOC_ID,
-      authorId: 'system',
-      title: SYSTEM_DELETED_DOC_ID,
-      category: 'Teknik',
-      deletedIds,
-      defaultsSeeded,
-      updatedAt: new Date().toISOString(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
 }
 
 export function normalizePatternData(raw: unknown): PatternData | null {
@@ -109,9 +117,9 @@ export function normalizePatternData(raw: unknown): PatternData | null {
   if (typeof p.id !== 'string' || !p.id.trim() || p.id === SYSTEM_DELETED_DOC_ID) return null;
 
   const baseGuideBars = createCarpetGuideBars();
-  const rawGuideBars = (p.guideBars && typeof p.guideBars === 'object' ? p.guideBars : {}) as Partial<
-    PatternData['guideBars']
-  >;
+  const rawGuideBars = (
+    p.guideBars && typeof p.guideBars === 'object' ? p.guideBars : {}
+  ) as Partial<PatternData['guideBars']>;
   const guideBars = { ...baseGuideBars };
   (['GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6'] as GuideBarId[]).forEach((gbId) => {
     const merged = {
@@ -129,27 +137,46 @@ export function normalizePatternData(raw: unknown): PatternData | null {
     ...(p as PatternData),
     id: p.id,
     title: typeof p.title === 'string' && p.title.trim() ? p.title : p.id,
-    category: typeof p.category === 'string' && p.category.trim() ? p.category : 'Halı & Zemin',
+    category:
+      typeof p.category === 'string' && p.category.trim()
+        ? p.category
+        : 'Halı & Zemin',
     description: typeof p.description === 'string' ? p.description : '',
-    difficulty: p.difficulty === 'Kolay' || p.difficulty === 'Orta' || p.difficulty === 'İleri' ? p.difficulty : 'Orta',
+    difficulty:
+      p.difficulty === 'Kolay' ||
+      p.difficulty === 'Orta' ||
+      p.difficulty === 'İleri'
+        ? p.difficulty
+        : 'Orta',
     createdAt: typeof p.createdAt === 'string' ? p.createdAt : '',
     rows: Array.isArray(p.rows) ? p.rows : [],
     guideBars,
-    machine: { ...defaultMachine, ...(p.machine && typeof p.machine === 'object' ? p.machine : {}) },
-    safety: { ...defaultSafetyConfig, ...(p.safety && typeof p.safety === 'object' ? p.safety : {}) },
+    machine: {
+      ...defaultMachine,
+      ...(p.machine && typeof p.machine === 'object' ? p.machine : {}),
+    },
+    safety: {
+      ...defaultSafetyConfig,
+      ...(p.safety && typeof p.safety === 'object' ? p.safety : {}),
+    },
     repeatX: typeof p.repeatX === 'number' && p.repeatX > 0 ? p.repeatX : 1,
     repeatY: typeof p.repeatY === 'number' && p.repeatY > 0 ? p.repeatY : 1,
+    version:
+      typeof p.version === 'number' && p.version >= 1 ? Math.floor(p.version) : 1,
+    versionNote: typeof p.versionNote === 'string' ? p.versionNote : '',
+    ownerUid: typeof p.ownerUid === 'string' ? p.ownerUid : undefined,
+    ownerEmail: typeof p.ownerEmail === 'string' ? p.ownerEmail : undefined,
   };
 }
 
-export function getCachedPatterns(): PatternData[] {
+export function getCachedPatterns(uid?: string): PatternData[] {
   if (typeof localStorage === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(CACHED_PATTERNS_KEY);
+    const raw = localStorage.getItem(getCacheKey(uid));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    const deletedSet = new Set(getDeletedPatternIds());
+    const deletedSet = new Set(getDeletedPatternIds(uid));
     const valid = parsed
       .map((item) => normalizePatternData(item))
       .filter((item): item is PatternData => item !== null && !deletedSet.has(item.id));
@@ -159,10 +186,13 @@ export function getCachedPatterns(): PatternData[] {
   }
 }
 
-export function saveCachedPatterns(patterns: PatternData[]): void {
+export function saveCachedPatterns(patterns: PatternData[], uid?: string): void {
   if (typeof localStorage === 'undefined') return;
   try {
-    localStorage.setItem(CACHED_PATTERNS_KEY, JSON.stringify(sortPatternsBySaveTime(patterns)));
+    localStorage.setItem(
+      getCacheKey(uid),
+      JSON.stringify(sortPatternsBySaveTime(patterns))
+    );
   } catch {
     // Ignore storage quota
   }
@@ -179,31 +209,97 @@ export function getClientAuthorId(): string {
 }
 
 /**
- * Saves a pattern to the shared Firestore cloud library.
- * Accessible and visible to ALL connected users in real-time.
+ * Saves a pattern to the user's private cloud library (or preserves original owner when super_admin edits)
+ * and records an immutable version snapshot in patterns/{patternId}/versions/{versionId}.
  */
 export async function savePatternToCloud(
   pattern: PatternData,
-  options?: { preserveTimestamp?: boolean }
-): Promise<void> {
+  userCtx?: PatternSyncUserContext | null,
+  options?: {
+    preserveTimestamp?: boolean;
+    preserveVersion?: boolean;
+    versionNote?: string;
+    skipVersionSnapshot?: boolean;
+  }
+): Promise<PatternData> {
   const path = `patterns/${pattern.id}`;
+  const uid = userCtx?.uid || '';
+  const email = (userCtx?.email || '').trim().toLowerCase();
+
   try {
-    const authorId = pattern.authorId || 'common_library';
+    let existingVersion = typeof pattern.version === 'number' && pattern.version >= 1 ? pattern.version : 0;
+    let existingOwnerUid = pattern.ownerUid;
+    let existingOwnerEmail = pattern.ownerEmail;
+
+    if (uid) {
+      try {
+        const existingSnap = await getDoc(doc(db, 'patterns', pattern.id));
+        if (existingSnap.exists()) {
+          const data = existingSnap.data() as Partial<PatternData>;
+          if (typeof data.version === 'number' && data.version >= 1) {
+            existingVersion = Math.max(existingVersion, Math.floor(data.version));
+          }
+          if (typeof data.ownerUid === 'string' && data.ownerUid.trim()) {
+            existingOwnerUid = data.ownerUid;
+          }
+          if (typeof data.ownerEmail === 'string' && data.ownerEmail.trim()) {
+            existingOwnerEmail = data.ownerEmail;
+          }
+        }
+      } catch {
+        // Ignore missing doc or transient read miss before write
+      }
+    }
+
+    // Preserve target owner when super_admin edits another user's pattern; otherwise bind to current user
+    const resolvedOwnerUid =
+      userCtx?.isSuperAdmin && existingOwnerUid && existingOwnerUid !== 'common_library'
+        ? existingOwnerUid
+        : uid || existingOwnerUid || 'local_user';
+    const resolvedOwnerEmail =
+      userCtx?.isSuperAdmin && existingOwnerEmail
+        ? existingOwnerEmail.toLowerCase()
+        : email || (existingOwnerEmail ? existingOwnerEmail.toLowerCase() : '');
+
+    const authorId =
+      resolvedOwnerUid && resolvedOwnerUid !== 'common_library'
+        ? resolvedOwnerUid
+        : pattern.authorId && pattern.authorId !== 'common_library'
+        ? pattern.authorId
+        : uid || 'local_user';
+
+    const nextVersion = options?.preserveVersion
+      ? Math.max(1, existingVersion || 1)
+      : Math.max(1, existingVersion + 1);
+
     const nowIso = new Date().toISOString();
-    const effectiveUpdatedAt = options?.preserveTimestamp
-      ? pattern.updatedAt
-      : nowIso;
+    const effectiveUpdatedAt = options?.preserveTimestamp ? pattern.updatedAt : nowIso;
+    const resolvedVersionNote = (
+      options?.versionNote ??
+      pattern.versionNote ??
+      (nextVersion === 1 ? 'İlk kayıt' : `Sürüm v${nextVersion}`)
+    )
+      .trim()
+      .slice(0, 300);
 
     const patternToSave: PatternData = {
       ...pattern,
       authorId,
+      ownerUid: resolvedOwnerUid,
+      ...(resolvedOwnerEmail ? { ownerEmail: resolvedOwnerEmail } : {}),
+      version: nextVersion,
+      versionNote: resolvedVersionNote,
       createdAt: pattern.createdAt || nowIso,
       ...(effectiveUpdatedAt ? { updatedAt: effectiveUpdatedAt } : {}),
     };
 
-    const patternDoc = {
+    const patternDoc = stripUndefined({
       id: patternToSave.id,
       authorId,
+      ownerUid: resolvedOwnerUid,
+      ...(resolvedOwnerEmail ? { ownerEmail: resolvedOwnerEmail } : {}),
+      version: nextVersion,
+      versionNote: resolvedVersionNote,
       title: patternToSave.title,
       category: patternToSave.category || 'Halı & Zemin',
       description: patternToSave.description || '',
@@ -215,8 +311,8 @@ export async function savePatternToCloud(
       guideBars: patternToSave.guideBars,
       machine: patternToSave.machine,
       safety: patternToSave.safety,
-      repeatX: patternToSave.repeatX || 1,
-      repeatY: patternToSave.repeatY || 1,
+      repeatX: Math.min(8, Math.max(1, patternToSave.repeatX || 1)),
+      repeatY: Math.min(8, Math.max(1, patternToSave.repeatY || 1)),
       ...(patternToSave.mayDensity !== undefined ? { mayDensity: patternToSave.mayDensity } : {}),
       ...(patternToSave.rackTensionRows !== undefined
         ? { rackTensionRows: patternToSave.rackTensionRows }
@@ -225,189 +321,282 @@ export async function savePatternToCloud(
         ? { isRackManualOverride: patternToSave.isRackManualOverride }
         : {}),
       ...(patternToSave.rackNote !== undefined ? { rackNote: patternToSave.rackNote } : {}),
-      ...(patternToSave.tableExtras !== undefined
-        ? { tableExtras: JSON.parse(JSON.stringify(patternToSave.tableExtras)) }
-        : {}),
-    };
+      ...(patternToSave.tableExtras !== undefined ? { tableExtras: patternToSave.tableExtras } : {}),
+    });
 
-    // If this pattern ID was previously marked deleted, restore it cleanly
-    const currentDeleted = getDeletedPatternIds();
+    // If this pattern ID was previously marked deleted for this user, restore it locally
+    const currentDeleted = getDeletedPatternIds(uid);
     if (currentDeleted.includes(patternToSave.id)) {
-      const remainingDeleted = saveDeletedPatternIdsLocal(
-        currentDeleted.filter((id) => id !== patternToSave.id)
+      saveDeletedPatternIdsLocal(
+        currentDeleted.filter((id) => id !== patternToSave.id),
+        uid
       );
-      syncDeletedIdsTombstoneToCloud(remainingDeleted, true).catch(() => {});
     }
 
-    // Always update local cache immediately for instant offline/mobile UX
-    const cached = getCachedPatterns();
+    // Update user-scoped local cache immediately
+    const cached = getCachedPatterns(uid);
     const updated = sortPatternsBySaveTime([
       patternToSave,
       ...cached.filter((p) => p.id !== patternToSave.id),
     ]);
-    saveCachedPatterns(updated);
+    saveCachedPatterns(updated, uid);
 
-    await setDoc(doc(db, 'patterns', patternToSave.id), patternDoc);
+    if (uid) {
+      await setDoc(doc(db, 'patterns', patternToSave.id), patternDoc);
+
+      if (!options?.skipVersionSnapshot) {
+        const versionId = `v${nextVersion}_${Date.now().toString(36)}`;
+        const versionEntry = stripUndefined({
+          id: versionId,
+          patternId: patternToSave.id,
+          version: nextVersion,
+          note: resolvedVersionNote,
+          savedAt: nowIso,
+          savedByUid: uid,
+          savedByEmail: email || resolvedOwnerEmail || 'kullanici',
+          snapshot: patternDoc,
+        });
+        await setDoc(
+          doc(db, 'patterns', patternToSave.id, 'versions', versionId),
+          versionEntry
+        );
+      }
+    }
+
+    return patternToSave;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+    throw error;
   }
 }
 
-/**
- * Deletes a pattern from the shared Firestore cloud library.
- * Permanently suppresses default-pattern resurrection and removes it for all users globally.
- */
-export async function deletePatternFromCloud(patternId: string): Promise<void> {
-  const path = `patterns/${patternId}`;
+export async function fetchPatternVersions(patternId: string): Promise<PatternVersionEntry[]> {
+  const path = `patterns/${patternId}/versions`;
   try {
-    const mergedDeleted = saveDeletedPatternIdsLocal([...getDeletedPatternIds(), patternId]);
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(DEFAULTS_SEEDED_KEY, '1');
-    }
-    const cached = getCachedPatterns();
-    saveCachedPatterns(cached.filter((p) => p.id !== patternId));
+    const q = query(
+      collection(db, 'patterns', patternId, 'versions'),
+      orderBy('version', 'desc'),
+      limit(40)
+    );
+    const snap = await getDocs(q);
+    const entries: PatternVersionEntry[] = [];
+    snap.forEach((d) => {
+      const data = d.data() as Partial<PatternVersionEntry>;
+      if (!data || !data.snapshot) return;
+      const normalizedSnapshot = normalizePatternData(data.snapshot);
+      if (!normalizedSnapshot) return;
+      entries.push({
+        id: data.id || d.id,
+        patternId: data.patternId || patternId,
+        version: typeof data.version === 'number' ? data.version : 1,
+        note: typeof data.note === 'string' ? data.note : '',
+        savedAt: typeof data.savedAt === 'string' ? data.savedAt : '',
+        savedByUid: typeof data.savedByUid === 'string' ? data.savedByUid : '',
+        savedByEmail: typeof data.savedByEmail === 'string' ? data.savedByEmail : '',
+        snapshot: normalizedSnapshot,
+      });
+    });
+    return entries.sort((a, b) => {
+      if (b.version !== a.version) return b.version - a.version;
+      return Date.parse(b.savedAt || '0') - Date.parse(a.savedAt || '0');
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return [];
+  }
+}
 
-    await deleteDoc(doc(db, 'patterns', patternId));
-    await syncDeletedIdsTombstoneToCloud(mergedDeleted, true);
+export async function restorePatternVersion(
+  patternId: string,
+  versionEntry: PatternVersionEntry,
+  userCtx: PatternSyncUserContext
+): Promise<PatternData> {
+  const existingDoc = await getDoc(doc(db, 'patterns', patternId));
+  const currentData = existingDoc.exists() ? (existingDoc.data() as Partial<PatternData>) : undefined;
+  const restoredBase: PatternData = {
+    ...versionEntry.snapshot,
+    id: patternId,
+    ownerUid: currentData?.ownerUid || versionEntry.snapshot.ownerUid || userCtx.uid,
+    ownerEmail: currentData?.ownerEmail || versionEntry.snapshot.ownerEmail || userCtx.email,
+    version: typeof currentData?.version === 'number' ? currentData.version : versionEntry.version,
+  };
+  return savePatternToCloud(restoredBase, userCtx, {
+    versionNote: `v${versionEntry.version} sürümünden geri yüklendi`,
+  });
+}
+
+/**
+ * Deletes a pattern owned by the user (or any pattern if super_admin).
+ * Built-in templates are hidden locally per-user without affecting other users.
+ */
+export async function deletePatternFromCloud(
+  patternId: string,
+  userCtx?: PatternSyncUserContext | null
+): Promise<void> {
+  const path = `patterns/${patternId}`;
+  const uid = userCtx?.uid;
+  try {
+    saveDeletedPatternIdsLocal([...getDeletedPatternIds(uid), patternId], uid);
+    const cached = getCachedPatterns(uid);
+    saveCachedPatterns(
+      cached.filter((p) => p.id !== patternId),
+      uid
+    );
+
+    if (!uid) return;
+
+    const targetRef = doc(db, 'patterns', patternId);
+    const snap = await getDoc(targetRef);
+    if (!snap.exists()) return;
+
+    const data = snap.data() as Partial<PatternData>;
+    const canDeleteDoc =
+      userCtx?.isSuperAdmin || (data.ownerUid && data.ownerUid === uid);
+    if (!canDeleteDoc) return;
+
+    // Clean up up to 40 version snapshots before deleting parent doc
+    try {
+      const versSnap = await getDocs(
+        query(collection(db, 'patterns', patternId, 'versions'), limit(40))
+      );
+      await Promise.all(versSnap.docs.map((vd) => deleteDoc(vd.ref)));
+    } catch {
+      // Ignore if no version subcollection exists
+    }
+
+    await deleteDoc(targetRef);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
-export async function fetchPatternsFromCloud(): Promise<{
-  patterns: PatternData[];
-  deletedIds: string[];
-  defaultsSeeded: boolean;
-}> {
-  const path = 'patterns';
-  try {
-    const snap = await getDocs(collection(db, 'patterns'));
-    const patterns: PatternData[] = [];
-    let cloudDeletedIds: string[] = [];
-    let defaultsSeeded = false;
-
-    snap.forEach((d) => {
-      if (d.id === SYSTEM_DELETED_DOC_ID) {
-        const meta = d.data() as { deletedIds?: unknown; defaultsSeeded?: unknown };
-        if (Array.isArray(meta.deletedIds)) {
-          cloudDeletedIds = meta.deletedIds.filter(
-            (id): id is string => typeof id === 'string' && id.trim().length > 0
-          );
-        }
-        if (meta.defaultsSeeded === true || cloudDeletedIds.length > 0) {
-          defaultsSeeded = true;
-        }
-        return;
-      }
-      const normalized = normalizePatternData(d.data());
-      if (normalized) patterns.push(normalized);
-    });
-
-    const mergedDeleted = saveDeletedPatternIdsLocal([...getDeletedPatternIds(), ...cloudDeletedIds]);
-    const deletedSet = new Set(mergedDeleted);
-    const filtered = sortPatternsBySaveTime(patterns.filter((p) => !deletedSet.has(p.id)));
-
-    return {
-      patterns: filtered,
-      deletedIds: mergedDeleted,
-      defaultsSeeded,
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
-    return {
-      patterns: [],
-      deletedIds: getDeletedPatternIds(),
-      defaultsSeeded: false,
-    };
-  }
-}
-
 /**
- * Real-time subscription to the shared community library in Firestore.
- * Automatically notifies when anyone adds, edits, or deletes a pattern.
+ * Real-time subscription scoped by user ownership:
+ * - Regular users: strictly receive only their own cloud patterns (`ownerUid == uid`).
+ * - Super admin (`msafakkus@gmail.com`): views all cloud patterns across accounts AND
+ *   safely claims any legacy/unowned active patterns without deleting anything.
  */
 export function subscribeToCloudPatterns(
+  userCtx: PatternSyncUserContext | null | undefined,
   onUpdate: (patterns: PatternData[], deletedIds: string[]) => void
 ): () => void {
+  if (!userCtx?.uid) {
+    onUpdate([], []);
+    return () => {};
+  }
+
   const path = 'patterns';
+  const migratedIds = new Set<string>();
+
+  const patternsQuery = userCtx.isSuperAdmin
+    ? query(collection(db, 'patterns'), limit(500))
+    : query(
+        collection(db, 'patterns'),
+        where('ownerUid', '==', userCtx.uid),
+        limit(300)
+      );
+
   const unsub = onSnapshot(
-    collection(db, 'patterns'),
+    patternsQuery,
     (snap) => {
       const patterns: PatternData[] = [];
-      let cloudDeletedIds: string[] = [];
 
       snap.forEach((d) => {
-        if (d.id === SYSTEM_DELETED_DOC_ID) {
-          const meta = d.data() as { deletedIds?: unknown; defaultsSeeded?: unknown };
-          if (Array.isArray(meta.deletedIds)) {
-            cloudDeletedIds = meta.deletedIds.filter(
-              (id): id is string => typeof id === 'string' && id.trim().length > 0
-            );
-          }
-          if (
-            (meta.defaultsSeeded === true || cloudDeletedIds.length > 0) &&
-            typeof localStorage !== 'undefined'
-          ) {
-            localStorage.setItem(DEFAULTS_SEEDED_KEY, '1');
-          }
-          return;
+        if (d.id === SYSTEM_DELETED_DOC_ID) return;
+        const raw = d.data() as Record<string, unknown>;
+        const normalized = normalizePatternData(raw);
+        if (!normalized) return;
+
+        // Preserve & assign any legacy/unowned active patterns to msafakkus@gmail.com
+        const needsOwnershipClaim =
+          userCtx.isSuperAdmin &&
+          (!raw.ownerUid ||
+            !raw.ownerEmail ||
+            raw.authorId === 'common_library' ||
+            typeof raw.version !== 'number');
+
+        if (needsOwnershipClaim && !migratedIds.has(d.id)) {
+          migratedIds.add(d.id);
+          const claimedOwnerUid =
+            typeof raw.ownerUid === 'string' && raw.ownerUid.trim()
+              ? raw.ownerUid
+              : userCtx.uid;
+          const claimedOwnerEmail =
+            typeof raw.ownerEmail === 'string' && raw.ownerEmail.trim()
+              ? raw.ownerEmail.toLowerCase()
+              : userCtx.email.toLowerCase() || SUPER_ADMIN_OWNER_EMAIL;
+          const claimedVersion =
+            typeof raw.version === 'number' && raw.version >= 1
+              ? Math.floor(raw.version)
+              : 1;
+
+          normalized.ownerUid = claimedOwnerUid;
+          normalized.ownerEmail = claimedOwnerEmail;
+          normalized.authorId = claimedOwnerUid;
+          normalized.version = claimedVersion;
+
+          setDoc(
+            doc(db, 'patterns', d.id),
+            {
+              ownerUid: claimedOwnerUid,
+              ownerEmail: claimedOwnerEmail,
+              authorId: claimedOwnerUid,
+              version: claimedVersion,
+              versionNote:
+                typeof raw.versionNote === 'string' && raw.versionNote
+                  ? raw.versionNote
+                  : 'İlk kayıt',
+            },
+            { merge: true }
+          )
+            .then(async () => {
+              // Ensure legacy pattern has an initial v1 snapshot if none exists
+              try {
+                const existingVers = await getDocs(
+                  query(collection(db, 'patterns', d.id, 'versions'), limit(1))
+                );
+                if (existingVers.empty) {
+                  const snapshotData = stripUndefined({
+                    ...raw,
+                    id: normalized.id,
+                    authorId: claimedOwnerUid,
+                    ownerUid: claimedOwnerUid,
+                    ownerEmail: claimedOwnerEmail,
+                    version: claimedVersion,
+                  });
+                  await setDoc(doc(db, 'patterns', d.id, 'versions', 'v1_initial'), {
+                    id: 'v1_initial',
+                    patternId: d.id,
+                    version: claimedVersion,
+                    note: 'Mevcut aktif desen devralındı',
+                    savedAt: normalized.updatedAt || normalized.createdAt || new Date().toISOString(),
+                    savedByUid: claimedOwnerUid,
+                    savedByEmail: claimedOwnerEmail,
+                    snapshot: snapshotData,
+                  });
+                }
+              } catch {
+                // Ignore version bootstrap error
+              }
+            })
+            .catch(() => {});
         }
-        const normalized = normalizePatternData(d.data());
-        if (normalized) patterns.push(normalized);
+
+        patterns.push(normalized);
       });
 
-      const mergedDeleted = saveDeletedPatternIdsLocal([
-        ...getDeletedPatternIds(),
-        ...cloudDeletedIds,
-      ]);
-      const deletedSet = new Set(mergedDeleted);
+      const localDeleted = getDeletedPatternIds(userCtx.uid);
+      const deletedSet = new Set(localDeleted);
       const visiblePatterns = sortPatternsBySaveTime(
         patterns.filter((p) => !deletedSet.has(p.id))
       );
 
-      saveCachedPatterns(visiblePatterns);
-      onUpdate(visiblePatterns, mergedDeleted);
+      saveCachedPatterns(visiblePatterns, userCtx.uid);
+      onUpdate(visiblePatterns, localDeleted);
     },
     (error) => {
       handleFirestoreError(error, OperationType.GET, path);
     }
   );
   return unsub;
-}
-
-/**
- * Seeds default patterns into Firestore ONLY once on initial setup when library has never been seeded
- * and no patterns have been deleted yet.
- */
-export async function seedDefaultPatternsIfNeeded(defaultPatterns: PatternData[]): Promise<void> {
-  try {
-    if (
-      typeof localStorage !== 'undefined' &&
-      localStorage.getItem(DEFAULTS_SEEDED_KEY) === '1'
-    ) {
-      return;
-    }
-
-    const { patterns: existing, deletedIds, defaultsSeeded } = await fetchPatternsFromCloud();
-    if (defaultsSeeded || deletedIds.length > 0) {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(DEFAULTS_SEEDED_KEY, '1');
-      }
-      return;
-    }
-
-    if (existing.length === 0 && defaultPatterns.length > 0) {
-      const deletedSet = new Set(deletedIds);
-      for (const pat of defaultPatterns) {
-        if (deletedSet.has(pat.id)) continue;
-        await savePatternToCloud(pat, { preserveTimestamp: true });
-      }
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(DEFAULTS_SEEDED_KEY, '1');
-      }
-      await syncDeletedIdsTombstoneToCloud(deletedIds, true);
-    }
-  } catch (err) {
-    console.warn('Default pattern seed skipped or already present:', err);
-  }
 }

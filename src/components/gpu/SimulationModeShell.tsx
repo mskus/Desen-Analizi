@@ -50,16 +50,17 @@ interface SimulationModeShellProps {
   fabricWidthCm: number;
   onChangeFabricWidth: (widthCm: number) => void;
   canUse3D: boolean;
+  maxActiveGuideBars?: number;
   onOpenPricing?: () => void;
   simPrefs: SimulationWorkspacePrefs;
   onChangeSimPrefs: (partial: Partial<SimulationWorkspacePrefs>) => void;
 }
 
 const GpuLoader = () => (
-  <div className="w-full h-[calc(100vh-58px)] min-h-[480px] bg-[#10151F] border border-[#324056] rounded-xl flex items-center justify-center text-xs text-[#A7B7CC]">
+  <div className="w-full h-[calc(100vh-58px)] min-h-[480px] bg-transparent flex items-center justify-center text-xs text-[#A7B7CC]">
     <div className="flex items-center gap-2.5 bg-[#1D2432] border border-[#324056] px-4 py-2.5 rounded-xl">
       <span className="w-3.5 h-3.5 rounded-full border-2 border-[#324056] border-t-[#98C1D9] animate-spin" />
-      <span>GPU / 3D sahnesi hazırlanıyor...</span>
+      <span>Simülasyon sahnesi hazırlanıyor...</span>
     </div>
   </div>
 );
@@ -80,6 +81,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
   fabricWidthCm,
   onChangeFabricWidth,
   canUse3D,
+  maxActiveGuideBars = 6,
   onOpenPricing,
   simPrefs,
   onChangeSimPrefs,
@@ -209,7 +211,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
 
   const customViewportLabel =
     engineMode === 'gpu_2d'
-      ? 'GPU 2D Simülasyon'
+      ? 'Ortografik 2D Simülasyon'
       : engineMode === 'fabric_3d'
       ? '3D Kumaş Simülasyonu'
       : engineMode === 'kinematics_3d'
@@ -218,7 +220,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
 
   const customViewportSuffix =
     engineMode === 'gpu_2d'
-      ? 'GPU2D'
+      ? 'Vektor2D'
       : engineMode === 'fabric_3d'
       ? '3DKumas'
       : engineMode === 'kinematics_3d'
@@ -227,16 +229,16 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
 
   const customViewport =
     engineMode === 'standard_2d' ? undefined : isLocked ? (
-      <div className="w-full h-[calc(100vh-58px)] min-h-[480px] bg-[#1D2432] border border-[#324056] rounded-xl flex flex-col items-center justify-center p-6 text-center space-y-4">
+      <div className="w-full h-[calc(100vh-58px)] min-h-[480px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-4">
         <div className="w-12 h-12 rounded-xl bg-[#293241] border border-amber-500/50 flex items-center justify-center text-amber-300">
           <Lock className="w-6 h-6" />
         </div>
         <div className="space-y-1.5 max-w-md">
-          <h3 className="font-display text-lg font-bold text-white">
+          <h3 className="font-display text-lg font-bold text-[#F1F5F9]">
             3D Kumaş ve Tarak Kinematik Yetkisi Gerekiyor
           </h3>
           <p className="text-xs text-[#A7B7CC] leading-relaxed">
-            Mevcut hesabınızda 3D GPU modülleri kapalıdır. Profesyonel 3D CAD paketine geçerek veya yöneticinizden 3D modül yetkisi talep ederek bu ekranları açabilirsiniz.
+            Mevcut hesabınızda 3D görünüm modülleri kapalıdır. Profesyonel 3D CAD paketine geçerek veya yöneticinizden 3D modül yetkisi talep ederek bu ekranları açabilirsiniz.
           </p>
         </div>
         {onOpenPricing && (
@@ -300,10 +302,10 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
   // Studio Left CAD Sidebar Sections: Görünüm Modu + FPS, Desen Ölçeği, Taraklar
   const leftSidebarTop = (
     <>
-      {/* 1. GPU View Modes + Live FPS */}
+      {/* 1. View Modes + Live FPS */}
       <div className="p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-[#98C1D9]">GPU Görünüm Modu</span>
+          <span className="text-xs font-semibold text-[#98C1D9]">Görünüm Modu</span>
           <span
             className={`inline-flex items-center gap-1 text-[11px] font-mono font-semibold tabular-nums ${fpsColorClass}`}
             title="Anlık ekran yenileme hızı (FPS)"
@@ -322,10 +324,10 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
                 ? 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC]'
                 : 'bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
             }`}
-            title="GPU Hızlandırmalı 2D Kumaş Simülasyonu (WebGPU / WebGL2)"
+            title="2D Kumaş Simülasyonu"
           >
             <LayoutTemplate className="w-3.5 h-3.5 shrink-0" />
-            <span>Kumaş GPU</span>
+            <span>Kumaş 2D</span>
           </button>
 
           <button
@@ -336,10 +338,10 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
                 ? 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC]'
                 : 'bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
             }`}
-            title="WebGL2 GPU Ortografik 2D Görünüm"
+            title="Ortografik 2D Kumaş Görünümü"
           >
             <Cpu className="w-3.5 h-3.5 shrink-0" />
-            <span>GPU 2D</span>
+            <span>Vektör 2D</span>
           </button>
 
           <button
@@ -350,7 +352,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
                 ? 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC]'
                 : 'bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
             }`}
-            title="3D GPU Kumaş ve İlmek Görünümü"
+            title="3D Kumaş ve İlmek Görünümü"
           >
             <Box className="w-3.5 h-3.5 shrink-0" />
             <span>3D Kumaş</span>
@@ -365,7 +367,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
                 ? 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC]'
                 : 'bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
             }`}
-            title="3D GPU Tarak (GB1–GB6) ve İğne Hareket Animasyonu"
+            title="3D Tarak (GB1–GB6) ve İğne Hareket Animasyonu"
           >
             <Cog className="w-3.5 h-3.5 shrink-0" />
             <span>3D Tarak</span>
@@ -504,6 +506,11 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
         <p className="text-[11px] text-[#7C90AA] leading-tight">
           Tek tık: Düzenle · Çift tık: Pasif / Aktif
         </p>
+        {maxActiveGuideBars < 6 && (
+          <p className="text-[11px] text-amber-300 leading-tight">
+            Demo hesabı: En fazla {maxActiveGuideBars} aktif tarak kullanılabilir.
+          </p>
+        )}
       </div>
     </>
   );

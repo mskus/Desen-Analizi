@@ -7,6 +7,7 @@ import {
   disposeObject3D,
 } from './gpuUtils';
 import { Cpu, ZoomIn, ZoomOut, Maximize2, Sun, Moon, AlertTriangle } from 'lucide-react';
+import { getActiveCanvasColorHex } from '../../utils/themePalettes';
 
 interface Gpu2DFabricViewportProps {
   pattern: PatternData;
@@ -123,7 +124,9 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     renderer.domElement.addEventListener('webglcontextrestored', onRestored, false);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(lightBackdrop ? '#E6EDF5' : '#070A12');
+    scene.background = new THREE.Color(
+      lightBackdrop ? '#EAEAE6' : getActiveCanvasColorHex()
+    );
 
     const { bounds } = built;
     const fitW = Math.max(8, bounds.width + 2.5);
@@ -313,6 +316,17 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     const resizeObserver = new ResizeObserver(() => updateCameraFrustum());
     resizeObserver.observe(container);
 
+    const themeObserver = new MutationObserver(() => {
+      if (!lightBackdrop) {
+        scene.background = new THREE.Color(getActiveCanvasColorHex());
+        renderer.render(scene, camera);
+      }
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-wk-theme'],
+    });
+
     captureCbRef.current?.(() => {
       renderer.render(scene, camera);
       return renderer.domElement;
@@ -321,6 +335,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     return () => {
       updateFrustumRef.current = null;
       resizeObserver.disconnect();
+      themeObserver.disconnect();
       captureCbRef.current?.(null);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -337,28 +352,27 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
 
   if (!gpuInfo.supported || contextLost) {
     return (
-      <div className="w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-[#1D2432] border border-[#324056] rounded-xl flex flex-col items-center justify-center p-6 text-center space-y-3">
+      <div className="w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-amber-400" />
         <div className="text-sm font-bold text-[#F1F5F9]">
-          {contextLost ? 'WebGL2 GPU Bağlamı Yenileniyor' : 'WebGL2 GPU Bağlamı Kullanılamıyor'}
+          {contextLost ? '2D Görünüm Bağlamı Yenileniyor' : '2D Donanım Hızlandırma Kullanılamıyor'}
         </div>
         <p className="text-xs text-[#A7B7CC] max-w-md">
-          Tarayıcı donanım hızlandırma ayarlarını kontrol edin veya Kumaş GPU görünümüne geçin.
+          Tarayıcı donanım hızlandırma ayarlarını kontrol edin veya Kumaş 2D görünümüne geçin.
         </p>
       </div>
     );
   }
 
   return (
-    <div className="relative w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-[#10151F] border border-[#324056] rounded-xl overflow-hidden select-none">
-      {/* GPU Canvas */}
+    <div className="relative w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-transparent overflow-hidden select-none">
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* Top-Left Compact Spec Badge */}
       <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2 bg-[#1D2432]/92 border border-[#324056] rounded-lg px-3 py-1.5 text-xs">
         <span className="flex items-center gap-1.5 font-semibold text-[#98C1D9]">
           <Cpu className="w-3.5 h-3.5" />
-          <span>GPU WebGL2 2D</span>
+          <span>Vektör 2D</span>
         </span>
         <span className="text-[#4F617B]">·</span>
         <span className="font-mono text-[#F1F5F9] tabular-nums">

@@ -18,8 +18,17 @@ service cloud.firestore {
         request.auth.token.email_verified == true;
     }
 
-    function isAdmin() {
+    function isSuperAdmin() {
       return isSuperAdminEmail() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'super_admin' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+      );
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (
         isSignedIn() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['super_admin', 'admin'] &&
@@ -39,18 +48,34 @@ service cloud.firestore {
       return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
     }
 
-    // Pattern entity validation blueprint (preserved for zero data loss)
+    // Pattern entity validation blueprint (private per-account with super_admin oversight & versioning)
     function isValidPattern(data) {
       return data.keys().hasAll(['id', 'authorId', 'title', 'category']) &&
         data.id is string && isValidId(data.id) &&
         data.authorId is string && isValidId(data.authorId) &&
         data.title is string && data.title.size() > 0 && data.title.size() <= 150 &&
         data.category is string && data.category.size() <= 60 &&
+        isOptionalString(data, 'ownerUid', 128) &&
+        isOptionalString(data, 'ownerEmail', 200) &&
+        (!('version' in data) || (data.version is number && data.version >= 1 && data.version <= 100000)) &&
+        isOptionalString(data, 'versionNote', 300) &&
         isOptionalString(data, 'description', 1000) &&
         isOptionalString(data, 'difficulty', 30) &&
         isOptionalString(data, 'thumbnail', 100000) &&
         (!('repeatX' in data) || (data.repeatX is number && data.repeatX >= 1 && data.repeatX <= 8)) &&
         (!('repeatY' in data) || (data.repeatY is number && data.repeatY >= 1 && data.repeatY <= 8));
+    }
+
+    function isValidPatternVersion(data) {
+      return data.keys().hasAll(['id', 'patternId', 'version', 'savedAt', 'savedByUid', 'savedByEmail', 'snapshot']) &&
+        data.id is string && isValidId(data.id) &&
+        data.patternId is string && isValidId(data.patternId) &&
+        data.version is number && data.version >= 1 && data.version <= 100000 &&
+        data.savedAt is string && data.savedAt.size() <= 60 &&
+        data.savedByUid is string && data.savedByUid.size() <= 128 &&
+        data.savedByEmail is string && data.savedByEmail.size() <= 200 &&
+        isOptionalString(data, 'note', 300) &&
+        data.snapshot is map;
     }
 
     // Saved machine profile validation blueprint
@@ -201,15 +226,64 @@ service cloud.firestore {
     // Per-user persistent CAD workspace settings & state validation
     function isValidUserWorkspace(data) {
       return data.keys().hasAll(['uid', 'activeTab', 'fabricWidthCm', 'activePatternId', 'simulation', 'machinePrefs', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'activeTab', 'fabricWidthCm', 'activePatternId', 'currentPatternSnapshot', 'simulation', 'machinePrefs', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'activeTab', 'fabricWidthCm', 'activePatternId', 'currentPatternSnapshot', 'simulation', 'machinePrefs', 'uiTheme', 'uiScale', 'highContrastBorders', 'deletedPatternIds', 'updatedAt']) &&
         data.uid is string && isValidId(data.uid) &&
-        data.activeTab in ['simulation', 'editor', 'library', 'machine', 'analysis', 'table', 'logs', 'admin'] &&
+        data.activeTab in ['simulation', 'editor', 'library', 'machine', 'analysis', 'table', 'settings', 'logs', 'admin'] &&
         data.fabricWidthCm is number && data.fabricWidthCm >= 10 && data.fabricWidthCm <= 2000 &&
         data.activePatternId is string && data.activePatternId.size() <= 128 &&
         (!('currentPatternSnapshot' in data) || data.currentPatternSnapshot is map) &&
         data.simulation is map &&
         data.machinePrefs is map &&
+        (!('uiTheme' in data) || (data.uiTheme is string && data.uiTheme in ['standard', 'vscode_dark_plus', 'nord_polar', 'tokyo_night', 'catppuccin_mocha', 'one_dark_soft', 'gruvbox_soft', 'quiet_light'])) &&
+        (!('uiScale' in data) || (data.uiScale is string && data.uiScale in ['compact', 'standard', 'comfortable'])) &&
+        (!('highContrastBorders' in data) || data.highContrastBorders is bool) &&
+        (!('deletedPatternIds' in data) || (data.deletedPatternIds is list && data.deletedPatternIds.size() <= 500)) &&
         data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    // Support & contact ticket validation blueprints
+    function isValidSupportTicketCreate(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'subject', 'category', 'message', 'source', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'name', 'email', 'company', 'phone', 'subject', 'category', 'message', 'source', 'status', 'createdAt', 'updatedAt', 'adminReply', 'repliedBy', 'repliedAt', 'replies']) &&
+        data.id is string && isValidId(data.id) &&
+        isOptionalString(data, 'uid', 128) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        isOptionalString(data, 'company', 140) &&
+        isOptionalString(data, 'phone', 40) &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 180 &&
+        data.category in ['technical', 'sales', 'pattern', 'account'] &&
+        data.message is string && data.message.size() >= 5 && data.message.size() <= 3000 &&
+        data.source in ['landing', 'settings', 'portal'] &&
+        data.status == 'open' &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        isOptionalString(data, 'adminReply', 3000) &&
+        isOptionalString(data, 'repliedBy', 200) &&
+        isOptionalString(data, 'repliedAt', 60) &&
+        (!('replies' in data) || (data.replies is list && data.replies.size() <= 50));
+    }
+
+    function isValidSupportTicketUpdate(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'subject', 'category', 'message', 'source', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'name', 'email', 'company', 'phone', 'subject', 'category', 'message', 'source', 'status', 'createdAt', 'updatedAt', 'adminReply', 'repliedBy', 'repliedAt', 'replies']) &&
+        data.id is string && isValidId(data.id) &&
+        isOptionalString(data, 'uid', 128) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        isOptionalString(data, 'company', 140) &&
+        isOptionalString(data, 'phone', 40) &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 180 &&
+        data.category in ['technical', 'sales', 'pattern', 'account'] &&
+        data.message is string && data.message.size() >= 5 && data.message.size() <= 3000 &&
+        data.source in ['landing', 'settings', 'portal'] &&
+        data.status in ['open', 'answered', 'closed'] &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        isOptionalString(data, 'adminReply', 3000) &&
+        isOptionalString(data, 'repliedBy', 200) &&
+        isOptionalString(data, 'repliedAt', 60) &&
+        (!('replies' in data) || (data.replies is list && data.replies.size() <= 50));
     }
 
     function hasAuthenticatedEmail() {
@@ -321,14 +395,58 @@ service cloud.firestore {
       allow update: if false;
     }
 
-    // Shared community patterns collection (preserved — read allowed for demo/members, write restricted to authenticated non-demo users or admin)
+    // Private per-account patterns collection (each user sees/edits only their own; super_admin sees/edits all)
     match /patterns/{patternId} {
-      allow get, list: if true;
-      allow create, update: if isSignedIn() &&
-                               isValidId(patternId) &&
-                               incoming().id == patternId &&
-                               isValidPattern(incoming());
-      allow delete: if isSignedIn() && isValidId(patternId);
+      allow get: if isValidId(patternId) && (
+        isSuperAdmin() ||
+        (isSignedIn() && (resource.data.ownerUid == request.auth.uid || (hasAuthenticatedEmail() && resource.data.ownerEmail == request.auth.token.email)))
+      );
+      allow list: if isSuperAdmin() || (
+        isSignedIn() && resource.data.ownerUid == request.auth.uid
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(patternId) &&
+                       incoming().id == patternId &&
+                       isValidPattern(incoming()) &&
+                       (
+                         isSuperAdmin() ||
+                         (incoming().ownerUid == request.auth.uid && (!hasAuthenticatedEmail() || incoming().ownerEmail == request.auth.token.email))
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(patternId) &&
+                       incoming().id == patternId &&
+                       isValidPattern(incoming()) &&
+                       (
+                         isSuperAdmin() ||
+                         (resource.data.ownerUid == request.auth.uid && incoming().ownerUid == resource.data.ownerUid)
+                       );
+      allow delete: if isValidId(patternId) && (
+        isSuperAdmin() ||
+        (isSignedIn() && resource.data.ownerUid == request.auth.uid)
+      );
+
+      // Immutable version snapshots subcollection under each pattern
+      match /versions/{versionId} {
+        function parentPatternData() {
+          return get(/databases/$(database)/documents/patterns/$(patternId)).data;
+        }
+        function canAccessPatternVersions() {
+          return isSuperAdmin() || (
+            isSignedIn() &&
+            exists(/databases/$(database)/documents/patterns/$(patternId)) &&
+            parentPatternData().ownerUid == request.auth.uid
+          );
+        }
+        allow get, list: if isValidId(patternId) && isValidId(versionId) && canAccessPatternVersions();
+        allow create: if isValidId(patternId) &&
+                         isValidId(versionId) &&
+                         incoming().id == versionId &&
+                         incoming().patternId == patternId &&
+                         isValidPatternVersion(incoming()) &&
+                         canAccessPatternVersions();
+        allow update: if false;
+        allow delete: if isValidId(patternId) && isValidId(versionId) && canAccessPatternVersions();
+      }
     }
 
     // Saved machine profiles collection (preserved)
@@ -374,6 +492,34 @@ service cloud.firestore {
       allow get: if docId == 'gate';
       allow create, update: if docId == 'gate' && isAdmin() && isValidSiteSecurity(incoming());
       allow delete: if false;
+    }
+
+    // Support & contact tickets (visitors/users create; users read own; super_admin reads, replies & closes)
+    match /support_tickets/{ticketId} {
+      allow create: if isValidId(ticketId) &&
+                       incoming().id == ticketId &&
+                       isValidSupportTicketCreate(incoming()) &&
+                       (
+                         !isSignedIn() ||
+                         !('uid' in incoming()) ||
+                         incoming().uid == null ||
+                         incoming().uid == '' ||
+                         incoming().uid == request.auth.uid
+                       );
+      allow get: if isSuperAdmin() || (
+        isSignedIn() && (
+          resource.data.uid == request.auth.uid ||
+          (hasAuthenticatedEmail() && resource.data.email == request.auth.token.email)
+        )
+      );
+      allow list: if isSuperAdmin() || (
+        isSignedIn() && resource.data.uid == request.auth.uid
+      );
+      allow update: if isSuperAdmin() &&
+                       isValidSupportTicketUpdate(incoming()) &&
+                       incoming().id == resource.data.id &&
+                       incoming().createdAt == resource.data.createdAt;
+      allow delete: if isSuperAdmin();
     }
 
     // Read-only connection testing document

@@ -31,6 +31,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
+import { getActiveCanvasColorHex } from '../../utils/themePalettes';
 
 interface NeedleKinematics3DViewerProps {
   pattern: PatternData;
@@ -235,7 +236,9 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     renderer.domElement.addEventListener('webglcontextrestored', onRestored, false);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(lightBackdrop ? '#E6EDF5' : '#070B13');
+    scene.background = new THREE.Color(
+      lightBackdrop ? '#EAEAE6' : getActiveCanvasColorHex()
+    );
 
     // Procedural studio environment map for metallic compound needles & brushed guide bars
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -669,6 +672,16 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     });
     resizeObserver.observe(container);
 
+    const themeObserver = new MutationObserver(() => {
+      if (!lightBackdrop) {
+        scene.background = new THREE.Color(getActiveCanvasColorHex());
+      }
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-wk-theme'],
+    });
+
     captureCbRef.current?.(() => {
       controls.update();
       renderer.render(scene, camera);
@@ -679,6 +692,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       captureCbRef.current?.(null);
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
+      themeObserver.disconnect();
       controls.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', onLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onRestored);
@@ -706,16 +720,16 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
 
   if (!gpuInfo.supported || contextLost) {
     return (
-      <div className="w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-[#1D2432] border border-[#324056] rounded-xl flex flex-col items-center justify-center p-6 text-center space-y-3">
+      <div className="w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-amber-400" />
         <div className="text-sm font-bold text-[#F1F5F9]">3D Canlı Örme Motoru Başlatılamadı</div>
-        <p className="text-xs text-[#A7B7CC]">Tarayıcınızda WebGL2 donanım desteği gereklidir.</p>
+        <p className="text-xs text-[#A7B7CC]">Tarayıcınızda 3D donanım desteği gereklidir.</p>
       </div>
     );
   }
 
   return (
-    <div className="relative w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-[#10151F] border border-[#324056] rounded-xl overflow-hidden select-none">
+    <div className="relative w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-transparent overflow-hidden select-none">
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* Minimal Top-Left Live Course & Phase Spec Badge */}

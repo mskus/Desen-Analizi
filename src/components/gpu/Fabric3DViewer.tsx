@@ -27,6 +27,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
+import { getActiveCanvasColorHex } from '../../utils/themePalettes';
 
 interface Fabric3DViewerProps {
   pattern: PatternData;
@@ -244,7 +245,9 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
     renderer.domElement.addEventListener('webglcontextrestored', onRestored, false);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(lightBackdrop ? '#E6EDF5' : '#080C15');
+    scene.background = new THREE.Color(
+      lightBackdrop ? '#EAEAE6' : getActiveCanvasColorHex()
+    );
 
     // Procedural studio environment for crisp fiber sheen & highlights
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -390,6 +393,16 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
     });
     resizeObserver.observe(container);
 
+    const themeObserver = new MutationObserver(() => {
+      if (!lightBackdrop) {
+        scene.background = new THREE.Color(getActiveCanvasColorHex());
+      }
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-wk-theme'],
+    });
+
     captureCbRef.current?.(() => {
       controls.update();
       renderer.render(scene, camera);
@@ -400,6 +413,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
       captureCbRef.current?.(null);
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
+      themeObserver.disconnect();
       controls.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', onLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onRestored);
@@ -412,10 +426,10 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
 
   if (!gpuInfo.supported || contextLost) {
     return (
-      <div className="w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-[#1D2432] border border-[#324056] rounded-xl flex flex-col items-center justify-center p-6 text-center space-y-3">
+      <div className="w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-amber-400" />
         <div className="text-sm font-bold text-[#F1F5F9]">
-          {contextLost ? '3D WebGL Bağlamı Yenileniyor' : 'WebGL2 3D Donanımı Algılanamadı'}
+          {contextLost ? '3D Sahne Bağlamı Yenileniyor' : '3D Donanım Hızlandırma Algılanamadı'}
         </div>
         <p className="text-xs text-[#A7B7CC] max-w-md">
           Tarayıcınızda donanım hızlandırması kapalı olabilir. 2D Simülasyon görünümünden çalışmaya devam edebilirsiniz.
@@ -425,7 +439,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
   }
 
   return (
-    <div className="relative w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-[#10151F] border border-[#324056] rounded-xl overflow-hidden select-none">
+    <div className="relative w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px] bg-transparent overflow-hidden select-none">
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* Minimal Top-Left Spec Badge (Zero Center Occlusion) */}

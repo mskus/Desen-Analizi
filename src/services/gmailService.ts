@@ -125,7 +125,7 @@ export function generateEmailTemplate(
         subject: `WARPKNITT CAD Üyeliğiniz Aktifleştirildi (${plan})`,
         bodyText: `Merhaba ${name},\n\nÖdeme/abonelik talebiniz yönetici tarafından onaylanmıştır.\n\nAktif Paket: ${plan}\nRol: ${role}${
           context.expiresAtText ? `\nGeçerlilik Tarihi: ${context.expiresAtText}` : ''
-        }\n\nŞimdi platforma giriş yaparak 2D/3D GPU simülasyon, Hedef Planlayıcı ve bulut kütüphane özelliklerini kullanabilirsiniz:\n${appUrl}\n\nİyi çalışmalar dileriz,\nWARPKNITT CAD Yönetimi`,
+        }\n\nŞimdi platforma giriş yaparak çözgülü örme desen simülasyonu, Hedef Tel & Taar Planlayıcı ve bulut kütüphane özelliklerini kullanabilirsiniz:\n${appUrl}\n\nİyi çalışmalar dileriz,\nWARPKNITT Yönetimi`,
       };
     case 'role_update':
       return {

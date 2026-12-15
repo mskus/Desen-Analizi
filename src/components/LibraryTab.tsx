@@ -10,17 +10,22 @@ import {
   Copy,
   Check,
   X,
+  History,
 } from 'lucide-react';
 import { PatternThumbnail } from './PatternThumbnail';
 import { createSharedPatternLink } from '../services/loggingService';
 import { CadWorkspaceLayout, CadSidebarSection } from './ui/StudioPrimitives';
+import { patternLibrary } from '../data/patternLibrary';
 
 interface LibraryTabProps {
   currentPatternId: string;
   allPatterns: PatternData[];
+  isSuperAdmin?: boolean;
+  currentUserEmail?: string;
   onSelectPattern: (pattern: PatternData) => void;
   onSaveCurrentToLibrary: () => void;
   onDeletePattern?: (id: string) => void;
+  onOpenVersionHistory?: (pattern: PatternData) => void;
 }
 
 const CATEGORIES = [
@@ -42,12 +47,17 @@ const SORT_OPTIONS: { id: SortOption; label: string }[] = [
   { id: 'courses', label: 'Kurs Sayısı (Çoktan Aza)' },
 ];
 
+const BUILTIN_IDS = new Set(patternLibrary.map((p) => p.id));
+
 export const LibraryTab: React.FC<LibraryTabProps> = ({
   currentPatternId,
   allPatterns,
+  isSuperAdmin = false,
+  currentUserEmail,
   onSelectPattern,
   onSaveCurrentToLibrary,
   onDeletePattern,
+  onOpenVersionHistory,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Tümü');
@@ -263,6 +273,13 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
               (k) => guideBars[k as GuideBarId]?.active
             ).length;
             const courseCount = Array.isArray(pat.rows) ? pat.rows.length : 0;
+            const isCustomCloud = !BUILTIN_IDS.has(pat.id);
+            const isOtherOwner = Boolean(
+              isSuperAdmin &&
+                pat.ownerEmail &&
+                currentUserEmail &&
+                pat.ownerEmail.toLowerCase() !== currentUserEmail.toLowerCase()
+            );
 
             return (
               <div
@@ -280,9 +297,16 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                   <PatternThumbnail pattern={pat} />
 
                   <div className="flex-1 min-w-0 space-y-1">
-                    <span className="text-[11px] font-medium text-[#98C1D9] block truncate">
-                      {pat.category}
-                    </span>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[11px] font-medium text-[#98C1D9] truncate">
+                        {pat.category}
+                      </span>
+                      {isCustomCloud && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#151B26] border border-[#324056] font-mono text-[10px] font-bold text-[#E0FBFC] shrink-0">
+                          v{pat.version || 1}
+                        </span>
+                      )}
+                    </div>
 
                     <h3
                       className="text-sm font-bold text-[#F1F5F9] tracking-tight truncate group-hover:text-[#E0FBFC] transition-colors"
@@ -298,6 +322,12 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                       <span aria-hidden="true" className="text-[#4F617B]">·</span>
                       <span>{pat.machine?.gauge || 'E22'}</span>
                     </div>
+
+                    {isOtherOwner && pat.ownerEmail && (
+                      <div className="text-[10px] font-mono text-amber-300 truncate" title={`Sahip: ${pat.ownerEmail}`}>
+                        Sahip: {pat.ownerEmail}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -307,6 +337,16 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                   </span>
 
                   <div className="flex items-center gap-1.5">
+                    {isCustomCloud && onOpenVersionHistory && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenVersionHistory(pat)}
+                        className="w-8 h-8 flex items-center justify-center text-[#98C1D9] hover:text-white bg-[#151B26] hover:bg-[#293241] border border-[#324056] rounded-lg transition-colors cursor-pointer"
+                        title="Sürüm Geçmişi"
+                      >
+                        <History className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleSharePattern(pat)}

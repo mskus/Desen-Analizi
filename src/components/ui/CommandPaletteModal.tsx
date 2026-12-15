@@ -20,6 +20,7 @@ import {
   LayoutTemplate,
   ArrowRight,
   X,
+  Settings,
 } from 'lucide-react';
 
 interface CommandPaletteModalProps {
@@ -85,7 +86,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         id: 'nav-simulation',
         group: 'Modüller',
         title: 'Simülasyon',
-        subtitle: '2D Kumaş, GPU 2D, 3D Kumaş ve 3D Tarak',
+        subtitle: '2D Kumaş, Vektör 2D, 3D Kumaş ve 3D Tarak',
         icon: <Layers className="w-4 h-4 text-[#98C1D9]" />,
         shortcut: activeTab === 'simulation' ? 'Aktif' : undefined,
         action: () => onNavigateTab('simulation'),
@@ -116,6 +117,15 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         icon: <Sliders className="w-4 h-4 text-[#98C1D9]" />,
         shortcut: activeTab === 'machine' ? 'Aktif' : undefined,
         action: () => onNavigateTab('machine'),
+      },
+      {
+        id: 'nav-settings',
+        group: 'Modüller',
+        title: 'Ayarlar, Renk Paletleri & Hesap',
+        subtitle: 'Tema paletleri, okunabilirlik, hesap bilgileri ve kayıtlı desenler',
+        icon: <Settings className="w-4 h-4 text-[#98C1D9]" />,
+        shortcut: activeTab === 'settings' ? 'Aktif' : undefined,
+        action: () => onNavigateTab('settings'),
       },
       {
         id: 'nav-analysis',
@@ -154,7 +164,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           id: 'sim-2d',
           group: 'Simülasyon Görünümleri',
           title: '2D Kumaş Simülasyonu',
-          subtitle: 'WebGPU / Canvas 2D kumaş görünümü',
+          subtitle: 'Yüksek çözünürlüklü 2D kumaş ve ilmek görünümü',
           icon: <LayoutTemplate className="w-4 h-4 text-[#E0FBFC]" />,
           action: () => {
             onNavigateTab('simulation');
@@ -164,8 +174,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         {
           id: 'sim-gpu2d',
           group: 'Simülasyon Görünümleri',
-          title: 'GPU 2D Görünüm',
-          subtitle: 'WebGL2 donanım hızlandırmalı 2D görünüm',
+          title: 'Vektör 2D Görünüm',
+          subtitle: 'Ortografik teknik iplik ve ilmek görünümü',
           icon: <Cpu className="w-4 h-4 text-[#E0FBFC]" />,
           action: () => {
             onNavigateTab('simulation');

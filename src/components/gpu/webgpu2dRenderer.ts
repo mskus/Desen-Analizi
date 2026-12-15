@@ -1,4 +1,5 @@
 import { GuideBarConfig, GuideBarId, PatternData } from '../../types';
+import { getActiveCanvasColorHex, hexToNormalizedRgb } from '../../utils/themePalettes';
 
 export type Gpu2DBackendType = 'webgpu' | 'webgl2' | 'none';
 
@@ -843,9 +844,10 @@ export class WebGpu2DRenderer {
 
       const view = texture.createView();
       const encoder = this.device.createCommandEncoder();
+      const themeRgb = hexToNormalizedRgb(getActiveCanvasColorHex());
       const clearColor = isWhite
         ? { r: 0.96, g: 0.97, b: 0.99, a: 1.0 }
-        : { r: 0.031, g: 0.047, b: 0.098, a: 1.0 };
+        : { r: themeRgb.r, g: themeRgb.g, b: themeRgb.b, a: 1.0 };
 
       const pass = encoder.beginRenderPass({
         colorAttachments: [
@@ -1427,7 +1429,8 @@ export class WebGl2DFilamentRenderer {
       if (isWhite) {
         gl.clearColor(0.96, 0.97, 0.99, 1.0);
       } else {
-        gl.clearColor(0.031, 0.047, 0.098, 1.0);
+        const themeRgb = hexToNormalizedRgb(getActiveCanvasColorHex());
+        gl.clearColor(themeRgb.r, themeRgb.g, themeRgb.b, 1.0);
       }
       gl.clear(gl.COLOR_BUFFER_BIT);
 

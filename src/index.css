@@ -1,28 +1,250 @@
 @import "tailwindcss";
 
-:root {
-  /* Core WARPKNITT Brand Palette */
-  --wk-primary: #3D5A80;
-  --wk-primary-hover: #4A6C96;
-  --wk-secondary: #98C1D9;
-  --wk-cyan: #E0FBFC;
-  --wk-accent: #EE6C4D;
-  --wk-accent-hover: #F27D60;
-  --wk-navy: #293241;
+/* ============================================================================
+   WARPKNITT 8 VS Code-Inspired Low-Eye-Strain Color Palettes
+   ============================================================================ */
 
-  /* Studio Structural Surfaces (derived from #293241 & #3D5A80) */
-  --wk-canvas: #151B26;
-  --wk-viewport: #10151F;
-  --wk-surface: #1D2432;
-  --wk-surface-elevated: #293241;
-  --wk-surface-hover: #323E52;
-  --wk-border: #324056;
-  --wk-border-subtle: #253042;
+/* 1. Antrasit Stüdyo (Varsayılan — sıcak antrasit & krem) */
+:root,
+[data-wk-theme="standard"] {
+  --wk-canvas: #222831;
+  --wk-viewport: #191E26;
+  --wk-rail: #262D36;
+  --wk-surface: #303841;
+  --wk-surface-elevated: #283038;
+  --wk-surface-hover: #3B4551;
+  --wk-border: #44505E;
+  --wk-border-subtle: #38434F;
 
-  /* Typography */
-  --wk-text: #F1F5F9;
-  --wk-text-muted: #A7B7CC;
-  --wk-text-subtle: #7C90AA;
+  --wk-primary: #456D70;
+  --wk-primary-hover: #528185;
+  --wk-primary-soft: rgba(118, 171, 174, 0.2);
+  --wk-secondary: #76ABAE;
+  --wk-cyan: #EFE8DD;
+  --wk-accent: #E86A42;
+  --wk-accent-hover: #F07B55;
+  --wk-navy: #283038;
+
+  --wk-text: #EFE8DD;
+  --wk-text-strong: #F7F3EC;
+  --wk-text-muted: #CFC8BC;
+  --wk-text-subtle: #A7B3BE;
+  --wk-on-primary: #FFFFFF;
+  --wk-on-accent: #FFFFFF;
+}
+
+/* 2. VS Code Dark+ (Klasik Koyu Grafit) */
+[data-wk-theme="vscode_dark_plus"] {
+  --wk-canvas: #1E1E1E;
+  --wk-viewport: #181818;
+  --wk-rail: #202124;
+  --wk-surface: #252526;
+  --wk-surface-elevated: #2D2D30;
+  --wk-surface-hover: #37373D;
+  --wk-border: #3E3E42;
+  --wk-border-subtle: #2F2F33;
+
+  --wk-primary: #2B6299;
+  --wk-primary-hover: #3676B5;
+  --wk-primary-soft: rgba(86, 156, 214, 0.2);
+  --wk-secondary: #569CD6;
+  --wk-cyan: #E2EAF0;
+  --wk-accent: #D1865A;
+  --wk-accent-hover: #DF976D;
+  --wk-navy: #252526;
+
+  --wk-text: #D4D4D4;
+  --wk-text-strong: #ECECEC;
+  --wk-text-muted: #B0B0B0;
+  --wk-text-subtle: #888888;
+  --wk-on-primary: #FFFFFF;
+  --wk-on-accent: #FFFFFF;
+}
+
+/* 3. Nord Polar Night (Mat İskandinav) */
+[data-wk-theme="nord_polar"] {
+  --wk-canvas: #2E3440;
+  --wk-viewport: #272C36;
+  --wk-rail: #323846;
+  --wk-surface: #3B4252;
+  --wk-surface-elevated: #434C5E;
+  --wk-surface-hover: #4C566A;
+  --wk-border: #4F5A6F;
+  --wk-border-subtle: #404859;
+
+  --wk-primary: #5E81AC;
+  --wk-primary-hover: #6D90BA;
+  --wk-primary-soft: rgba(136, 192, 208, 0.2);
+  --wk-secondary: #88C0D0;
+  --wk-cyan: #ECEFF4;
+  --wk-accent: #D08770;
+  --wk-accent-hover: #DB9680;
+  --wk-navy: #3B4252;
+
+  --wk-text: #D8DEE9;
+  --wk-text-strong: #ECEFF4;
+  --wk-text-muted: #B9C2D1;
+  --wk-text-subtle: #8F9BB0;
+  --wk-on-primary: #ECEFF4;
+  --wk-on-accent: #FFFFFF;
+}
+
+/* 4. Tokyo Night Storm (Sakin Gece Laciverti) */
+[data-wk-theme="tokyo_night"] {
+  --wk-canvas: #1F2335;
+  --wk-viewport: #1A1E2E;
+  --wk-rail: #21263A;
+  --wk-surface: #24283B;
+  --wk-surface-elevated: #292E42;
+  --wk-surface-hover: #333952;
+  --wk-border: #3B4261;
+  --wk-border-subtle: #2F354D;
+
+  --wk-primary: #3D59A1;
+  --wk-primary-hover: #4A69B8;
+  --wk-primary-soft: rgba(122, 162, 247, 0.22);
+  --wk-secondary: #7AA2F7;
+  --wk-cyan: #DBE4FF;
+  --wk-accent: #D99B52;
+  --wk-accent-hover: #E6AA63;
+  --wk-navy: #24283B;
+
+  --wk-text: #C0CAF5;
+  --wk-text-strong: #E1E7FF;
+  --wk-text-muted: #9AA5CE;
+  --wk-text-subtle: #7882A8;
+  --wk-on-primary: #FFFFFF;
+  --wk-on-accent: #1A1E2E;
+}
+
+/* 5. Catppuccin Mocha (Yumuşak Pastel Koyu) */
+[data-wk-theme="catppuccin_mocha"] {
+  --wk-canvas: #1E1E2E;
+  --wk-viewport: #181825;
+  --wk-rail: #212132;
+  --wk-surface: #262637;
+  --wk-surface-elevated: #313244;
+  --wk-surface-hover: #3B3D52;
+  --wk-border: #45475A;
+  --wk-border-subtle: #353648;
+
+  --wk-primary: #506BA0;
+  --wk-primary-hover: #5E7CB5;
+  --wk-primary-soft: rgba(137, 180, 250, 0.2);
+  --wk-secondary: #89B4FA;
+  --wk-cyan: #DCE7FD;
+  --wk-accent: #E28E68;
+  --wk-accent-hover: #EC9D79;
+  --wk-navy: #262637;
+
+  --wk-text: #CDD6F4;
+  --wk-text-strong: #EAEFFB;
+  --wk-text-muted: #A6ADC8;
+  --wk-text-subtle: #838BA8;
+  --wk-on-primary: #FFFFFF;
+  --wk-on-accent: #1E1E2E;
+}
+
+/* 6. One Dark Soft (Mat Kömür) */
+[data-wk-theme="one_dark_soft"] {
+  --wk-canvas: #23272E;
+  --wk-viewport: #1D2127;
+  --wk-rail: #252A32;
+  --wk-surface: #282C34;
+  --wk-surface-elevated: #313640;
+  --wk-surface-hover: #3A404D;
+  --wk-border: #434B59;
+  --wk-border-subtle: #353B46;
+
+  --wk-primary: #456D96;
+  --wk-primary-hover: #5380AD;
+  --wk-primary-soft: rgba(97, 175, 239, 0.2);
+  --wk-secondary: #61AFEF;
+  --wk-cyan: #E1ECF5;
+  --wk-accent: #D19A66;
+  --wk-accent-hover: #DDA876;
+  --wk-navy: #282C34;
+
+  --wk-text: #D7DAE0;
+  --wk-text-strong: #ECEFF4;
+  --wk-text-muted: #ABB2BF;
+  --wk-text-subtle: #828997;
+  --wk-on-primary: #FFFFFF;
+  --wk-on-accent: #1D2127;
+}
+
+/* 7. Gruvbox Material (Sıcak Toprak Koyu) */
+[data-wk-theme="gruvbox_soft"] {
+  --wk-canvas: #282828;
+  --wk-viewport: #212121;
+  --wk-rail: #2C2A29;
+  --wk-surface: #32302F;
+  --wk-surface-elevated: #3C3836;
+  --wk-surface-hover: #47423F;
+  --wk-border: #524B47;
+  --wk-border-subtle: #423D3A;
+
+  --wk-primary: #458588;
+  --wk-primary-hover: #53989B;
+  --wk-primary-soft: rgba(131, 165, 152, 0.22);
+  --wk-secondary: #83A598;
+  --wk-cyan: #EBDBB2;
+  --wk-accent: #D65D0E;
+  --wk-accent-hover: #E56E22;
+  --wk-navy: #32302F;
+
+  --wk-text: #EBDBB2;
+  --wk-text-strong: #F4E9CC;
+  --wk-text-muted: #C5B795;
+  --wk-text-subtle: #9A8F76;
+  --wk-on-primary: #FFFFFF;
+  --wk-on-accent: #FFFFFF;
+}
+
+/* 8. Quiet Light (Parlamasız Aydınlık Kağıt) */
+[data-wk-theme="quiet_light"] {
+  --wk-canvas: #F5F5F5;
+  --wk-viewport: #EAEAE6;
+  --wk-rail: #EFEFED;
+  --wk-surface: #FFFFFF;
+  --wk-surface-elevated: #F1F1EE;
+  --wk-surface-hover: #E5E5E0;
+  --wk-border: #D2D2CA;
+  --wk-border-subtle: #E2E2DA;
+
+  --wk-primary: #3A6E7A;
+  --wk-primary-hover: #2F5C66;
+  --wk-primary-soft: rgba(58, 110, 122, 0.14);
+  --wk-secondary: #2F606B;
+  --wk-cyan: #1F262A;
+  --wk-accent: #C25934;
+  --wk-accent-hover: #AD4B29;
+  --wk-navy: #FFFFFF;
+
+  --wk-text: #2F3337;
+  --wk-text-strong: #181B1E;
+  --wk-text-muted: #565D64;
+  --wk-text-subtle: #737B82;
+  --wk-on-primary: #FFFFFF;
+  --wk-on-accent: #FFFFFF;
+}
+
+/* High-contrast border refinement */
+[data-wk-contrast="high"] {
+  --wk-border: color-mix(in srgb, var(--wk-secondary) 55%, var(--wk-border));
+  --wk-border-subtle: color-mix(in srgb, var(--wk-secondary) 35%, var(--wk-border-subtle));
+}
+
+/* Global Readability Scale (smooth rem scaling across menus, icons & labels) */
+html[data-wk-scale="compact"] {
+  font-size: 14.5px;
+}
+html[data-wk-scale="standard"],
+html:not([data-wk-scale]) {
+  font-size: 16px;
+}
+html[data-wk-scale="comfortable"] {
+  font-size: 17.25px;
 }
 
 @layer base {
@@ -35,6 +257,7 @@
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: var(--wk-canvas);
     color: var(--wk-text);
+    transition: background-color 160ms ease, color 160ms ease;
   }
 
   h1, h2, h3, .font-display {
@@ -63,6 +286,212 @@
     font-family: 'JetBrains Mono', monospace;
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* ============================================================================
+   Semantic Token Bridge for Existing Studio Utility Classes
+   Ensures all 20+ existing CAD modules adapt cleanly to every theme palette
+   without touching GB1-GB6 yarn colors or canvas renderers.
+   ============================================================================ */
+@layer utilities {
+  /* Structural Surfaces */
+  .bg-\[\#151B26\],
+  .bg-\[\#0B0F17\] {
+    background-color: var(--wk-canvas);
+  }
+  .bg-\[\#10151F\],
+  .bg-\[\#0B1018\] {
+    background-color: var(--wk-viewport);
+  }
+  .bg-\[\#19202D\] {
+    background-color: var(--wk-rail);
+  }
+  .bg-\[\#1D2432\],
+  .bg-\[\#1D2432\]\/96,
+  .bg-\[\#1D2432\]\/95 {
+    background-color: var(--wk-surface);
+  }
+  .bg-\[\#293241\],
+  .bg-\[\#293241\]\/95,
+  .bg-\[\#293241\]\/80,
+  .bg-\[\#293241\]\/70 {
+    background-color: var(--wk-surface-elevated);
+  }
+  .bg-\[\#242E40\],
+  .bg-\[\#323E52\] {
+    background-color: var(--wk-surface-hover);
+  }
+
+  /* Interactive Hover Surfaces */
+  .hover\:bg-\[\#293241\]:hover,
+  .hover\:bg-\[\#293241\]\/70:hover,
+  .hover\:bg-\[\#293241\]\/50:hover,
+  .hover\:bg-\[\#242E40\]:hover,
+  .hover\:bg-\[\#323E52\]:hover {
+    background-color: var(--wk-surface-hover);
+  }
+  .hover\:bg-\[\#1D2432\]:hover {
+    background-color: var(--wk-surface);
+  }
+
+  /* Primary & Accent Surfaces */
+  .bg-\[\#3D5A80\] {
+    background-color: var(--wk-primary);
+  }
+  .hover\:bg-\[\#4A6C96\]:hover,
+  .hover\:bg-\[\#496B96\]:hover {
+    background-color: var(--wk-primary-hover);
+  }
+  .bg-\[\#3D5A80\]\/40,
+  .bg-\[\#3D5A80\]\/30 {
+    background-color: var(--wk-primary-soft);
+  }
+  .bg-\[\#EE6C4D\] {
+    background-color: var(--wk-accent);
+  }
+  .hover\:bg-\[\#F27D60\]:hover,
+  .hover\:bg-\[\#E05A3B\]:hover {
+    background-color: var(--wk-accent-hover);
+  }
+
+  /* Hairline Borders */
+  .border-\[\#324056\],
+  .border-\[\#324056\]\/80,
+  .border-\[\#3B4C66\] {
+    border-color: var(--wk-border);
+  }
+  .border-\[\#253042\] {
+    border-color: var(--wk-border-subtle);
+  }
+  .border-\[\#3D5A80\],
+  .border-\[\#3D5A80\]\/70,
+  .border-\[\#3D5A80\]\/60 {
+    border-color: var(--wk-primary);
+  }
+  .border-\[\#98C1D9\],
+  .border-\[\#98C1D9\]\/60,
+  .border-\[\#98C1D9\]\/50,
+  .border-\[\#98C1D9\]\/45,
+  .border-\[\#98C1D9\]\/40,
+  .border-\[\#98C1D9\]\/35,
+  .border-\[\#98C1D9\]\/30 {
+    border-color: var(--wk-secondary);
+  }
+  .border-\[\#EE6C4D\] {
+    border-color: var(--wk-accent);
+  }
+
+  .divide-\[\#324056\] > :not(:last-child),
+  .divide-\[\#324056\]\/80 > :not(:last-child),
+  .divide-\[\#324056\]\/70 > :not(:last-child) {
+    border-color: var(--wk-border);
+  }
+  .divide-\[\#253042\] > :not(:last-child) {
+    border-color: var(--wk-border-subtle);
+  }
+
+  /* Typography Hierarchy */
+  .text-\[\#F1F5F9\],
+  .text-\[\#E2ECF5\],
+  .text-\[\#D6E3F0\] {
+    color: var(--wk-text);
+  }
+  .text-\[\#E0FBFC\] {
+    color: var(--wk-cyan);
+  }
+  .text-\[\#98C1D9\] {
+    color: var(--wk-secondary);
+  }
+  .text-\[\#A7B7CC\],
+  .text-\[\#96A8BF\] {
+    color: var(--wk-text-muted);
+  }
+  .text-\[\#7C90AA\],
+  .text-\[\#4F617B\],
+  .text-\[\#4E617C\] {
+    color: var(--wk-text-subtle);
+  }
+  .text-\[\#EE6C4D\],
+  .text-\[\#F5A894\] {
+    color: var(--wk-accent);
+  }
+
+  .hover\:text-white:hover,
+  .hover\:text-\[\#F1F5F9\]:hover {
+    color: var(--wk-text-strong);
+  }
+  .hover\:text-\[\#E0FBFC\]:hover {
+    color: var(--wk-cyan);
+  }
+}
+
+/* Guarantee crisp white foreground on filled Primary & Accent controls in every theme (including Light Mode) */
+.bg-\[\#3D5A80\],
+.bg-\[\#3D5A80\] > span,
+.bg-\[\#3D5A80\] > svg {
+  color: var(--wk-on-primary);
+}
+.bg-\[\#EE6C4D\],
+.bg-\[\#EE6C4D\] > span,
+.bg-\[\#EE6C4D\] > svg {
+  color: var(--wk-on-accent);
+}
+
+/* Light mode semantic readability adjustments for dark-only Tailwind slate/emerald/amber helpers */
+[data-wk-mode="light"] .text-white:not(.bg-\[\#EE6C4D\]):not(.bg-\[\#3D5A80\]):not([class*="bg-emerald"]):not([class*="bg-rose"]):not([class*="bg-blue"]):not([class*="bg-amber"]) {
+  color: var(--wk-text-strong);
+}
+[data-wk-mode="light"] .bg-\[\#3D5A80\] .text-white,
+[data-wk-mode="light"] .bg-\[\#EE6C4D\] .text-white,
+[data-wk-mode="light"] .bg-\[\#3D5A80\].text-white,
+[data-wk-mode="light"] .bg-\[\#EE6C4D\].text-white {
+  color: #FFFFFF;
+}
+[data-wk-mode="light"] .text-slate-300,
+[data-wk-mode="light"] .text-slate-400 {
+  color: var(--wk-text-muted);
+}
+[data-wk-mode="light"] .bg-slate-900,
+[data-wk-mode="light"] .bg-slate-950 {
+  background-color: var(--wk-surface);
+}
+[data-wk-mode="light"] .border-slate-700,
+[data-wk-mode="light"] .border-slate-800 {
+  border-color: var(--wk-border);
+}
+[data-wk-mode="light"] .text-emerald-300,
+[data-wk-mode="light"] .text-emerald-400 {
+  color: #15803D;
+}
+[data-wk-mode="light"] .text-amber-200,
+[data-wk-mode="light"] .text-amber-300 {
+  color: #B45309;
+}
+[data-wk-mode="light"] .text-rose-200,
+[data-wk-mode="light"] .text-rose-300,
+[data-wk-mode="light"] .text-rose-400 {
+  color: #BE123C;
+}
+[data-wk-mode="light"] .bg-emerald-950\/70,
+[data-wk-mode="light"] .bg-emerald-950\/80,
+[data-wk-mode="light"] .bg-emerald-950\/95 {
+  background-color: #ECFDF5;
+  color: #065F46;
+  border-color: #6EE7B7;
+}
+[data-wk-mode="light"] .bg-amber-950\/60,
+[data-wk-mode="light"] .bg-amber-950\/70,
+[data-wk-mode="light"] .bg-amber-950\/80 {
+  background-color: #FFFBEB;
+  color: #92400E;
+  border-color: #FCD34D;
+}
+[data-wk-mode="light"] .bg-rose-950\/60,
+[data-wk-mode="light"] .bg-rose-950\/70,
+[data-wk-mode="light"] .bg-rose-950\/50 {
+  background-color: #FFF1F2;
+  color: #9F1239;
+  border-color: #FDA4AF;
 }
 
 .font-display {
@@ -135,7 +564,7 @@
 /* Custom Sleek Studio Scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #3D5A80 #151B26;
+  scrollbar-color: var(--wk-border) var(--wk-canvas);
 }
 
 ::-webkit-scrollbar {
@@ -144,20 +573,20 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #151B26;
+  background: var(--wk-canvas);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #324056;
+  background: var(--wk-border);
   border-radius: 4px;
-  border: 1px solid #253042;
+  border: 1px solid var(--wk-border-subtle);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3D5A80;
+  background: var(--wk-secondary);
 }
 
 ::-webkit-scrollbar-corner {
-  background: #151B26;
+  background: var(--wk-canvas);
 }

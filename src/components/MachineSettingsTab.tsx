@@ -64,9 +64,9 @@ interface MachineSettingsTabProps {
   onChangeRows: (rows: PatternRow[]) => void;
   fabricWidthCm?: number;
   onChangeFabricWidth?: (widthCm: number, preserveTotalNeedles?: boolean) => void;
-  onNavigateToLogs?: () => void;
   machinePrefs?: MachineWorkspacePrefs;
   onChangeMachinePrefs?: (partial: Partial<MachineWorkspacePrefs>) => void;
+  maxActiveGuideBars?: number;
 }
 
 interface MachinePreset {
@@ -180,9 +180,9 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   onChangeRows,
   fabricWidthCm = 410,
   onChangeFabricWidth,
-  onNavigateToLogs,
   machinePrefs,
   onChangeMachinePrefs,
+  maxActiveGuideBars = 6,
 }) => {
   const [subTab, setSubTab] = useState<MachineSubTab>(machinePrefs?.subTab ?? 'machine');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -483,6 +483,13 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   };
 
   const handleGbChange = (id: GuideBarId, field: keyof GuideBarConfig, value: any) => {
+    if (field === 'active' && value === true && !guideBars[id]?.active) {
+      const activeCount = ALL_GB_IDS.filter((gbId) => Boolean(guideBars[gbId]?.active)).length;
+      if (activeCount >= maxActiveGuideBars) {
+        showToast(`Mevcut hesabınızda en fazla ${maxActiveGuideBars} aktif tarak kullanılabilir.`);
+        return;
+      }
+    }
     onChangeGuideBar(id, {
       ...guideBars[id],
       [field]: value,
@@ -1327,19 +1334,6 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
           })}
         </div>
       </CadSidebarSection>
-
-      {onNavigateToLogs && (
-        <CadSidebarSection title="Sistem & Loglar">
-          <button
-            type="button"
-            onClick={onNavigateToLogs}
-            className="w-full h-8 px-2.5 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#3B4C66] text-[#E0FBFC] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Lock className="w-3.5 h-3.5 text-[#98C1D9]" />
-            <span>Erişim &amp; Aktivite Logları</span>
-          </button>
-        </CadSidebarSection>
-      )}
     </>
   );
 
@@ -2896,6 +2890,16 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
               </select>
             </div>
           </div>
+
+          {/* Demo Tarak Limiti Uyarısı */}
+          {maxActiveGuideBars < 6 && (
+            <div className="bg-amber-950/60 border border-amber-600/50 rounded-xl px-4 py-2.5 text-xs text-amber-200 flex items-center justify-between gap-3">
+              <span>
+                <strong>Demo Modu Tarak Sınırı:</strong> Bu hesapta aynı anda en fazla{' '}
+                <strong>{maxActiveGuideBars} aktif tarak</strong> kullanılabilir. Tüm 6 tarak için üyelik paketlerine geçebilirsiniz.
+              </span>
+            </div>
+          )}
 
           {/* Ferah 2 / 3 Sütun Tarak Kartları */}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">

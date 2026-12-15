@@ -30,6 +30,7 @@ import {
   Box,
   Cog,
   LayoutTemplate,
+  Settings,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -69,9 +70,9 @@ export interface CadNavTabDef {
 }
 
 export const CAD_MODULE_TABS: CadNavTabDef[] = [
-  { id: 'simulation', label: 'Simülasyon', shortLabel: 'Simül.', icon: Cpu },
+  { id: 'simulation', label: 'Simülasyon', shortLabel: 'Simülasyon', icon: Cpu },
   { id: 'editor', label: 'Desen Editörü', shortLabel: 'Editör', icon: Edit3 },
-  { id: 'library', label: 'Kütüphane', shortLabel: 'Kütüp.', icon: Library },
+  { id: 'library', label: 'Kütüphane', shortLabel: 'Kütüphane', icon: Library },
   { id: 'machine', label: 'Makine & Plan', shortLabel: 'Makine', icon: Sliders },
   { id: 'analysis', label: 'Analiz & Gerilim', shortLabel: 'Analiz', icon: BarChart3 },
   { id: 'table', label: 'Desen Tablosu', shortLabel: 'Tablo', icon: Table2 },
@@ -161,6 +162,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   const activeModuleMeta =
     activeTab === 'admin'
       ? { label: 'Yönetici Konsolu' }
+      : activeTab === 'settings'
+      ? { label: 'Ayarlar & Hesap' }
       : CAD_MODULE_TABS.find((t) => t.id === activeTab) || CAD_MODULE_TABS[0];
 
   return (
@@ -169,41 +172,41 @@ export const Navbar: React.FC<NavbarProps> = ({
         ref={menuContainerRef}
         className="bg-[#293241] border-b border-[#324056] sticky top-0 z-40 select-none"
       >
-        <div className="w-full px-2 sm:px-3 h-11 flex items-center justify-between gap-2">
-          {/* LEFT: CAD Brand + Classic CAD Pull-Down Menu Bar (Dosya · Görünüm · Araçlar) */}
-          <div className="flex items-center gap-1 min-w-0 shrink-0">
+        <div className="w-full px-2.5 sm:px-3.5 h-12 flex items-center justify-between gap-2">
+          {/* LEFT: CAD Brand + Classic CAD Pull-Down Menu Bar (Dosya · Görünüm · Araçlar · Ayarlar) */}
+          <div className="flex items-center gap-1.5 min-w-0 shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('simulation')}
               title="WARPKNITT CAD Studio"
-              className="flex items-center gap-2 pr-1.5 py-1 rounded-md hover:bg-[#323E52] transition-colors cursor-pointer shrink-0"
+              className="flex items-center gap-2 pr-1.5 py-1 rounded-lg hover:bg-[#323E52] transition-colors cursor-pointer shrink-0"
             >
-              <span className="w-6.5 h-6.5 rounded-md bg-[#3D5A80] border border-[#98C1D9]/35 flex items-center justify-center text-[#E0FBFC] font-mono text-[11px] font-bold">
+              <span className="w-7 h-7 rounded-lg bg-[#3D5A80] border border-[#98C1D9]/35 flex items-center justify-center text-[#E0FBFC] font-mono text-xs font-bold">
                 WK
               </span>
-              <span className="hidden md:inline font-display text-xs font-bold tracking-wider text-[#F1F5F9]">
+              <span className="hidden md:inline font-display text-sm font-bold tracking-wide text-[#F1F5F9]">
                 WARPKNITT
               </span>
             </button>
 
-            <span className="hidden sm:inline-block h-4 w-px bg-[#3B4C66] mx-0.5" aria-hidden="true" />
+            <span className="hidden sm:inline-block h-5 w-px bg-[#3B4C66] mx-0.5" aria-hidden="true" />
 
             {/* Desktop CAD Pull-down Menus */}
-            <nav className="hidden sm:flex items-center gap-0.5 text-xs" aria-label="CAD Üst Menü">
+            <nav className="hidden sm:flex items-center gap-1 text-[13px]" aria-label="CAD Üst Menü">
               {/* DOSYA */}
               <div className="relative">
                 <button
                   type="button"
                   onClick={() => toggleMenu('file')}
                   aria-expanded={openMenu === 'file'}
-                  className={`h-7 px-2.5 rounded-md font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`h-8 px-3 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                     openMenu === 'file'
                       ? 'bg-[#3D5A80] text-[#E0FBFC]'
                       : 'text-[#D6E3F0] hover:bg-[#323E52] hover:text-white'
                   }`}
                 >
                   <span>Dosya</span>
-                  <ChevronDown className="w-3 h-3 opacity-70" />
+                  <ChevronDown className="w-3.5 h-3.5 opacity-80" />
                 </button>
                 {openMenu === 'file' && (
                   <div className="absolute left-0 top-full mt-1 w-60 bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl py-1.5 z-50 wk-animate-fade">
@@ -297,25 +300,25 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={() => toggleMenu('view')}
                   aria-expanded={openMenu === 'view'}
-                  className={`h-7 px-2.5 rounded-md font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`h-8 px-3 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                     openMenu === 'view'
                       ? 'bg-[#3D5A80] text-[#E0FBFC]'
                       : 'text-[#D6E3F0] hover:bg-[#323E52] hover:text-white'
                   }`}
                 >
                   <span>Görünüm</span>
-                  <ChevronDown className="w-3 h-3 opacity-70" />
+                  <ChevronDown className="w-3.5 h-3.5 opacity-80" />
                 </button>
                 {openMenu === 'view' && (
                   <div className="absolute left-0 top-full mt-1 w-60 bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl py-1.5 z-50 wk-animate-fade">
                     <div className="px-3 py-1 text-[11px] font-semibold text-[#7C90AA]">
-                      GPU Simülasyon Görünümleri
+                      Simülasyon Görünümleri
                     </div>
                     {[
-                      { id: 'standard_2d' as const, label: 'Kumaş 2D (GPU)', icon: LayoutTemplate },
-                      { id: 'gpu_2d' as const, label: 'GPU 2D Ortografik', icon: Cpu },
-                      { id: 'fabric_3d' as const, label: '3D Kumaş (GPU)', icon: Box },
-                      { id: 'kinematics_3d' as const, label: '3D Tarak & İğne (GPU)', icon: Cog },
+                      { id: 'standard_2d' as const, label: 'Kumaş 2D', icon: LayoutTemplate },
+                      { id: 'gpu_2d' as const, label: 'Vektör 2D', icon: Cpu },
+                      { id: 'fabric_3d' as const, label: '3D Kumaş', icon: Box },
+                      { id: 'kinematics_3d' as const, label: '3D Tarak & İğne', icon: Cog },
                     ].map((vm) => {
                       const VmIcon = vm.icon;
                       const isCurrent = activeTab === 'simulation' && simEngineMode === vm.id;
@@ -382,14 +385,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={() => toggleMenu('tools')}
                   aria-expanded={openMenu === 'tools'}
-                  className={`h-7 px-2.5 rounded-md font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`h-8 px-3 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                     openMenu === 'tools'
                       ? 'bg-[#3D5A80] text-[#E0FBFC]'
                       : 'text-[#D6E3F0] hover:bg-[#323E52] hover:text-white'
                   }`}
                 >
                   <span>Araçlar</span>
-                  <ChevronDown className="w-3 h-3 opacity-70" />
+                  <ChevronDown className="w-3.5 h-3.5 opacity-80" />
                 </button>
                 {openMenu === 'tools' && (
                   <div className="absolute left-0 top-full mt-1 w-60 bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl py-1.5 z-50 wk-animate-fade">
@@ -482,10 +485,27 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Direct AYARLAR button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setActiveTab('settings');
+                }}
+                className={`h-8 px-3 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  activeTab === 'settings'
+                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                    : 'text-[#D6E3F0] hover:bg-[#323E52] hover:text-white'
+                }`}
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span>Ayarlar</span>
+              </button>
             </nav>
 
             {/* Active Module Breadcrumb Tag */}
-            <span className="hidden xl:inline-flex items-center gap-1.5 ml-1 pl-2 border-l border-[#3B4C66] text-[11px] font-medium text-[#98C1D9] whitespace-nowrap">
+            <span className="hidden xl:inline-flex items-center gap-1.5 ml-1 pl-2.5 border-l border-[#3B4C66] text-xs font-semibold text-[#98C1D9] whitespace-nowrap">
               <span>{activeModuleMeta.label}</span>
             </span>
           </div>
@@ -599,15 +619,33 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={onToggleFullscreen}
                 title={isFullscreen ? 'Tam Ekrandan Çık' : 'Tam Ekran'}
-                className="hidden sm:flex items-center justify-center w-7.5 h-7.5 rounded-md bg-[#151B26] hover:bg-[#323E52] border border-[#324056] text-[#A7B7CC] hover:text-white cursor-pointer transition-colors shrink-0"
+                className="hidden sm:flex items-center justify-center w-8 h-8 rounded-lg bg-[#151B26] hover:bg-[#323E52] border border-[#324056] text-[#A7B7CC] hover:text-white cursor-pointer transition-colors shrink-0"
               >
                 {isFullscreen ? (
-                  <Minimize2 className="w-3.5 h-3.5" />
+                  <Minimize2 className="w-4 h-4" />
                 ) : (
-                  <Maximize2 className="w-3.5 h-3.5" />
+                  <Maximize2 className="w-4 h-4" />
                 )}
               </button>
             )}
+
+            {/* Mobile Quick Settings Shortcut (< sm) */}
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenu(null);
+                setActiveTab('settings');
+              }}
+              aria-label="Ayarlar"
+              title="Ayarlar & Renk Paletleri"
+              className={`sm:hidden flex items-center justify-center w-8 h-8 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                activeTab === 'settings'
+                  ? 'bg-[#3D5A80] border-[#98C1D9] text-[#E0FBFC]'
+                  : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white'
+              }`}
+            >
+              <Settings className="w-4 h-4" />
+            </button>
 
             {/* Mobile Quick Menu / Account Overflow */}
             <div className="relative">
@@ -616,7 +654,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => toggleMenu('account')}
                 aria-label="Hesap ve hızlı işlemler"
                 title={userProfile?.email || 'Menü'}
-                className={`h-7.5 px-2 rounded-md border flex items-center gap-1.5 text-xs transition-colors cursor-pointer shrink-0 ${
+                className={`h-8 px-2.5 rounded-lg border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
                   openMenu === 'account'
                     ? 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC]'
                     : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white hover:bg-[#323E52]'
@@ -624,7 +662,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <MoreHorizontal className="w-4 h-4 shrink-0" />
                 {userProfile?.displayName && (
-                  <span className="hidden 2xl:inline max-w-[110px] truncate text-[#E2ECF5] font-medium">
+                  <span className="hidden 2xl:inline max-w-[110px] truncate text-[#E2ECF5] font-semibold">
                     {userProfile.displayName}
                   </span>
                 )}
@@ -667,11 +705,22 @@ export const Navbar: React.FC<NavbarProps> = ({
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
+                      setActiveTab('settings');
+                    }}
+                    className="w-full px-3 py-2.5 text-left text-xs font-semibold text-[#E0FBFC] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Settings className="w-4 h-4 text-[#EE6C4D]" />
+                    <span>Ayarlar, Temalar &amp; Hesap</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
                       onOpenSaveToLibrary();
                     }}
-                    className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                    className="w-full px-3 py-2.5 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
                   >
-                    <BookmarkPlus className="w-3.5 h-3.5 text-[#98C1D9]" />
+                    <BookmarkPlus className="w-4 h-4 text-[#98C1D9]" />
                     <span>Kütüphaneye Kaydet</span>
                   </button>
                   <button
@@ -829,7 +878,7 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
   return (
     <aside
       aria-label="CAD Modül Çubuğu"
-      className="hidden sm:flex flex-col justify-between items-center w-[62px] shrink-0 bg-[#19202D] border-r border-[#324056] sticky top-11 h-[calc(100vh-44px)] py-2 px-1 select-none z-30"
+      className="hidden sm:flex flex-col justify-between items-center w-[76px] shrink-0 bg-[#19202D] border-r border-[#324056] sticky top-12 h-[calc(100vh-48px)] py-2.5 px-1.5 select-none z-30"
     >
       {/* Primary CAD Modules */}
       <div className="flex flex-col items-center gap-1 w-full">
@@ -843,36 +892,50 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
               onClick={() => setActiveTab(tab.id)}
               title={tab.label}
               aria-current={active ? 'page' : undefined}
-              className={`w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer ${
+              className={`w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer ${
                 active
                   ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
-                  : 'text-[#96A8BF] hover:text-[#F1F5F9] hover:bg-[#242E40] border border-transparent'
+                  : 'text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#242E40] border border-transparent'
               }`}
             >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="leading-none truncate max-w-full">{tab.shortLabel}</span>
+              <Icon className="w-[18px] h-[18px] shrink-0" />
+              <span className="leading-tight truncate max-w-full">{tab.shortLabel}</span>
             </button>
           );
         })}
 
+        <div className="w-9 h-px bg-[#324056] my-1" />
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('settings')}
+          title="Ayarlar, Renk Paletleri & Hesap"
+          aria-current={activeTab === 'settings' ? 'page' : undefined}
+          className={`w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+            activeTab === 'settings'
+              ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
+              : 'text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#242E40] border border-transparent'
+          }`}
+        >
+          <Settings className="w-[18px] h-[18px] shrink-0" />
+          <span className="leading-tight truncate max-w-full">Ayarlar</span>
+        </button>
+
         {isAdmin && (
-          <>
-            <div className="w-8 h-px bg-[#324056] my-1" />
-            <button
-              type="button"
-              onClick={() => setActiveTab('admin')}
-              title="Yönetici Konsolu"
-              aria-current={activeTab === 'admin' ? 'page' : undefined}
-              className={`w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer ${
-                activeTab === 'admin'
-                  ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
-                  : 'text-[#98C1D9] hover:text-white hover:bg-[#242E40] border border-transparent'
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span className="leading-none truncate max-w-full">Yönetim</span>
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => setActiveTab('admin')}
+            title="Yönetici Konsolu"
+            aria-current={activeTab === 'admin' ? 'page' : undefined}
+            className={`w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+              activeTab === 'admin'
+                ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
+                : 'text-[#98C1D9] hover:text-white hover:bg-[#242E40] border border-transparent'
+            }`}
+          >
+            <ShieldCheck className="w-[18px] h-[18px] shrink-0" />
+            <span className="leading-tight truncate max-w-full">Yönetim</span>
+          </button>
         )}
       </div>
 
@@ -882,9 +945,9 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
           type="button"
           onClick={onOpenSafetySettings}
           title="Emniyet & İğne Sınırları"
-          className="w-full py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#96A8BF] hover:text-[#F1F5F9] hover:bg-[#242E40] transition-colors cursor-pointer"
+          className="w-full py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#242E40] transition-colors cursor-pointer"
         >
-          <ShieldAlert className="w-3.5 h-3.5 text-[#EE6C4D]" />
+          <ShieldAlert className="w-4 h-4 text-[#EE6C4D]" />
           <span className="leading-none">Emniyet</span>
         </button>
 
@@ -893,9 +956,9 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
             type="button"
             onClick={() => onOpenPortal('wiki')}
             title="Kullanım Kılavuzu"
-            className="w-full py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#96A8BF] hover:text-[#F1F5F9] hover:bg-[#242E40] transition-colors cursor-pointer"
+            className="w-full py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#242E40] transition-colors cursor-pointer"
           >
-            <BookOpen className="w-3.5 h-3.5 text-[#98C1D9]" />
+            <BookOpen className="w-4 h-4 text-[#98C1D9]" />
             <span className="leading-none">Kılavuz</span>
           </button>
         )}
@@ -905,9 +968,9 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
             type="button"
             onClick={onLogout}
             title="Oturumu Kapat"
-            className="w-full py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#96A8BF] hover:text-rose-300 hover:bg-rose-950/40 transition-colors cursor-pointer"
+            className="w-full py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-[#A7B7CC] hover:text-rose-300 hover:bg-rose-950/40 transition-colors cursor-pointer"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <LogOut className="w-4 h-4" />
             <span className="leading-none">Çıkış</span>
           </button>
         )}

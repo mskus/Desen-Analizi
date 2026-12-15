@@ -97,6 +97,10 @@ export interface PatternData {
   repeatX: number;
   repeatY: number;
   authorId?: string;
+  ownerUid?: string;
+  ownerEmail?: string;
+  version?: number;
+  versionNote?: string;
   thumbnail?: string;
   updatedAt?: string;
   mayDensity?: string;
@@ -104,6 +108,17 @@ export interface PatternData {
   isRackManualOverride?: boolean;
   rackNote?: string;
   tableExtras?: PatternTableExtrasData;
+}
+
+export interface PatternVersionEntry {
+  id: string;
+  patternId: string;
+  version: number;
+  note?: string;
+  savedAt: string;
+  savedByUid: string;
+  savedByEmail: string;
+  snapshot: PatternData;
 }
 
 export interface CustomTableStepSnapshot {
@@ -134,7 +149,19 @@ export interface PatternTableExtrasData {
   insertedStepsAfter?: Record<string, CustomTableStepSnapshot[]>;
 }
 
-export type ActiveTab = 'simulation' | 'editor' | 'library' | 'machine' | 'analysis' | 'table' | 'logs' | 'admin';
+export type ActiveTab = 'simulation' | 'editor' | 'library' | 'machine' | 'analysis' | 'table' | 'settings' | 'logs' | 'admin';
+
+export type ThemePaletteId =
+  | 'standard'
+  | 'vscode_dark_plus'
+  | 'nord_polar'
+  | 'tokyo_night'
+  | 'catppuccin_mocha'
+  | 'one_dark_soft'
+  | 'gruvbox_soft'
+  | 'quiet_light';
+
+export type UiScaleMode = 'compact' | 'standard' | 'comfortable';
 
 export type PortalView = 'landing' | 'pricing' | 'wiki' | 'login' | 'register' | 'reset';
 
@@ -337,6 +364,10 @@ export interface UserWorkspaceState {
   currentPatternSnapshot?: PatternData;
   simulation: SimulationWorkspacePrefs;
   machinePrefs: MachineWorkspacePrefs;
+  uiTheme?: ThemePaletteId;
+  uiScale?: UiScaleMode;
+  highContrastBorders?: boolean;
+  deletedPatternIds?: string[];
   updatedAt: string;
 }
 
@@ -360,4 +391,35 @@ export interface GmailMessageSummary {
   date: string;
   snippet: string;
   labelIds?: string[];
+}
+
+export type SupportTicketStatus = 'open' | 'answered' | 'closed';
+
+export interface SupportTicketReply {
+  id: string;
+  senderEmail: string;
+  senderName: string;
+  senderRole: 'super_admin' | 'user';
+  message: string;
+  createdAt: string;
+}
+
+export interface SupportTicket {
+  id: string;
+  uid?: string;
+  name: string;
+  email: string;
+  company?: string;
+  phone?: string;
+  subject: string;
+  category: 'technical' | 'sales' | 'pattern' | 'account';
+  message: string;
+  source: 'landing' | 'settings' | 'portal';
+  status: SupportTicketStatus;
+  createdAt: string;
+  updatedAt: string;
+  adminReply?: string;
+  repliedBy?: string;
+  repliedAt?: string;
+  replies?: SupportTicketReply[];
 }

@@ -12,6 +12,7 @@ import {
   UserWorkspaceState,
 } from '../types';
 import { normalizePatternData } from './patternSyncService';
+import { normalizeThemeId, normalizeUiScale } from '../utils/themePalettes';
 
 export const DEFAULT_VISIBLE_BARS: Record<GuideBarId, boolean> = {
   GB1: true,
@@ -163,6 +164,7 @@ export function mergeWithWorkspaceDefaults(
     'machine',
     'analysis',
     'table',
+    'settings',
     'logs',
     'admin',
   ];
@@ -332,6 +334,11 @@ export function mergeWithWorkspaceDefaults(
           ? machineRaw.saveMachineName.slice(0, 120)
           : '',
     },
+    ...(raw.uiTheme ? { uiTheme: normalizeThemeId(raw.uiTheme) } : {}),
+    ...(raw.uiScale ? { uiScale: normalizeUiScale(raw.uiScale) } : {}),
+    ...(typeof raw.highContrastBorders === 'boolean'
+      ? { highContrastBorders: raw.highContrastBorders }
+      : {}),
     updatedAt:
       typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : new Date().toISOString(),
   };
@@ -387,6 +394,11 @@ export async function saveUserWorkspaceToCloud(
       : {}),
     simulation: normalized.simulation,
     machinePrefs: normalized.machinePrefs,
+    ...(normalized.uiTheme ? { uiTheme: normalized.uiTheme } : {}),
+    ...(normalized.uiScale ? { uiScale: normalized.uiScale } : {}),
+    ...(typeof normalized.highContrastBorders === 'boolean'
+      ? { highContrastBorders: normalized.highContrastBorders }
+      : {}),
     updatedAt: normalized.updatedAt.slice(0, 60),
   });
 

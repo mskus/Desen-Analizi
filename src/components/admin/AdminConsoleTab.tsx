@@ -8,6 +8,8 @@ import {
   PlanTier,
   PricingCatalog,
   SubscriptionRequest,
+  SupportTicket,
+  SupportTicketStatus,
   UserPermissions,
   UserProfile,
   UserRole,
@@ -36,6 +38,14 @@ import {
   subscribeToDemoSessions,
   subscribeToSubscriptionRequests,
 } from '../../services/membershipService';
+import {
+  deleteSupportTicket,
+  replyToSupportTicket,
+  subscribeToAllSupportTickets,
+  SUPPORT_CATEGORY_LABELS,
+  SUPPORT_STATUS_LABELS,
+  updateSupportTicketStatus,
+} from '../../services/supportService';
 import { logActivityEvent } from '../../services/loggingService';
 import { AccessLogsTab } from '../AccessLogsTab';
 import { CadWorkspaceLayout, CadSidebarSection } from '../ui/StudioPrimitives';
@@ -57,6 +67,8 @@ import {
   Clock,
   Loader2,
   Save,
+  LifeBuoy,
+  MessageSquare,
 } from 'lucide-react';
 
 interface AdminConsoleTabProps {
@@ -66,7 +78,7 @@ interface AdminConsoleTabProps {
   onForceLogoutAll?: () => Promise<void>;
 }
 
-type AdminSection = 'users' | 'gmail' | 'billing' | 'logs';
+type AdminSection = 'users' | 'support' | 'gmail' | 'billing' | 'logs';
 
 const ROLE_LABELS: Record<UserRole, string> = {
   super_admin: 'Süper Yönetici',
@@ -85,7 +97,7 @@ const PLAN_LABELS: Record<PlanTier, string> = {
 };
 
 const PERMISSION_LABELS: { key: keyof UserPermissions; label: string }[] = [
-  { key: 'canUse3D', label: '3D GPU Motoru' },
+  { key: 'canUse3D', label: '3D Simülasyon' },
   { key: 'canSavePatterns', label: 'Desen Kaydet' },
   { key: 'canDeletePatterns', label: 'Desen Sil' },
   { key: 'canManageMachines', label: 'Makine Ayarı' },
@@ -146,6 +158,17 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
   const [savingCatalog, setSavingCatalog] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
+  // Support tickets state (Super Admin inbox)
+  const isSuperAdminAccount =
+    currentProfile.role === 'super_admin' ||
+    currentProfile.email.trim().toLowerCase() === 'msafakkus@gmail.com';
+  const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
+  const [supportFilter, setSupportFilter] = useState<'all' | SupportTicketStatus>('all');
+  const [supportSearch, setSupportSearch] = useState('');
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
+
   useEffect(() => {
     setCatalogDraft(pricingCatalog);
   }, [pricingCatalog]);
@@ -156,14 +179,18 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
     const unsubReqs = subscribeToSubscriptionRequests(setRequests);
     const unsubDemos = subscribeToDemoSessions(setDemoSessions);
     const unsubMails = subscribeToMailLogs(setMailLogs);
+    const unsubSupport = isSuperAdminAccount
+      ? subscribeToAllSupportTickets(setSupportTickets)
+      : () => {};
     return () => {
       unsubUsers();
       unsubInvites();
       unsubReqs();
       unsubDemos();
       unsubMails();
+      unsubSupport();
     };
-  }, []);
+  }, [isSuperAdminAccount]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -183,6 +210,50 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
   }, [users, userSearch]);
 
   const pendingReqCount = requests.filter((r) => r.status === 'pending').length;
+  const openSupportCount = supportTickets.filter((t) => t.status === 'open').length;
+
+  const filteredSupportTickets = useMemo(() => {
+    const q = supportSearch.trim().toLowerCase();
+    return supportTickets.filter((t) => {
+      if (supportFilter !== 'all' && t.status !== supportFilter) return false;
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.email.toLowerCase().includes(q) ||
+        t.subject.toLowerCase().includes(q) ||
+        t.message.toLowerCase().includes(q) ||
+        (t.company || '').toLowerCase().includes(q)
+      );
+    });
+  }, [supportTickets, supportFilter, supportSearch]);
+
+  const activeTicket =
+    filteredSupportTickets.find((t) => t.id === selectedTicketId) ||
+    filteredSupportTickets[0] ||
+    null;
+
+  const handleSendSupportReply = async (nextStatus: SupportTicketStatus = 'answered') => {
+    if (!activeTicket || !isSuperAdminAccount) return;
+    if (replyDraft.trim().length < 2) {
+      showToast('Lütfen göndermeden önce yanıt metnini yazın.');
+      return;
+    }
+    setSendingReply(true);
+    try {
+      await replyToSupportTicket({
+        ticket: activeTicket,
+        replyMessage: replyDraft,
+        adminProfile: currentProfile,
+        nextStatus,
+      });
+      setReplyDraft('');
+      showToast(`${activeTicket.email} destek talebine yanıt kaydedildi.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Yanıt gönderilemedi.');
+    } finally {
+      setSendingReply(false);
+    }
+  };
 
   const handleSaveUserEdits = async () => {
     if (!editingUser) return;
@@ -418,6 +489,13 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                 label: 'Kullanıcılar & Yetki',
                 icon: Users,
                 count: users.length,
+              },
+              {
+                id: 'support',
+                label: 'Destek Mesajları',
+                icon: LifeBuoy,
+                count: openSupportCount > 0 ? openSupportCount : undefined,
+                highlight: openSupportCount > 0,
               },
               {
                 id: 'gmail',
@@ -719,8 +797,46 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[#A7B7CC] mb-1">Hızlı Süre Ata</label>
-                    <div className="flex gap-1">
+                    <label className="block text-[#A7B7CC] mb-1">Hızlı Süre / Demo Ata</label>
+                    <div className="flex gap-1 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingUser({
+                            ...editingUser,
+                            role:
+                              editingUser.role === 'super_admin' || editingUser.role === 'admin'
+                                ? 'starter'
+                                : editingUser.role,
+                            plan: 'demo',
+                            status: 'active',
+                            expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+                          })
+                        }
+                        title="15 Dakikalık Demo (2 Tarak Limitli)"
+                        className="flex-1 py-2 px-1.5 rounded bg-[#EE6C4D]/20 hover:bg-[#EE6C4D]/35 border border-[#EE6C4D]/50 text-[#FFD8CC] font-mono cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        15dk Demo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingUser({
+                            ...editingUser,
+                            role:
+                              editingUser.role === 'super_admin' || editingUser.role === 'admin'
+                                ? 'starter'
+                                : editingUser.role,
+                            plan: 'demo',
+                            status: 'active',
+                            expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+                          })
+                        }
+                        title="7 Günlük Demo Hesabı (2 Tarak Limitli)"
+                        className="flex-1 py-2 px-1.5 rounded bg-[#1D2432] hover:bg-[#293241] border border-[#324056] text-[#98C1D9] font-mono cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        7g Demo
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -759,6 +875,15 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {editingUser.plan === 'demo' && (
+                  <div className="p-2.5 rounded-lg bg-amber-950/40 border border-amber-700/60 text-amber-200 text-xs flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>
+                      Demo paketi atanan hesaplarda en fazla <strong>2 tarak</strong> aktif edilebilir.
+                    </span>
+                  </div>
+                )}
 
                 <div>
                   <div className="text-xs text-[#A7B7CC] mb-2">Modül İzin Anahtarları</div>
@@ -870,9 +995,16 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                   </select>
                   <select
                     value={invitePlan}
-                    onChange={(e) => setInvitePlan(e.target.value as PlanTier)}
+                    onChange={(e) => {
+                      const nextPlan = e.target.value as PlanTier;
+                      setInvitePlan(nextPlan);
+                      if (nextPlan === 'demo' && inviteDays > 30) {
+                        setInviteDays(7);
+                      }
+                    }}
                     className="bg-[#151B26] border border-[#324056] rounded-lg px-2.5 py-2 text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
                   >
+                    <option value="demo">Demo (2 Tarak Limitli)</option>
                     <option value="pro">Profesyonel 3D</option>
                     <option value="atolye">Atölye</option>
                     <option value="kurumsal">Kurumsal</option>
@@ -883,6 +1015,9 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                   onChange={(e) => setInviteDays(Number(e.target.value))}
                   className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-2.5 py-2 text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
                 >
+                  <option value={0.0104167}>15 Dakikalık Demo</option>
+                  <option value={1}>1 Günlük Süre</option>
+                  <option value={7}>7 Günlük Demo / Deneme</option>
                   <option value={30}>30 Günlük Lisans</option>
                   <option value={90}>90 Günlük Lisans</option>
                   <option value={365}>1 Yıllık Lisans</option>
@@ -958,7 +1093,275 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
         </div>
       )}
 
-      {/* SECTION 2: GMAIL MAIL INFRASTRUCTURE CENTER */}
+      {/* SECTION 2: SUPPORT TICKETS & SUPER ADMIN REPLIES */}
+      {section === 'support' && (
+        !isSuperAdminAccount ? (
+          <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-8 max-w-xl mx-auto text-center space-y-2 text-xs">
+            <ShieldCheck className="w-8 h-8 text-[#98C1D9] mx-auto" />
+            <div className="text-sm font-bold text-[#F1F5F9]">Süper Yönetici Yetkisi Gerekli</div>
+            <p className="text-[#A7B7CC]">
+              Gelen destek ve iletişim mesajlarını görüntüleme ve yanıtlama yetkisi yalnızca süper yönetici hesabına (msafakkus@gmail.com) tanımlıdır.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+            {/* Ticket List */}
+            <div className="xl:col-span-5 bg-[#1D2432] border border-[#324056] rounded-xl overflow-hidden">
+              <div className="p-4 border-b border-[#253042] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-[#F1F5F9] flex items-center gap-2">
+                    <LifeBuoy className="w-4 h-4 text-[#98C1D9]" />
+                    <span>Gelen Destek Mesajları ({supportTickets.length})</span>
+                  </h2>
+                  {openSupportCount > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-[#EE6C4D]/20 border border-[#EE6C4D]/50 text-[#FFD8CC] font-mono text-[11px] font-semibold">
+                      {openSupportCount} Açık
+                    </span>
+                  )}
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#7C90AA] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={supportSearch}
+                    onChange={(e) => setSupportSearch(e.target.value)}
+                    placeholder="Konu, ad, e-posta veya firma ara..."
+                    className="w-full bg-[#151B26] border border-[#324056] rounded-lg pl-8 pr-3 py-1.5 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  {(
+                    [
+                      ['all', 'Tümü'],
+                      ['open', 'Yanıt Bekliyor'],
+                      ['answered', 'Yanıtlandı'],
+                      ['closed', 'Çözüldü'],
+                    ] as const
+                  ).map(([st, lbl]) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setSupportFilter(st)}
+                      className={`px-2.5 py-1 rounded-md border font-semibold cursor-pointer transition-colors ${
+                        supportFilter === st
+                          ? 'bg-[#3D5A80] border-[#98C1D9]/40 text-[#E0FBFC]'
+                          : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-[#F1F5F9]'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="divide-y divide-[#253042] max-h-[540px] overflow-y-auto">
+                {filteredSupportTickets.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-[#7C90AA]">
+                    Seçili filtrede destek mesajı bulunmuyor.
+                  </div>
+                ) : (
+                  filteredSupportTickets.map((t) => {
+                    const selected = activeTicket?.id === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTicketId(t.id);
+                          setReplyDraft('');
+                        }}
+                        className={`w-full text-left p-3.5 space-y-1.5 transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-[#293241] border-l-2 border-[#EE6C4D]'
+                            : 'hover:bg-[#293241]/50'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2 text-xs">
+                          <span className="font-bold text-[#F1F5F9] line-clamp-1">{t.subject}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold shrink-0 border ${
+                              t.status === 'open'
+                                ? 'bg-amber-950/70 text-amber-300 border-amber-700/70'
+                                : t.status === 'answered'
+                                ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/70'
+                                : 'bg-[#151B26] text-[#A7B7CC] border-[#324056]'
+                            }`}
+                          >
+                            {SUPPORT_STATUS_LABELS[t.status]}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#98C1D9] flex items-center justify-between gap-2">
+                          <span className="truncate">
+                            {t.name} ({t.email})
+                          </span>
+                          <span className="font-mono text-[#7C90AA] shrink-0">
+                            {t.source === 'landing' ? 'Ana Sayfa' : t.source === 'settings' ? 'Ayarlar' : 'Portal'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#A7B7CC] line-clamp-2">{t.message}</p>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Active Ticket Detail & Super Admin Reply */}
+            <div className="xl:col-span-7 bg-[#1D2432] border border-[#324056] rounded-xl p-5 space-y-4">
+              {!activeTicket ? (
+                <div className="py-16 text-center text-xs text-[#7C90AA]">
+                  Detaylarını görmek ve yanıtlamak için soldan bir destek mesajı seçin.
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#253042]">
+                    <div>
+                      <div className="text-[11px] font-mono text-[#98C1D9] font-semibold">
+                        {SUPPORT_CATEGORY_LABELS[activeTicket.category]} ·{' '}
+                        {new Date(activeTicket.createdAt).toLocaleString('tr-TR')}
+                      </div>
+                      <h3 className="text-base font-bold text-[#F1F5F9] mt-1">
+                        {activeTicket.subject}
+                      </h3>
+                      <div className="text-xs text-[#A7B7CC] mt-1">
+                        Gönderen: <strong className="text-[#F1F5F9]">{activeTicket.name}</strong> ·{' '}
+                        <span className="font-mono text-[#E0FBFC]">{activeTicket.email}</span>
+                        {activeTicket.company ? ` · ${activeTicket.company}` : ''}
+                        {activeTicket.phone ? ` · ${activeTicket.phone}` : ''}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={activeTicket.status}
+                        onChange={(e) =>
+                          updateSupportTicketStatus(
+                            activeTicket.id,
+                            e.target.value as SupportTicketStatus
+                          ).then(() => showToast('Talep durumu güncellendi.'))
+                        }
+                        className="h-8 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-xs text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
+                      >
+                        <option value="open">Yanıt Bekliyor</option>
+                        <option value="answered">Yanıtlandı</option>
+                        <option value="closed">Çözüldü / Kapatıldı</option>
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMailTo(activeTicket.email);
+                          setMailTemplateType('custom');
+                          setMailSubject(`Ynt: ${activeTicket.subject}`);
+                          setMailBody(
+                            `Merhaba ${activeTicket.name},\n\n"${activeTicket.subject}" konulu talebiniz için yanıtımız:\n\n${replyDraft || activeTicket.adminReply || ''}\n\nSaygılarımızla,\nWARPKNITT Yönetimi`
+                          );
+                          setSection('gmail');
+                        }}
+                        className="h-8 px-2.5 rounded-lg bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-xs text-[#98C1D9] hover:text-[#F1F5F9] inline-flex items-center gap-1.5 cursor-pointer"
+                        title="Gmail ile de e-posta gönder"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Gmail</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          deleteSupportTicket(activeTicket.id).then(() => {
+                            setSelectedTicketId(null);
+                            showToast('Destek kaydı silindi.');
+                          })
+                        }
+                        className="w-8 h-8 rounded-lg bg-rose-950/60 hover:bg-rose-900 border border-rose-800/70 text-rose-300 flex items-center justify-center cursor-pointer"
+                        title="Talebi Sil"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Original User Message */}
+                  <div className="p-4 rounded-xl bg-[#151B26] border border-[#324056] space-y-1.5 text-xs">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#98C1D9]">
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>Kullanıcı Mesajı</span>
+                    </div>
+                    <p className="text-[#F1F5F9] whitespace-pre-wrap leading-relaxed">
+                      {activeTicket.message}
+                    </p>
+                  </div>
+
+                  {/* Replies Thread */}
+                  {Array.isArray(activeTicket.replies) && activeTicket.replies.length > 0 && (
+                    <div className="space-y-2 max-h-56 overflow-y-auto">
+                      {activeTicket.replies.map((rep) => (
+                        <div
+                          key={rep.id}
+                          className="p-3.5 rounded-xl bg-[#293241] border border-[#3D5A80]/70 space-y-1 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-[#E0FBFC]">
+                              {rep.senderName} ({rep.senderEmail})
+                            </span>
+                            <span className="font-mono text-[#7C90AA]">
+                              {new Date(rep.createdAt).toLocaleString('tr-TR')}
+                            </span>
+                          </div>
+                          <p className="text-[#F1F5F9] whitespace-pre-wrap leading-relaxed">
+                            {rep.message}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Super Admin Reply Composer */}
+                  <div className="pt-2 border-t border-[#253042] space-y-3">
+                    <label className="block text-xs font-semibold text-[#A7B7CC]">
+                      Süper Yönetici Yanıtı Yaz
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={replyDraft}
+                      onChange={(e) => setReplyDraft(e.target.value)}
+                      placeholder="Kullanıcıya doğrudan hesap içi destek yanıtı yazın..."
+                      className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg p-3 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none resize-none"
+                    />
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={sendingReply}
+                        onClick={() => handleSendSupportReply('closed')}
+                        className="h-9 px-3.5 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-xs font-semibold text-[#E0FBFC] cursor-pointer transition-colors"
+                      >
+                        Yanıtla ve Çözüldü İşaretle
+                      </button>
+                      <button
+                        type="button"
+                        disabled={sendingReply}
+                        onClick={() => handleSendSupportReply('answered')}
+                        className="h-9 px-4 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        {sendingReply ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" />
+                        )}
+                        <span>Yanıtı Gönder</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )
+      )}
+
+      {/* SECTION 3: GMAIL MAIL INFRASTRUCTURE CENTER */}
       {section === 'gmail' && (
         <div className="space-y-5">
           {!gmailToken ? (

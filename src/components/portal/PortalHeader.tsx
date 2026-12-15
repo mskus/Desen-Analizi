@@ -33,6 +33,18 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
 
   const isMemberSignedIn = Boolean(userProfile);
 
+  const handleContactJump = () => {
+    setMobileMenuOpen(false);
+    if (activeView !== 'landing') {
+      onNavigate('landing');
+      window.setTimeout(() => {
+        document.getElementById('iletisim')?.scrollIntoView({ behavior: 'smooth' });
+      }, 120);
+    } else {
+      document.getElementById('iletisim')?.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
   return (
     <header className="sticky top-0 z-40 bg-[#293241]/95 backdrop-blur-md border-b border-[#324056]">
       <div className="max-w-7xl mx-auto px-3 sm:px-5 h-12 flex items-center justify-between gap-3">
@@ -51,7 +63,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
           <span className="tracking-wide">WARPKNITT</span>
         </button>
 
-        {/* Center: Clean CAD Menu Navigation */}
+        {/* Center: Clean Textile Portal Navigation */}
         <nav className="hidden md:flex items-center gap-0.5" aria-label="Portal menüsü">
           {navItems.map((item) => {
             const active = activeView === item.id;
@@ -70,6 +82,13 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={handleContactJump}
+            className="h-8 px-3 rounded-md text-xs font-semibold text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#323E52] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            İletişim
+          </button>
           {userProfile && (userProfile.role === 'super_admin' || userProfile.role === 'admin') && (
             <>
               <span className="h-4 w-px bg-[#324056] mx-1" aria-hidden="true" />
@@ -85,7 +104,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
           )}
         </nav>
 
-        {/* Right: Member Sign-in + Demo / CAD action */}
+        {/* Right: Member Sign-in + Demo / Workspace action */}
         <div className="flex items-center gap-1.5 shrink-0">
           {canEnterCad && (
             <button
@@ -96,7 +115,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
               <span className="tabular-nums">
                 {isDemoActive && demoRemainingLabel
                   ? `Demo (${demoRemainingLabel})`
-                  : 'CAD Çalışma Alanı'}
+                  : 'Tasarım Stüdyosu'}
               </span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
@@ -172,6 +191,13 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
               {item.label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={handleContactJump}
+            className="w-full text-left px-3.5 py-2.5 rounded-lg text-sm font-semibold text-[#A7B7CC] hover:bg-[#293241] hover:text-[#F1F5F9] transition-colors"
+          >
+            İletişim &amp; Destek
+          </button>
           <div className="pt-2.5 border-t border-[#324056] grid grid-cols-2 gap-2">
             {canEnterCad ? (
               <button

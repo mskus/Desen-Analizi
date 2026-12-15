@@ -66,6 +66,7 @@ import {
   SOFT_YARN_SWATCHES,
   hasHarshYarnColors,
 } from '../utils/yarnColors';
+import { getActiveCanvasColorHex, isActiveThemeLight } from '../utils/themePalettes';
 
 interface SimulationTabProps {
   pattern: PatternData;
@@ -239,6 +240,17 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
   const [binaryThreadingInput, setBinaryThreadingInput] = useState<string>('');
   const [paperTheme] = useState<'dark' | 'white'>('dark');
+  const [themeVersion, setThemeVersion] = useState(0);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const obs = new MutationObserver(() => setThemeVersion((v) => v + 1));
+    obs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-wk-theme', 'data-wk-mode'],
+    });
+    return () => obs.disconnect();
+  }, []);
 
   const [internalShowStepNumbers, setInternalShowStepNumbers] = useState<boolean>(
     simPrefs?.showStepNumbers ?? true
@@ -1196,11 +1208,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     const gbMap = overrideGuideBars || guideBarsState || pattern.guideBars;
+    const isLight = isActiveThemeLight();
 
-    const bgGradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    bgGradient.addColorStop(0, '#0a0f1e');
-    bgGradient.addColorStop(1, '#05070d');
-    ctx.fillStyle = bgGradient;
+    ctx.fillStyle = getActiveCanvasColorHex();
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const activeAndVisibleBars = isolateActiveBar
@@ -1220,9 +1230,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     }
 
     // Draw needle numbers & Dolu/Boş threading indicator dots on Fabric Simulation
-    drawNeedleHeaderAndThreadingDots(ctx, gbMap, activeAndVisibleBars, false);
+    drawNeedleHeaderAndThreadingDots(ctx, gbMap, activeAndVisibleBars, isLight);
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.08)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let n = 0; n < totalNeedles; n++) {
@@ -1477,10 +1487,11 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     ctx.clearRect(0, 0, overlay.width, overlay.height);
     if (activeAndVisibleBars.length === 0) return;
 
-    drawNeedleHeaderAndThreadingDots(ctx, gbMap, activeAndVisibleBars, false);
+    const isLight = isActiveThemeLight();
+    drawNeedleHeaderAndThreadingDots(ctx, gbMap, activeAndVisibleBars, isLight);
 
     ctx.font = 'bold 10px "JetBrains Mono", monospace';
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = isLight ? '#475569' : '#94a3b8';
     for (let c = 0; c < totalCourses; c += 2) {
       const cy = startY + c * coursePitch + coursePitch / 2;
       ctx.textAlign = 'right';
@@ -1631,6 +1642,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     coursePitch,
     webgpuReady,
     webgpuSupport.supported,
+    themeVersion,
   ]);
 
   // Format PNG/PDF Filename: "[Numune İsmi] [İğneSayısı]İ [May]M.(png|pdf)" (Örn: "Mavi Numune 54İ 6,54M.pdf")
@@ -2790,39 +2802,15 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         )}
       </div>
 
-      {/* 5. 2D Kumaş Render Engine, Zoom & Display Checkboxes */}
+      {/* 5. 2D Kumaş Zoom & Display Checkboxes */}
       {!hasCustomViewport && (
         <div className="p-3 space-y-2.5 text-xs">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-[#A7B7CC]">
-              Kumaş Motoru &amp; Görünüm
+              Kumaş Görünümü
             </span>
             <span className="text-[11px] font-mono text-[#7C90AA] tabular-nums">
               {totalCourses}K · {totalNeedles}İ
-            </span>
-          </div>
-
-          {/* Pure GPU Engine Indicator (WebGPU primary / WebGL2 GPU secondary) */}
-          <div
-            title={
-              webgpuDrawInfo.active
-                ? `${activeGpuBackend === 'webgpu' ? 'WebGPU' : 'WebGL2 GPU'} aktif (${webgpuSupport.adapterName}) · ${webgpuDrawInfo.segmentCount.toLocaleString('tr-TR')} segment · ${webgpuDrawInfo.drawMs.toFixed(1)} ms`
-                : `GPU Motoru (${webgpuSupport.adapterName})`
-            }
-            className="px-2.5 py-1.5 rounded-lg border border-[#324056] bg-[#151B26] text-[11px] font-mono text-[#E0FBFC] flex items-center justify-between gap-2"
-          >
-            <span className="flex items-center gap-1.5 min-w-0 truncate">
-              <Cpu className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
-              <span className="truncate font-semibold">
-                {activeGpuBackend === 'webgpu'
-                  ? 'WebGPU 2D'
-                  : activeGpuBackend === 'webgl2'
-                  ? 'WebGL2 GPU'
-                  : 'GPU Motoru'}
-              </span>
-            </span>
-            <span className="text-emerald-400 tabular-nums shrink-0">
-              {webgpuDrawInfo.active ? `${webgpuDrawInfo.drawMs.toFixed(1)} ms` : 'Aktif'}
             </span>
           </div>
 
@@ -3158,7 +3146,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
           {hasCustomViewport ? (
             customViewport
           ) : (
-            <div className="bg-[#1D2432] border border-[#324056] rounded-xl overflow-hidden">
+            <div className="overflow-hidden bg-transparent">
               <div
                 ref={fabricContainerRef}
                 onTouchStart={handleTouchStart}
@@ -3172,7 +3160,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                     setZoom((prev) => Math.max(0.2, Math.min(2.5, Math.round((prev + delta) * 100) / 100)));
                   }
                 }}
-                className={`px-1 py-1 overflow-auto bg-[#10151F] flex justify-center touch-pan-x touch-pan-y ${
+                className={`px-1 py-1 overflow-auto bg-transparent flex justify-center touch-pan-x touch-pan-y ${
                   isFullscreen || externalFs
                     ? 'h-[calc(100vh-58px)] max-h-none'
                     : 'h-[calc(100vh-140px)] lg:h-[calc(100vh-58px)] min-h-[440px]'
@@ -3199,7 +3187,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                       ref={fabricCanvasRef}
                       width={fabricCanvasWidth}
                       height={canvasHeight}
-                      className={`rounded border border-[#253042] bg-[#0d131f] block ${
+                      className={`bg-transparent block ${
                         webgpuDrawInfo.active ? 'opacity-0 pointer-events-none' : 'opacity-100'
                       }`}
                     />
@@ -3211,7 +3199,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                             width: `${fabricCanvasWidth}px`,
                             height: `${canvasHeight}px`,
                           }}
-                          className={`absolute inset-0 rounded border border-[#253042] bg-[#0b101b] block ${
+                          className={`absolute inset-0 bg-transparent block ${
                             webgpuDrawInfo.active ? 'opacity-100' : 'opacity-0 pointer-events-none'
                           }`}
                         />

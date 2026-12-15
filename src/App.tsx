@@ -33,11 +33,11 @@ import {
   savePatternToCloud,
   deletePatternFromCloud,
   subscribeToCloudPatterns,
-  seedDefaultPatternsIfNeeded,
   getCachedPatterns,
   getDeletedPatternIds,
   sortPatternsBySaveTime,
   normalizePatternData,
+  PatternSyncUserContext,
 } from './services/patternSyncService';
 import {
   logSiteVisit,
@@ -66,6 +66,7 @@ import {
   ensureUserProfile,
   isProfileAdmin,
   isProfileCadActive,
+  isSuperAdminEmail,
   signOutAccount,
   subscribeToAuthState,
   subscribeToUserProfile,
@@ -84,6 +85,12 @@ import {
   saveUserWorkspaceToCloud,
 } from './services/userWorkspaceService';
 import { detectGpuCapability } from './components/gpu/gpuUtils';
+import {
+  applyUiAppearanceToDocument,
+  loadLocalUiAppearance,
+  saveLocalUiAppearance,
+  UiAppearancePrefs,
+} from './utils/themePalettes';
 import { Check, AlertCircle } from 'lucide-react';
 
 const MachineSettingsTab = lazy(() =>
@@ -101,6 +108,9 @@ const PatternTableTab = lazy(() =>
 const LibraryTab = lazy(() =>
   import('./components/LibraryTab').then((m) => ({ default: m.LibraryTab }))
 );
+const SettingsTab = lazy(() =>
+  import('./components/SettingsTab').then((m) => ({ default: m.SettingsTab }))
+);
 const AccessLogsTab = lazy(() =>
   import('./components/AccessLogsTab').then((m) => ({ default: m.AccessLogsTab }))
 );
@@ -115,6 +125,11 @@ const SafetySettingsModal = lazy(() =>
 );
 const SavePatternModal = lazy(() =>
   import('./components/SavePatternModal').then((m) => ({ default: m.SavePatternModal }))
+);
+const PatternVersionHistoryModal = lazy(() =>
+  import('./components/PatternVersionHistoryModal').then((m) => ({
+    default: m.PatternVersionHistoryModal,
+  }))
 );
 
 const TabLoadingFallback = () => (
@@ -135,6 +150,7 @@ const TAB_LABELS: Record<ActiveTab, string> = {
   library: 'Kütüphane',
   analysis: 'Analiz',
   table: 'Tablo',
+  settings: 'Ayarlar',
   logs: 'Loglar',
   admin: 'Yönetici Paneli',
 };
@@ -144,6 +160,30 @@ function formatCountdown(ms: number): string {
   const min = Math.floor(totalSec / 60);
   const sec = totalSec % 60;
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
+const GUIDE_BAR_ORDER: GuideBarId[] = ['GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6'];
+
+function clampPatternToMaxGuideBars(pattern: PatternData, maxActiveBars = 2): PatternData {
+  if (!pattern?.guideBars || maxActiveBars <= 0) return pattern;
+  let activeCount = 0;
+  let changed = false;
+  const nextBars = { ...pattern.guideBars } as Record<GuideBarId, GuideBarConfig>;
+
+  for (const id of GUIDE_BAR_ORDER) {
+    const bar = nextBars[id];
+    if (!bar) continue;
+    if (bar.active) {
+      if (activeCount < maxActiveBars) {
+        activeCount += 1;
+      } else {
+        nextBars[id] = { ...bar, active: false };
+        changed = true;
+      }
+    }
+  }
+
+  return changed ? { ...pattern, guideBars: nextBars } : pattern;
 }
 
 export default function App() {
@@ -176,14 +216,8 @@ export default function App() {
   // Layer A: Shared In-Memory Workspace State (survives ALL screen/tab switches; ZERO automatic persistent saves!)
   const [activeTab, setActiveTab] = useState<ActiveTab>('simulation');
 
-  const [customPatterns, setCustomPatterns] = useState<PatternData[]>(() => {
-    const cached = getCachedPatterns();
-    if (cached && cached.length > 0) return cached;
-    return [];
-  });
-  const [deletedPatternIds, setDeletedPatternIds] = useState<string[]>(() =>
-    getDeletedPatternIds()
-  );
+  const [customPatterns, setCustomPatterns] = useState<PatternData[]>([]);
+  const [deletedPatternIds, setDeletedPatternIds] = useState<string[]>([]);
 
   const [currentPattern, setCurrentPattern] = useState<PatternData>(() => patternLibrary[0]);
 
@@ -193,6 +227,7 @@ export default function App() {
   const [modalMode, setModalMode] = useState<'export' | 'import' | null>(null);
   const [isSafetyModalOpen, setIsSafetyModalOpen] = useState<boolean>(false);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState<boolean>(false);
+  const [versionHistoryPattern, setVersionHistoryPattern] = useState<PatternData | null>(null);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [shareLoadedNotice, setShareLoadedNotice] = useState<string | null>(null);
   const [guardNotice, setGuardNotice] = useState<string | null>(null);
@@ -209,6 +244,18 @@ export default function App() {
     ...DEFAULT_MACHINE_PREFS,
     selectedPlannerGbs: [...DEFAULT_MACHINE_PREFS.selectedPlannerGbs],
   }));
+  const [uiAppearance, setUiAppearance] = useState<UiAppearancePrefs>(() =>
+    loadLocalUiAppearance()
+  );
+
+  useEffect(() => {
+    applyUiAppearanceToDocument(uiAppearance);
+    saveLocalUiAppearance(uiAppearance);
+  }, [uiAppearance]);
+
+  const handleChangeUiAppearance = useCallback((partial: Partial<UiAppearancePrefs>) => {
+    setUiAppearance((prev) => ({ ...prev, ...partial }));
+  }, []);
 
   // Layer B: Explicit Manual Save Tracking (ZERO debounce / ZERO auto-save / ZERO pagehide flush)
   const [saveStatus, setSaveStatus] = useState<SaveSyncStatus>('idle');
@@ -232,7 +279,6 @@ export default function App() {
     }));
   }, []);
 
-  const hasCheckedSeedRef = useRef(false);
   const handledShareIdRef = useRef<string | null>(null);
   const didMountTabRef = useRef(false);
   const currentPatternRef = useRef(currentPattern);
@@ -247,6 +293,15 @@ export default function App() {
   );
 
   const isAdmin = useMemo(() => isProfileAdmin(userProfile), [userProfile]);
+  const isSuperAdmin = useMemo(
+    () =>
+      Boolean(
+        isAdmin &&
+          (userProfile?.role === 'super_admin' ||
+            isSuperAdminEmail(userProfile?.email || firebaseUser?.email))
+      ),
+    [isAdmin, userProfile?.role, userProfile?.email, firebaseUser?.email]
+  );
   const isMemberActive = useMemo(() => isProfileCadActive(userProfile), [userProfile]);
   const isDemoActive = useMemo(
     () =>
@@ -258,8 +313,38 @@ export default function App() {
       !demoExpired,
     [authDemoUser, isMemberActive, demoSession, demoRemainingMs, demoExpired]
   );
+  const isDemoConstrained = !isAdmin && (isDemoActive || userProfile?.plan === 'demo');
+  const patternUserCtx = useMemo<PatternSyncUserContext | null>(
+    () =>
+      firebaseUser?.uid
+        ? {
+            uid: firebaseUser.uid,
+            email: firebaseUser.email || userProfile?.email || '',
+            isSuperAdmin,
+          }
+        : null,
+    [firebaseUser?.uid, firebaseUser?.email, userProfile?.email, isSuperAdmin]
+  );
   const canAccessCad = isMemberActive || isDemoActive;
   const canUse3D = isAdmin || isDemoActive || Boolean(userProfile?.permissions?.canUse3D);
+
+  // Scope cached patterns and hidden IDs strictly to the signed-in account
+  useEffect(() => {
+    const uid = firebaseUser?.uid;
+    if (!uid) {
+      setCustomPatterns([]);
+      setDeletedPatternIds([]);
+      return;
+    }
+    setCustomPatterns(getCachedPatterns(uid) || []);
+    setDeletedPatternIds(getDeletedPatternIds(uid));
+  }, [firebaseUser?.uid]);
+
+  // Enforce max 2 active guide bars whenever a demo account is active
+  useEffect(() => {
+    if (!isDemoConstrained) return;
+    setCurrentPattern((prev) => clampPatternToMaxGuideBars(prev, 2));
+  }, [isDemoConstrained]);
 
   const showGuardToast = useCallback((msg: string) => {
     setGuardNotice(msg);
@@ -369,6 +454,7 @@ export default function App() {
       pattern: PatternData;
       simulation: SimulationWorkspacePrefs;
       machinePrefs: MachineWorkspacePrefs;
+      uiAppearance: UiAppearancePrefs;
     }) => {
       const { thumbnail: _thumb, ...patternWithoutThumb } = params.pattern;
       return JSON.stringify({
@@ -377,6 +463,7 @@ export default function App() {
         pattern: patternWithoutThumb,
         simulation: params.simulation,
         machinePrefs: params.machinePrefs,
+        uiAppearance: params.uiAppearance,
       });
     },
     []
@@ -389,8 +476,9 @@ export default function App() {
         pattern: currentPattern,
         simulation: simPrefs,
         machinePrefs,
+        uiAppearance,
       }),
-    [computeWorkspaceStateHash, fabricWidthCm, currentPattern, simPrefs, machinePrefs]
+    [computeWorkspaceStateHash, fabricWidthCm, currentPattern, simPrefs, machinePrefs, uiAppearance]
   );
 
   // Initialize clean baseline hash once on first mount
@@ -422,20 +510,40 @@ export default function App() {
       .then((ws) => {
         if (cancelled) return;
         if (ws) {
-          const restoredPattern =
+          const rawSnapshot =
             ws.currentPatternSnapshot &&
             Array.isArray(ws.currentPatternSnapshot.rows) &&
             ws.currentPatternSnapshot.rows.length > 0
               ? ws.currentPatternSnapshot
-              : currentPatternRef.current;
+              : null;
+
+          const restoredPattern = rawSnapshot
+            ? isDemoConstrained
+              ? clampPatternToMaxGuideBars(rawSnapshot, 2)
+              : rawSnapshot
+            : currentPatternRef.current;
 
           setActiveTab(ws.activeTab);
           setFabricWidthCm(ws.fabricWidthCm);
           setSimPrefs(ws.simulation);
           setMachinePrefs(ws.machinePrefs);
-          if (ws.currentPatternSnapshot && ws.currentPatternSnapshot.rows?.length > 0) {
-            setCurrentPattern(ws.currentPatternSnapshot);
-            setHistory([ws.currentPatternSnapshot.rows]);
+
+          let nextAppearance: UiAppearancePrefs = loadLocalUiAppearance();
+          if (ws.uiTheme || ws.uiScale || typeof ws.highContrastBorders === 'boolean') {
+            nextAppearance = {
+              theme: ws.uiTheme || nextAppearance.theme,
+              scale: ws.uiScale || nextAppearance.scale,
+              highContrastBorders:
+                typeof ws.highContrastBorders === 'boolean'
+                  ? ws.highContrastBorders
+                  : nextAppearance.highContrastBorders,
+            };
+            setUiAppearance(nextAppearance);
+          }
+
+          if (rawSnapshot) {
+            setCurrentPattern(restoredPattern);
+            setHistory([restoredPattern.rows]);
             setHistoryIndex(0);
           }
 
@@ -444,6 +552,7 @@ export default function App() {
             pattern: restoredPattern,
             simulation: ws.simulation,
             machinePrefs: ws.machinePrefs,
+            uiAppearance: nextAppearance,
           });
           setSavedBaselineHash(baseline);
           setSaveStatus('saved');
@@ -470,9 +579,12 @@ export default function App() {
       currentPatternSnapshot: currentPattern,
       simulation: simPrefs,
       machinePrefs,
+      uiTheme: uiAppearance.theme,
+      uiScale: uiAppearance.scale,
+      highContrastBorders: uiAppearance.highContrastBorders,
       updatedAt: new Date().toISOString(),
     }),
-    [activeTab, fabricWidthCm, currentPattern, simPrefs, machinePrefs]
+    [activeTab, fabricWidthCm, currentPattern, simPrefs, machinePrefs, uiAppearance]
   );
 
   // Explicit Manual Save ONLY — invoked strictly when the user clicks the KAYDET button!
@@ -490,6 +602,7 @@ export default function App() {
       pattern: currentPattern,
       simulation: state.simulation,
       machinePrefs: state.machinePrefs,
+      uiAppearance,
     });
 
     try {
@@ -509,6 +622,7 @@ export default function App() {
     buildWorkspacePayload,
     computeWorkspaceStateHash,
     currentPattern,
+    uiAppearance,
     showGuardToast,
   ]);
 
@@ -745,27 +859,21 @@ export default function App() {
     }).catch(() => {});
   }, [activeTab, inCadWorkspace, canAccessCad]);
 
-  // Real-time synchronization of preserved cloud patterns (reads work in both Member & Demo mode!)
+  // Real-time synchronization of per-account cloud patterns (super_admin sees all accounts and claims legacy patterns)
   useEffect(() => {
-    if (!inCadWorkspace || !canAccessCad) return;
+    if (!inCadWorkspace || !canAccessCad || !patternUserCtx) return;
     setIsSyncing(true);
 
-    const unsub = subscribeToCloudPatterns((cloudPatterns, syncedDeletedIds) => {
+    const unsub = subscribeToCloudPatterns(patternUserCtx, (cloudPatterns, syncedDeletedIds) => {
       setIsSyncing(false);
       setDeletedPatternIds(syncedDeletedIds);
       setCustomPatterns(cloudPatterns);
-      if (!hasCheckedSeedRef.current && isMemberActive) {
-        hasCheckedSeedRef.current = true;
-        if (cloudPatterns.length === 0 && syncedDeletedIds.length === 0) {
-          seedDefaultPatternsIfNeeded(patternLibrary).catch(() => {});
-        }
-      }
     });
 
     return () => {
       unsub();
     };
-  }, [inCadWorkspace, canAccessCad, isMemberActive]);
+  }, [inCadWorkspace, canAccessCad, patternUserCtx]);
 
   const allPatterns = useMemo(() => {
     const deletedIdSet = new Set(deletedPatternIds);
@@ -778,7 +886,8 @@ export default function App() {
 
   const applySelectedPattern = useCallback(
     (pattern: PatternData, switchToSimulation: boolean, shouldLogOpen = false) => {
-      const safePat = normalizePatternData(pattern) || patternLibrary[0];
+      const normalized = normalizePatternData(pattern) || patternLibrary[0];
+      const safePat = isDemoConstrained ? clampPatternToMaxGuideBars(normalized, 2) : normalized;
       setCurrentPattern(safePat);
       setHistory([safePat.rows]);
       setHistoryIndex(0);
@@ -802,7 +911,7 @@ export default function App() {
         }).catch(() => {});
       }
     },
-    []
+    [isDemoConstrained]
   );
 
   // Handle shared pattern URL params (?patId=xxx&stoken=yyy)
@@ -847,29 +956,44 @@ export default function App() {
     setIsSaveModalOpen(true);
   };
 
-  const handleSavePatternToLibrary = (newPattern: PatternData) => {
+  const handleSavePatternToLibrary = (newPattern: PatternData, versionNote?: string) => {
     if (isDemoActive || !userProfile?.permissions?.canSavePatterns) {
       showGuardToast('Bulut desen kaydetme yetkiniz bulunmuyor.');
       return;
     }
     const isUpdate = allPatterns.some((p) => p.id === newPattern.id);
-    setCurrentPattern(newPattern);
-    setDeletedPatternIds((prev) => prev.filter((id) => id !== newPattern.id));
+    const preparedPattern = isDemoConstrained
+      ? clampPatternToMaxGuideBars(newPattern, 2)
+      : newPattern;
+
+    setCurrentPattern(preparedPattern);
+    setDeletedPatternIds((prev) => prev.filter((id) => id !== preparedPattern.id));
     setCustomPatterns((prev) =>
-      sortPatternsBySaveTime([newPattern, ...prev.filter((p) => p.id !== newPattern.id)])
+      sortPatternsBySaveTime([preparedPattern, ...prev.filter((p) => p.id !== preparedPattern.id)])
     );
     setIsSyncing(true);
-    savePatternToCloud(newPattern)
-      .catch((err) => console.error('Cloud save error:', err))
+    savePatternToCloud(preparedPattern, patternUserCtx, { versionNote })
+      .then((savedPat) => {
+        setCurrentPattern((curr) => (curr.id === savedPat.id ? savedPat : curr));
+        setCustomPatterns((prev) =>
+          sortPatternsBySaveTime([savedPat, ...prev.filter((p) => p.id !== savedPat.id)])
+        );
+      })
+      .catch((err) => {
+        console.error('Cloud save error:', err);
+        showGuardToast('Desen buluta kaydedilemedi. Yetkilerinizi kontrol edin.');
+      })
       .finally(() => setIsSyncing(false));
 
-    const repeatCols = (newPattern.safety?.maxAllowedNeedleNumber ?? 15) + 1;
+    const repeatCols = (preparedPattern.safety?.maxAllowedNeedleNumber ?? 15) + 1;
     logActivityEvent({
       type: 'pattern_saved',
       actionTitle: isUpdate ? 'Desen Güncellendi' : 'Yeni Desen Kaydedildi',
-      details: `Kategori: ${newPattern.category || 'Genel'} · ${newPattern.rows.length} kurs · ${repeatCols}İ rapor`,
-      patternId: newPattern.id,
-      patternTitle: newPattern.title,
+      details: `Kategori: ${preparedPattern.category || 'Genel'} · ${preparedPattern.rows.length} kurs · ${repeatCols}İ rapor${
+        versionNote ? ` · Not: ${versionNote}` : ''
+      }`,
+      patternId: preparedPattern.id,
+      patternTitle: preparedPattern.title,
     }).catch(() => {});
   };
 
@@ -889,14 +1013,15 @@ export default function App() {
     if (currentPattern.id === id) {
       const remaining = allPatterns.filter((p) => p.id !== id);
       if (remaining.length > 0) {
-        const nextPat = normalizePatternData(remaining[0]) || remaining[0];
+        const nextNorm = normalizePatternData(remaining[0]) || remaining[0];
+        const nextPat = isDemoConstrained ? clampPatternToMaxGuideBars(nextNorm, 2) : nextNorm;
         setCurrentPattern(nextPat);
         setHistory([nextPat.rows]);
         setHistoryIndex(0);
       }
     }
 
-    deletePatternFromCloud(id).catch((err) => {
+    deletePatternFromCloud(id, patternUserCtx).catch((err) => {
       console.error('Cloud delete error:', err);
     });
 
@@ -957,6 +1082,16 @@ export default function App() {
   };
 
   const handleUpdateGuideBar = (id: GuideBarId, updated: GuideBarConfig) => {
+    if (isDemoConstrained && updated.active) {
+      const otherActiveCount = GUIDE_BAR_ORDER.filter(
+        (barId) =>
+          barId !== id && Boolean(currentPatternRef.current.guideBars?.[barId]?.active)
+      ).length;
+      if (otherActiveCount >= 2) {
+        showGuardToast('Demo hesaplarda en fazla 2 tarak aktif edilebilir.');
+        return;
+      }
+    }
     setCurrentPattern((prev) => ({
       ...prev,
       guideBars: {
@@ -1275,9 +1410,7 @@ export default function App() {
               onChangeFabricWidth={handleChangeFabricWidth}
               machinePrefs={machinePrefs}
               onChangeMachinePrefs={handleChangeMachinePrefs}
-              onNavigateToLogs={() => {
-                if (isAdmin) setActiveTab('admin');
-              }}
+              maxActiveGuideBars={isDemoConstrained ? 2 : 6}
             />
           )}
 
@@ -1316,6 +1449,7 @@ export default function App() {
               fabricWidthCm={fabricWidthCm}
               onChangeFabricWidth={handleChangeFabricWidth}
               canUse3D={canUse3D}
+              maxActiveGuideBars={isDemoConstrained ? 2 : 6}
               simPrefs={simPrefs}
               onChangeSimPrefs={handleChangeSimPrefs}
               onOpenPricing={() => {
@@ -1329,9 +1463,12 @@ export default function App() {
             <LibraryTab
               currentPatternId={currentPattern.id}
               allPatterns={allPatterns}
+              isSuperAdmin={isSuperAdmin}
+              currentUserEmail={firebaseUser?.email || userProfile?.email || ''}
               onSelectPattern={handleSelectPattern}
               onSaveCurrentToLibrary={handleOpenSaveModal}
               onDeletePattern={handleDeleteCustomPattern}
+              onOpenVersionHistory={(pat) => setVersionHistoryPattern(pat)}
             />
           )}
 
@@ -1349,6 +1486,50 @@ export default function App() {
               pattern={currentPattern}
               fabricWidthCm={fabricWidthCm}
               onUpdateTableExtras={handleUpdateTableExtras}
+            />
+          )}
+
+          {activeTab === 'settings' && (
+            <SettingsTab
+              appearance={uiAppearance}
+              onChangeAppearance={handleChangeUiAppearance}
+              userProfile={userProfile}
+              isDemoMode={isDemoActive}
+              isSuperAdmin={isSuperAdmin}
+              demoRemainingLabel={demoCountdownLabel}
+              currentPattern={currentPattern}
+              allPatterns={allPatterns}
+              fabricWidthCm={fabricWidthCm}
+              saveStatus={saveStatus}
+              hasUnsavedChanges={hasUnsavedChanges}
+              onSaveWorkspace={handleManualSaveWorkspace}
+              onSelectPattern={handleSelectPattern}
+              onOpenInEditor={(pat) => {
+                applySelectedPattern(pat, false, true);
+                setActiveTab('editor');
+              }}
+              onSaveCurrentToLibrary={handleOpenSaveModal}
+              onDeletePattern={handleDeleteCustomPattern}
+              onOpenVersionHistory={(pat) => setVersionHistoryPattern(pat)}
+              onOpenExport={() => {
+                if (isDemoActive || !userProfile?.permissions?.canExport) {
+                  showGuardToast(
+                    isDemoActive
+                      ? 'Demo modunda dışa aktarım kapalıdır. Üyelik paketleriyle PDF/CSV/JSON dışa aktarımı açabilirsiniz.'
+                      : 'Hesabınızda dışa aktarım yetkisi bulunmuyor.'
+                  );
+                  return;
+                }
+                setModalMode('export');
+              }}
+              onOpenImport={() => setModalMode('import')}
+              onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
+              onOpenPortal={(view) => {
+                setPortalView(view);
+                setInCadWorkspace(false);
+              }}
+              onNavigateTab={(tab) => setActiveTab(tab)}
+              onLogout={handleManualLogout}
             />
           )}
 
@@ -1385,7 +1566,10 @@ export default function App() {
             mode={modalMode || 'export'}
             currentPattern={currentPattern}
             onImportPattern={(pat) => {
-              const safePat = normalizePatternData(pat) || patternLibrary[0];
+              const normalized = normalizePatternData(pat) || patternLibrary[0];
+              const safePat = isDemoConstrained
+                ? clampPatternToMaxGuideBars(normalized, 2)
+                : normalized;
               setCurrentPattern(safePat);
               setHistory([safePat.rows]);
               setHistoryIndex(0);
@@ -1421,7 +1605,34 @@ export default function App() {
             onClose={() => setIsSaveModalOpen(false)}
             currentPattern={currentPattern}
             allPatterns={allPatterns}
+            currentUserUid={firebaseUser?.uid || ''}
+            currentUserEmail={firebaseUser?.email || userProfile?.email || ''}
+            isSuperAdmin={isSuperAdmin}
             onSavePattern={handleSavePatternToLibrary}
+          />
+        )}
+
+        {versionHistoryPattern && (
+          <PatternVersionHistoryModal
+            isOpen={Boolean(versionHistoryPattern)}
+            onClose={() => setVersionHistoryPattern(null)}
+            pattern={versionHistoryPattern}
+            userCtx={patternUserCtx}
+            canRestore={!isDemoActive && (isSuperAdmin || Boolean(userProfile?.permissions?.canSavePatterns))}
+            onOpenPreview={(snapshot) => applySelectedPattern(snapshot, true, false)}
+            onRestored={(restoredPat) => {
+              const safePat = isDemoConstrained
+                ? clampPatternToMaxGuideBars(restoredPat, 2)
+                : restoredPat;
+              setCurrentPattern(safePat);
+              setHistory([safePat.rows]);
+              setHistoryIndex(0);
+              setCustomPatterns((prev) =>
+                sortPatternsBySaveTime([safePat, ...prev.filter((p) => p.id !== safePat.id)])
+              );
+              setShareLoadedNotice(`"${safePat.title}" v${safePat.version || 1} sürümüne döndürüldü.`);
+              window.setTimeout(() => setShareLoadedNotice(null), 3200);
+            }}
           />
         )}
       </Suspense>
