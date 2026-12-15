@@ -220,14 +220,14 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
   };
 
   return (
-    <section className="bg-[#111827] border border-slate-800 rounded-xl p-3 space-y-3">
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
-        <h2 className="text-sm font-bold text-white">Gerilim Grafiği</h2>
+    <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-3.5 space-y-3">
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#253042]">
+        <h2 className="text-sm font-bold text-[#F1F5F9]">Gerilim Analizi &amp; Devir Duyarlılığı</h2>
 
         <button
           type="button"
           onClick={() => setIsExpanded((prev) => !prev)}
-          className="px-2.5 py-1.5 bg-[#0B0F17] hover:bg-slate-800 text-slate-300 hover:text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer border border-slate-700"
+          className="px-2.5 py-1.5 bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer border border-[#324056]"
         >
           <span>{isExpanded ? 'Gizle' : 'Göster'}</span>
           {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -237,14 +237,14 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
       {isExpanded && (
         <div className="space-y-3">
           {/* Quick KPI + RPM Row */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-            <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800 space-y-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div className="bg-[#151B26] p-3 rounded-lg border border-[#253042] space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                  <Gauge className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <span className="text-[11px] text-[#A7B7CC] flex items-center gap-1">
+                  <Gauge className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
                   <span>Hız</span>
                 </span>
-                <span className="text-xs font-bold text-blue-400 font-mono tabular-nums">
+                <span className="text-xs font-bold text-[#E0FBFC] font-mono tabular-nums">
                   {currentRpm} RPM
                 </span>
               </div>
@@ -256,48 +256,48 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                 value={currentRpm}
                 onChange={(e) => handleRpmChange(parseInt(e.target.value, 10))}
                 aria-label="Makine hızı RPM"
-                className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-blue-500"
+                className="w-full h-2 bg-[#293241] rounded-lg appearance-none cursor-pointer accent-[#98C1D9]"
               />
             </div>
 
-            <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800">
-              <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <div className="bg-[#151B26] p-3 rounded-lg border border-[#253042]">
+              <span className="text-[11px] text-[#A7B7CC] flex items-center gap-1">
+                <Zap className="w-3.5 h-3.5 text-[#EE6C4D] shrink-0" />
                 <span>Pik Yük</span>
               </span>
-              <div className="flex items-baseline gap-1 mt-0.5">
-                <strong className="text-sm font-bold text-amber-300 font-mono tabular-nums">
+              <div className="flex items-baseline gap-1.5 mt-1">
+                <strong className="text-sm font-bold text-[#F1F5F9] font-mono tabular-nums">
                   {metrics.peakTension} cN
                 </strong>
-                <span className="text-[10px] text-slate-500 font-mono">
+                <span className="text-[11px] text-[#7C90AA] font-mono">
                   (K{metrics.peakCourse})
                 </span>
               </div>
             </div>
 
-            <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800">
-              <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                <TrendingUp className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            <div className="bg-[#151B26] p-3 rounded-lg border border-[#253042]">
+              <span className="text-[11px] text-[#A7B7CC] flex items-center gap-1">
+                <TrendingUp className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
                 <span>Ortalama</span>
               </span>
-              <strong className="text-sm font-bold text-cyan-300 font-mono tabular-nums block mt-0.5">
+              <strong className="text-sm font-bold text-[#E0FBFC] font-mono tabular-nums block mt-1">
                 {metrics.avgTension} cN
               </strong>
             </div>
 
-            <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800">
-              <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <div className="bg-[#151B26] p-3 rounded-lg border border-[#253042]">
+              <span className="text-[11px] text-[#A7B7CC] flex items-center gap-1">
+                <ShieldAlert className="w-3.5 h-3.5 text-[#EE6C4D] shrink-0" />
                 <span>Durum</span>
               </span>
-              <span className={`text-xs font-bold ${metrics.riskColor} block mt-1 truncate`}>
+              <span className={`text-xs font-bold ${metrics.riskColor} block mt-1.5 truncate`}>
                 {metrics.riskLevel}
               </span>
             </div>
           </div>
 
           {/* Chart Tabs & Bar Filter */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#0B0F17] p-1.5 rounded-lg border border-slate-800">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#151B26] p-1.5 rounded-lg border border-[#324056]">
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
               {[
                 { id: 'course' as const, label: 'Kurs Eğrisi' },
@@ -310,8 +310,8 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                   onClick={() => setActiveTab(t.id)}
                   className={`px-3 py-1.5 min-h-[34px] rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     activeTab === t.id
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                      : 'text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
                   }`}
                 >
                   {t.label}
@@ -326,8 +326,8 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                   onClick={() => setSelectedBar('ALL')}
                   className={`px-2.5 py-1 min-h-[30px] rounded text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     selectedBar === 'ALL'
-                      ? 'bg-slate-700 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-[#293241] text-[#E0FBFC] border border-[#324056]'
+                      : 'text-[#A7B7CC] hover:text-white'
                   }`}
                 >
                   Tümü
@@ -340,11 +340,11 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                       type="button"
                       onClick={() => setSelectedBar(gbId)}
                       className={`px-2 py-1 min-h-[30px] rounded text-[11px] font-mono font-bold whitespace-nowrap shrink-0 cursor-pointer transition-opacity ${
-                        selectedBar === gbId ? 'ring-1 ring-white opacity-100' : 'opacity-70 hover:opacity-100'
+                        selectedBar === gbId ? 'ring-1 ring-[#E0FBFC] opacity-100' : 'opacity-70 hover:opacity-100'
                       }`}
                       style={{
-                        backgroundColor: `${gb?.color || '#3b82f6'}2a`,
-                        color: gb?.color || '#3b82f6',
+                        backgroundColor: `${gb?.color || '#3D5A80'}2a`,
+                        color: gb?.color || '#98C1D9',
                       }}
                     >
                       {gbId}
@@ -356,26 +356,26 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
           </div>
 
           {/* Chart */}
-          <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-2 sm:p-3 h-64 sm:h-80 w-full">
+          <div className="bg-[#10151F] border border-[#253042] rounded-xl p-2.5 sm:p-3.5 h-64 sm:h-80 w-full">
             {activeTab === 'course' && (
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={tensionData} margin={{ top: 10, right: 12, left: -14, bottom: 0 }}>
                   <defs>
                     <linearGradient id="colorTotal" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                      <stop offset="5%" stopColor="#98C1D9" stopOpacity={0.32} />
+                      <stop offset="95%" stopColor="#3D5A80" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="courseLabel" stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} />
-                  <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} unit=" cN" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#253042" />
+                  <XAxis dataKey="courseLabel" stroke="#7C90AA" tick={{ fill: '#A7B7CC', fontSize: 10 }} />
+                  <YAxis stroke="#7C90AA" tick={{ fill: '#A7B7CC', fontSize: 10 }} unit=" cN" />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: '#090d16',
-                      borderColor: '#334155',
+                      backgroundColor: '#1D2432',
+                      borderColor: '#324056',
                       borderRadius: '8px',
                       fontSize: '11px',
-                      color: '#f8fafc',
+                      color: '#F1F5F9',
                     }}
                     formatter={(value: any, name: any) => [`${value} cN`, name]}
                   />
@@ -385,11 +385,11 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                     y={tensionData[0]?.safeLimit || 45}
                     label={{
                       value: `Limit (${tensionData[0]?.safeLimit || 45} cN)`,
-                      fill: '#f43f5e',
+                      fill: '#EE6C4D',
                       fontSize: 10,
                       position: 'top',
                     }}
-                    stroke="#f43f5e"
+                    stroke="#EE6C4D"
                     strokeDasharray="4 4"
                     strokeWidth={1.5}
                   />
@@ -400,7 +400,7 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                         type="monotone"
                         dataKey="totalTension"
                         name="Toplam"
-                        stroke="#3b82f6"
+                        stroke="#98C1D9"
                         fillOpacity={1}
                         fill="url(#colorTotal)"
                         strokeWidth={2}
@@ -411,7 +411,7 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                           type="monotone"
                           dataKey={gbId}
                           name={gbId}
-                          stroke={guideBars[gbId]?.color || '#38bdf8'}
+                          stroke={guideBars[gbId]?.color || '#98C1D9'}
                           strokeWidth={1.5}
                           dot={false}
                         />
@@ -422,9 +422,9 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                       type="monotone"
                       dataKey={selectedBar}
                       name={selectedBar}
-                      stroke={guideBars[selectedBar]?.color || '#3b82f6'}
+                      stroke={guideBars[selectedBar]?.color || '#98C1D9'}
                       strokeWidth={2.5}
-                      dot={{ r: 3, fill: guideBars[selectedBar]?.color || '#3b82f6' }}
+                      dot={{ r: 3, fill: guideBars[selectedBar]?.color || '#98C1D9' }}
                     />
                   )}
                 </ComposedChart>
@@ -434,16 +434,16 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
             {activeTab === 'speed' && (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={speedSensitivityData} margin={{ top: 10, right: 12, left: -14, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="rpm" stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} />
-                  <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} unit=" cN" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#253042" />
+                  <XAxis dataKey="rpm" stroke="#7C90AA" tick={{ fill: '#A7B7CC', fontSize: 10 }} />
+                  <YAxis stroke="#7C90AA" tick={{ fill: '#A7B7CC', fontSize: 10 }} unit=" cN" />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: '#090d16',
-                      borderColor: '#334155',
+                      backgroundColor: '#1D2432',
+                      borderColor: '#324056',
                       borderRadius: '8px',
                       fontSize: '11px',
-                      color: '#f8fafc',
+                      color: '#F1F5F9',
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '4px' }} />
@@ -453,10 +453,10 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                         key={`cell-${index}`}
                         fill={
                           entry.isCurrent
-                            ? '#3b82f6'
+                            ? '#98C1D9'
                             : entry.avgTension > entry.safeLimit
-                            ? '#f43f5e'
-                            : '#0284c7'
+                            ? '#EE6C4D'
+                            : '#3D5A80'
                         }
                       />
                     ))}
@@ -465,7 +465,7 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                     type="monotone"
                     dataKey="safeLimit"
                     name="Limit"
-                    stroke="#f43f5e"
+                    stroke="#EE6C4D"
                     strokeWidth={2}
                     strokeDasharray="4 4"
                   />
@@ -476,16 +476,16 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
             {activeTab === 'bars' && (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={barContributionData} margin={{ top: 10, right: 12, left: -14, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="name" stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} />
-                  <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} unit=" cN" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#253042" />
+                  <XAxis dataKey="name" stroke="#7C90AA" tick={{ fill: '#A7B7CC', fontSize: 10 }} />
+                  <YAxis stroke="#7C90AA" tick={{ fill: '#A7B7CC', fontSize: 10 }} unit=" cN" />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: '#090d16',
-                      borderColor: '#334155',
+                      backgroundColor: '#1D2432',
+                      borderColor: '#324056',
                       borderRadius: '8px',
                       fontSize: '11px',
-                      color: '#f8fafc',
+                      color: '#F1F5F9',
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '4px' }} />
@@ -494,7 +494,7 @@ export const FabricTensionChart: React.FC<FabricTensionChartProps> = ({
                       <Cell key={`cell-bar-${index}`} fill={entry.color} />
                     ))}
                   </Bar>
-                  <Bar dataKey="peakTension" name="Pik (cN)" fill="#f59e0b" radius={[4, 4, 0, 0]} opacity={0.75} />
+                  <Bar dataKey="peakTension" name="Pik (cN)" fill="#EE6C4D" radius={[4, 4, 0, 0]} opacity={0.8} />
                 </BarChart>
               </ResponsiveContainer>
             )}

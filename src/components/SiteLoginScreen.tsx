@@ -90,36 +90,35 @@ export const SiteLoginScreen: React.FC<SiteLoginScreenProps> = ({
   const isLocked = lockSeconds > 0;
 
   return (
-    <div className="min-h-screen w-full bg-[#070A12] text-slate-100 flex items-center justify-center px-4 py-8 font-sans selection:bg-blue-600 selection:text-white">
-      <div className="w-full max-w-md bg-[#111827] border border-slate-800 rounded-xl p-6 sm:p-8 shadow-2xl space-y-6">
-        {/* Brand & Title */}
-        <div className="space-y-2 text-center">
-          <div className="w-12 h-12 rounded-xl bg-[#0B0F17] border border-slate-700 flex items-center justify-center mx-auto text-blue-400">
+    <div className="min-h-screen w-full bg-[#151B26] text-[#F1F5F9] flex items-center justify-center px-4 py-8 font-sans selection:bg-[#3D5A80] selection:text-[#E0FBFC]">
+      <div className="w-full max-w-md bg-[#1D2432] border border-[#324056] rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
+        <div className="space-y-2.5 text-center">
+          <div className="w-12 h-12 rounded-xl bg-[#293241] border border-[#3D5A80]/70 flex items-center justify-center mx-auto text-[#E0FBFC]">
             <Lock className="w-5 h-5" />
           </div>
-          <p className="text-xs font-semibold tracking-widest uppercase text-slate-400">
-            TMK TEKSTİL · WARPKNITT CAD
+          <p className="text-xs font-medium text-[#98C1D9]">
+            TMK Tekstil · WARPKNITT Studio
           </p>
-          <h1 className="text-xl font-bold text-white tracking-tight">Ana Erişim Şifresi</h1>
-          <p className="text-xs text-slate-400">
-            Platform şu anda demo aşamasındadır. Siteye devam etmek için ana erişim şifresini girin.
+          <h1 className="font-display text-2xl font-bold text-white tracking-tight">
+            Ana Erişim Şifresi
+          </h1>
+          <p className="text-xs text-[#A7B7CC] leading-relaxed">
+            Platform şu anda demo aşamasındadır. Devam etmek için ana erişim şifresini girin.
           </p>
         </div>
 
-        {/* Optional Forced-Logout / Cleanup Notice */}
         {noticeMessage && (
-          <div className="bg-[#0B0F17] border border-amber-800/70 rounded-lg px-3.5 py-2.5 text-xs text-amber-200 flex items-start gap-2">
+          <div className="bg-[#293241] border border-amber-500/50 rounded-xl px-3.5 py-2.5 text-xs text-amber-200 flex items-start gap-2">
             <RotateCcw className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <span>{noticeMessage}</span>
           </div>
         )}
 
-        {/* Password Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
             <label
               htmlFor="site-passcode-input"
-              className="block text-xs font-medium text-slate-300"
+              className="block text-xs font-semibold text-[#E2ECF5]"
             >
               Erişim Şifresi
             </label>
@@ -138,17 +137,17 @@ export const SiteLoginScreen: React.FC<SiteLoginScreenProps> = ({
                   if (errorMsg) setErrorMsg(null);
                 }}
                 placeholder="Şifreyi girin"
-                className={`w-full h-12 bg-[#0B0F17] border rounded-lg pl-4 pr-11 text-base font-mono font-semibold tracking-widest text-white placeholder:tracking-normal placeholder:font-sans placeholder:text-sm placeholder:text-slate-500 focus:outline-none transition-colors disabled:opacity-60 ${
+                className={`w-full h-12 bg-[#151B26] border rounded-xl pl-4 pr-11 text-base font-mono font-semibold tracking-widest text-white placeholder:tracking-normal placeholder:font-sans placeholder:text-sm placeholder:text-[#7C90AA] focus:outline-none transition-colors disabled:opacity-60 ${
                   errorMsg
-                    ? 'border-rose-500 focus:border-rose-500'
-                    : 'border-slate-700 focus:border-blue-500'
+                    ? 'border-rose-500 focus:border-rose-400'
+                    : 'border-[#3B4C66] focus:border-[#98C1D9]'
                 }`}
               />
               <button
                 type="button"
                 onClick={() => setShowPasscode((prev) => !prev)}
                 aria-label={showPasscode ? 'Şifreyi gizle' : 'Şifreyi göster'}
-                className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-white rounded-md transition-colors cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-[#A7B7CC] hover:text-white rounded-lg transition-colors cursor-pointer"
               >
                 {showPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -157,9 +156,9 @@ export const SiteLoginScreen: React.FC<SiteLoginScreenProps> = ({
             {errorMsg && (
               <p
                 role="alert"
-                className="text-xs font-medium text-rose-400 flex items-center gap-1.5 pt-1"
+                className="text-xs font-medium text-rose-300 flex items-center gap-1.5 pt-1"
               >
-                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-rose-400" />
                 <span>{errorMsg}</span>
               </p>
             )}
@@ -168,7 +167,7 @@ export const SiteLoginScreen: React.FC<SiteLoginScreenProps> = ({
           <button
             type="submit"
             disabled={isLocked || isChecking}
-            className="w-full h-12 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+            className="w-full h-12 bg-[#EE6C4D] hover:bg-[#F27D60] disabled:bg-[#293241] disabled:text-[#7C90AA] text-white rounded-xl text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
           >
             <span>
               {isLocked
@@ -181,7 +180,7 @@ export const SiteLoginScreen: React.FC<SiteLoginScreenProps> = ({
           </button>
         </form>
 
-        <p className="text-[11px] text-slate-500 text-center pt-2 border-t border-slate-800/80">
+        <p className="text-[11px] text-[#7C90AA] text-center pt-3 border-t border-[#324056]">
           Yetkisiz erişimler ve giriş denemeleri kayıt altına alınır.
         </p>
       </div>

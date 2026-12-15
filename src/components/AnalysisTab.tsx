@@ -2,6 +2,7 @@ import React from 'react';
 import { PatternData, MachineProfile } from '../types';
 import { PatternSummaryPanel } from './PatternSummaryPanel';
 import { FabricTensionChart } from './FabricTensionChart';
+import { StudioPageHeader } from './ui/StudioPrimitives';
 
 interface AnalysisTabProps {
   pattern: PatternData;
@@ -17,21 +18,22 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
   onOpenSafetySettings,
 }) => {
   return (
-    <div className="w-full max-w-[1600px] mx-auto px-2 sm:px-3 py-2.5 space-y-3 font-sans">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
-        <h1 className="text-base sm:text-lg font-bold text-white tracking-tight">
-          Desen Analizi
-        </h1>
-        <div className="flex items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
-          <span className="text-slate-200 font-sans font-semibold truncate max-w-[180px] sm:max-w-xs">
-            {pattern.title}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>{pattern.machine?.gauge || 'E22'}</span>
-          <span aria-hidden="true">·</span>
-          <span>{fabricWidthCm} cm</span>
-        </div>
-      </div>
+    <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-5 py-4 space-y-4 font-sans">
+      <StudioPageHeader
+        title="Desen Analizi & Gerilim"
+        subtitle="İğne yoğunluğu, toplam tel tüketimi, örme zorluğu ve devir bazlı gerilim dağılımı."
+        meta={
+          <div className="flex items-center gap-2 text-xs text-[#A7B7CC] font-mono tabular-nums">
+            <span className="text-[#E0FBFC] font-sans font-semibold truncate max-w-[180px] sm:max-w-xs">
+              {pattern.title}
+            </span>
+            <span aria-hidden="true" className="text-[#4F617B]">·</span>
+            <span>{pattern.machine?.gauge || 'E22'}</span>
+            <span aria-hidden="true" className="text-[#4F617B]">·</span>
+            <span>{fabricWidthCm} cm</span>
+          </div>
+        }
+      />
 
       <PatternSummaryPanel
         pattern={pattern}

@@ -2,7 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { GuideBarId, PatternData } from '../../types';
+import {
+  Fabric3DCameraPreset,
+  Fabric3DRenderStyle,
+  GuideBarId,
+  PatternData,
+  SimulationWorkspacePrefs,
+} from '../../types';
 import {
   buildTexMindFabricGeometries,
   computeFitCameraDistance,
@@ -26,26 +32,109 @@ interface Fabric3DViewerProps {
   pattern: PatternData;
   visibleBars: Record<GuideBarId, boolean>;
   onToggleBar?: (gbId: GuideBarId) => void;
+  repeatX?: number;
+  repeatY?: number;
+  onChangeRepeatX?: (val: number) => void;
+  onChangeRepeatY?: (val: number) => void;
+  simPrefs?: SimulationWorkspacePrefs;
+  onChangeSimPrefs?: (partial: Partial<SimulationWorkspacePrefs>) => void;
+  onRegisterCanvasCapture?: (getter: (() => HTMLCanvasElement | null) | null) => void;
 }
 
-type CameraPreset = 'front' | 'back' | 'iso' | 'side' | 'macro';
-type TexMindRenderStyle = 'realistic' | 'topology' | 'wireframe';
+type CameraPreset = Fabric3DCameraPreset;
+type TexMindRenderStyle = Fabric3DRenderStyle;
 
-export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visibleBars }) => {
+export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
+  pattern,
+  visibleBars,
+  repeatX = 2,
+  repeatY = 2,
+  onChangeRepeatX,
+  onChangeRepeatY,
+  simPrefs,
+  onChangeSimPrefs,
+  onRegisterCanvasCapture,
+}) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const captureCbRef = useRef(onRegisterCanvasCapture);
+  captureCbRef.current = onRegisterCanvasCapture;
   const [gpuInfo] = useState(() => detectGpuCapability());
   const [contextLost, setContextLost] = useState(false);
 
-  const [renderStyle, setRenderStyle] = useState<TexMindRenderStyle>('realistic');
-  const [rx, setRx] = useState(1);
-  const [ry, setRy] = useState(2);
-  const [thickness, setThickness] = useState(1.12);
-  const [zDepth, setZDepth] = useState(1.2);
-  const [lightAngle, setLightAngle] = useState(42);
-  const [lightBackdrop, setLightBackdrop] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(false);
-  const [activePreset, setActivePreset] = useState<CameraPreset>('front');
-  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [internalRenderStyle, setInternalRenderStyle] = useState<TexMindRenderStyle>(
+    simPrefs?.fabric3dRenderStyle ?? 'realistic'
+  );
+  const renderStyle: TexMindRenderStyle = simPrefs?.fabric3dRenderStyle ?? internalRenderStyle;
+  const setRenderStyle = (val: TexMindRenderStyle) => {
+    setInternalRenderStyle(val);
+    onChangeSimPrefs?.({ fabric3dRenderStyle: val });
+  };
+
+  const [internalRx, setInternalRx] = useState(Math.max(1, Math.min(4, repeatX)));
+  const [internalRy, setInternalRy] = useState(Math.max(1, Math.min(4, repeatY)));
+  const rx = onChangeRepeatX ? Math.max(1, Math.min(4, repeatX)) : internalRx;
+  const ry = onChangeRepeatY ? Math.max(1, Math.min(4, repeatY)) : internalRy;
+  const setRx = (v: number) => (onChangeRepeatX ? onChangeRepeatX(v) : setInternalRx(v));
+  const setRy = (v: number) => (onChangeRepeatY ? onChangeRepeatY(v) : setInternalRy(v));
+
+  const [internalThickness, setInternalThickness] = useState(simPrefs?.fabric3dThickness ?? 1.12);
+  const thickness = simPrefs?.fabric3dThickness ?? internalThickness;
+  const setThickness = (val: number) => {
+    setInternalThickness(val);
+    onChangeSimPrefs?.({ fabric3dThickness: val });
+  };
+
+  const [internalZDepth, setInternalZDepth] = useState(simPrefs?.fabric3dZDepth ?? 1.2);
+  const zDepth = simPrefs?.fabric3dZDepth ?? internalZDepth;
+  const setZDepth = (val: number) => {
+    setInternalZDepth(val);
+    onChangeSimPrefs?.({ fabric3dZDepth: val });
+  };
+
+  const [internalLightAngle, setInternalLightAngle] = useState(simPrefs?.fabric3dLightAngle ?? 42);
+  const lightAngle = simPrefs?.fabric3dLightAngle ?? internalLightAngle;
+  const setLightAngle = (val: number) => {
+    setInternalLightAngle(val);
+    onChangeSimPrefs?.({ fabric3dLightAngle: val });
+  };
+
+  const [internalLightBackdrop, setInternalLightBackdrop] = useState(
+    simPrefs?.fabric3dLightBackdrop ?? false
+  );
+  const lightBackdrop = simPrefs?.fabric3dLightBackdrop ?? internalLightBackdrop;
+  const setLightBackdrop = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(lightBackdrop) : updater;
+    setInternalLightBackdrop(next);
+    onChangeSimPrefs?.({ fabric3dLightBackdrop: next });
+  };
+
+  const [internalAutoRotate, setInternalAutoRotate] = useState(simPrefs?.fabric3dAutoRotate ?? false);
+  const autoRotate = simPrefs?.fabric3dAutoRotate ?? internalAutoRotate;
+  const setAutoRotate = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(autoRotate) : updater;
+    setInternalAutoRotate(next);
+    onChangeSimPrefs?.({ fabric3dAutoRotate: next });
+  };
+
+  const [internalActivePreset, setInternalActivePreset] = useState<CameraPreset>(
+    simPrefs?.fabric3dCameraPreset ?? 'front'
+  );
+  const activePreset: CameraPreset = simPrefs?.fabric3dCameraPreset ?? internalActivePreset;
+  const setActivePreset = (val: CameraPreset) => {
+    setInternalActivePreset(val);
+    onChangeSimPrefs?.({ fabric3dCameraPreset: val });
+  };
+
+  const [internalDockCollapsed, setInternalDockCollapsed] = useState(
+    simPrefs?.fabric3dDockCollapsed ?? false
+  );
+  const dockCollapsed = simPrefs?.fabric3dDockCollapsed ?? internalDockCollapsed;
+  const setDockCollapsed = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(dockCollapsed) : updater;
+    setInternalDockCollapsed(next);
+    onChangeSimPrefs?.({ fabric3dDockCollapsed: next });
+  };
+
   const [loopStats, setLoopStats] = useState({
     bars: 0,
     loops: 0,
@@ -134,6 +223,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
       antialias: !gpuInfo.isSoftwareRenderer,
       powerPreference: 'high-performance',
       alpha: false,
+      preserveDrawingBuffer: true,
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -300,7 +390,14 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
     });
     resizeObserver.observe(container);
 
+    captureCbRef.current?.(() => {
+      controls.update();
+      renderer.render(scene, camera);
+      return renderer.domElement;
+    });
+
     return () => {
+      captureCbRef.current?.(null);
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       controls.dispose();
@@ -315,12 +412,12 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
 
   if (!gpuInfo.supported || contextLost) {
     return (
-      <div className="w-full h-[560px] bg-[#0B1120] border border-slate-800 rounded-xl flex flex-col items-center justify-center p-6 text-center space-y-3">
+      <div className="w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-64px)] min-h-[440px] bg-[#1D2432] border border-[#324056] rounded-xl flex flex-col items-center justify-center p-6 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-amber-400" />
-        <div className="text-sm font-bold text-white">
+        <div className="text-sm font-bold text-[#F1F5F9]">
           {contextLost ? '3D WebGL Bağlamı Yenileniyor' : 'WebGL2 3D Donanımı Algılanamadı'}
         </div>
-        <p className="text-xs text-slate-400 max-w-md">
+        <p className="text-xs text-[#A7B7CC] max-w-md">
           Tarayıcınızda donanım hızlandırması kapalı olabilir. 2D Simülasyon görünümünden çalışmaya devam edebilirsiniz.
         </p>
       </div>
@@ -328,21 +425,21 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
   }
 
   return (
-    <div className="relative w-full h-[600px] sm:h-[680px] bg-[#080C15] border border-slate-800 rounded-xl overflow-hidden select-none">
+    <div className="relative w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-64px)] min-h-[440px] bg-[#10151F] border border-[#324056] rounded-xl overflow-hidden select-none">
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* Minimal Top-Left Spec Badge (Zero Center Occlusion) */}
-      <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2 bg-[#0B1120]/92 border border-slate-700/80 rounded-lg px-3 py-1.5 text-xs">
-        <span className="flex items-center gap-1.5 font-semibold text-sky-400">
+      <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2 bg-[#1D2432]/92 border border-[#324056] rounded-lg px-3 py-1.5 text-xs">
+        <span className="flex items-center gap-1.5 font-semibold text-[#98C1D9]">
           <Box className="w-3.5 h-3.5" />
           <span>3D Tam Kumaş &amp; İlmek</span>
         </span>
-        <span className="text-slate-600">|</span>
-        <span className="font-mono text-[11px] text-slate-200 tabular-nums">
+        <span className="text-[#4F617B]">·</span>
+        <span className="font-mono text-[11px] text-[#F1F5F9] tabular-nums">
           {loopStats.cols} iğne × {loopStats.courses} kurs
         </span>
-        <span className="hidden md:inline text-slate-600">|</span>
-        <span className="hidden md:inline font-mono text-[11px] text-slate-400 tabular-nums">
+        <span className="hidden md:inline text-[#4F617B]">·</span>
+        <span className="hidden md:inline font-mono text-[11px] text-[#A7B7CC] tabular-nums">
           {loopStats.bars} tarak · {loopStats.loops.toLocaleString('tr-TR')} ilmek
         </span>
       </div>
@@ -352,14 +449,14 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
         <button
           type="button"
           onClick={() => setDockCollapsed((v) => !v)}
-          className="mb-1 px-3 py-0.5 rounded-t-lg bg-[#0B1120]/95 border border-b-0 border-slate-700/90 text-[10px] font-semibold text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
+          className="mb-1 px-3 py-0.5 rounded-t-lg bg-[#1D2432]/95 border border-b-0 border-[#324056] text-[10px] font-semibold text-[#A7B7CC] hover:text-[#E0FBFC] flex items-center gap-1 cursor-pointer"
         >
           {dockCollapsed ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           <span>{dockCollapsed ? 'Kontrolleri Göster' : 'Kontrolleri Gizle'}</span>
         </button>
 
         {!dockCollapsed && (
-          <div className="flex flex-wrap items-center justify-center gap-2 bg-[#0B1120]/95 border border-slate-700/90 rounded-xl px-3 py-2 text-[11px] text-slate-200 shadow-2xl">
+          <div className="flex flex-wrap items-center justify-center gap-2 bg-[#1D2432]/95 border border-[#324056] rounded-xl px-3 py-2 text-[11px] text-[#F1F5F9] shadow-2xl">
             {/* Render Style */}
             <div className="flex items-center gap-1">
               {(
@@ -375,8 +472,8 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
                   onClick={() => setRenderStyle(id)}
                   className={`px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
                     renderStyle === id
-                      ? 'bg-sky-600 text-white'
-                      : 'bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white'
+                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                      : 'bg-[#151B26] text-[#A7B7CC] hover:bg-[#293241] hover:text-white'
                   }`}
                 >
                   {label}
@@ -384,7 +481,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
               ))}
             </div>
 
-            <span className="text-slate-700">|</span>
+            <span className="text-[#324056]">|</span>
 
             {/* Camera Presets */}
             <div className="flex items-center gap-1">
@@ -403,8 +500,8 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
                   onClick={() => applyCameraPreset(id)}
                   className={`px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
                     activePreset === id
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white'
+                      ? 'bg-[#3D5A80] text-[#E0FBFC] ring-1 ring-[#98C1D9]/50'
+                      : 'bg-[#151B26] text-[#A7B7CC] hover:bg-[#293241] hover:text-white'
                   }`}
                 >
                   {label}
@@ -412,37 +509,40 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
               ))}
             </div>
 
-            <span className="text-slate-700">|</span>
+            <span className="text-[#324056]">|</span>
 
-            {/* Repeat & Sliders */}
-            <label className="flex items-center gap-1">
-              <span className="text-slate-400">Rapor:</span>
-              <select
-                value={rx}
-                onChange={(e) => setRx(Number(e.target.value))}
-                className="bg-[#0F172A] border border-slate-700 rounded px-1 py-0.5 text-white font-mono"
-              >
-                {[1, 2, 3].map((n) => (
-                  <option key={n} value={n}>
-                    X:{n}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={ry}
-                onChange={(e) => setRy(Number(e.target.value))}
-                className="bg-[#0F172A] border border-slate-700 rounded px-1 py-0.5 text-white font-mono"
-              >
-                {[1, 2, 3, 4].map((n) => (
-                  <option key={n} value={n}>
-                    Y:{n}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {/* Standardized Repeat X & Y (1x–4x) */}
+            <div className="flex items-center gap-1">
+              <span className="text-[#7C90AA]">X:</span>
+              {[1, 2, 3, 4].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setRx(n)}
+                  className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-semibold cursor-pointer ${
+                    rx === n ? 'bg-[#3D5A80] text-[#E0FBFC]' : 'bg-[#151B26] text-[#A7B7CC] hover:text-white'
+                  }`}
+                >
+                  {n}x
+                </button>
+              ))}
+              <span className="text-[#7C90AA] ml-1">Y:</span>
+              {[1, 2, 3, 4].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setRy(n)}
+                  className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-semibold cursor-pointer ${
+                    ry === n ? 'bg-[#3D5A80] text-[#E0FBFC]' : 'bg-[#151B26] text-[#A7B7CC] hover:text-white'
+                  }`}
+                >
+                  {n}x
+                </button>
+              ))}
+            </div>
 
             <label className="flex items-center gap-1">
-              <span className="text-slate-400">İplik:</span>
+              <span className="text-[#A7B7CC]">İplik:</span>
               <input
                 type="range"
                 min="0.6"
@@ -450,12 +550,12 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
                 step="0.1"
                 value={thickness}
                 onChange={(e) => setThickness(parseFloat(e.target.value))}
-                className="w-12 accent-sky-500"
+                className="w-12 accent-[#98C1D9]"
               />
             </label>
 
             <label className="flex items-center gap-1">
-              <span className="text-slate-400">Derinlik:</span>
+              <span className="text-[#A7B7CC]">Derinlik:</span>
               <input
                 type="range"
                 min="0.6"
@@ -463,12 +563,12 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
                 step="0.1"
                 value={zDepth}
                 onChange={(e) => setZDepth(parseFloat(e.target.value))}
-                className="w-12 accent-emerald-400"
+                className="w-12 accent-[#98C1D9]"
               />
             </label>
 
             <label className="hidden lg:flex items-center gap-1">
-              <span className="text-slate-400">Işık:</span>
+              <span className="text-[#A7B7CC]">Işık:</span>
               <input
                 type="range"
                 min="0"
@@ -476,7 +576,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
                 step="10"
                 value={lightAngle}
                 onChange={(e) => setLightAngle(parseInt(e.target.value, 10))}
-                className="w-12 accent-amber-400"
+                className="w-12 accent-[#EE6C4D]"
               />
             </label>
 
@@ -484,7 +584,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
               type="button"
               onClick={() => applyCameraPreset('front')}
               title="Tam Deseni Ekrana Sığdır"
-              className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-white cursor-pointer"
+              className="p-1.5 rounded bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] cursor-pointer"
             >
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
@@ -493,7 +593,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
               onClick={() => setAutoRotate((v) => !v)}
               title="360° Otomatik Döndür"
               className={`p-1.5 rounded cursor-pointer ${
-                autoRotate ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                autoRotate ? 'bg-[#3D5A80] text-[#E0FBFC]' : 'bg-[#293241] text-[#A7B7CC] hover:bg-[#323E52]'
               }`}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${autoRotate ? 'animate-spin' : ''}`} />
@@ -502,7 +602,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({ pattern, visible
               type="button"
               onClick={() => setLightBackdrop((v) => !v)}
               title={lightBackdrop ? 'Koyu CAD Zemin' : 'Açık Teknik Zemin'}
-              className="p-1.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer"
+              className="p-1.5 rounded bg-[#293241] text-[#A7B7CC] hover:bg-[#323E52] hover:text-[#E0FBFC] cursor-pointer"
             >
               {lightBackdrop ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
             </button>

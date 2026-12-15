@@ -1,6 +1,20 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { PatternData, GuideBarId, GuideBarConfig, SafetyConfig, PatternRow } from '../types';
-import { calculateGuideBarMetrics, GuideBarCalcBadge } from '../utils/fabricCalculator';
+import {
+  PatternData,
+  GuideBarId,
+  GuideBarConfig,
+  SafetyConfig,
+  PatternRow,
+  SimulationDisplayMode,
+  SimulationWorkspacePrefs,
+} from '../types';
+import { calculateGuideBarMetrics } from '../utils/fabricCalculator';
+import { NumericInput } from './common/NumericInput';
+import {
+  WebGpu2DRenderer,
+  probeWebGpuSupport,
+  WebGpuSupportInfo,
+} from './gpu/webgpu2dRenderer';
 import {
   ALL_GB_IDS,
   buildFinalFourStepRows,
@@ -38,7 +52,14 @@ import {
   Layers,
   Grid,
   Palette,
+  Cpu,
+  SlidersHorizontal,
+  ChevronDown,
+  ChevronUp,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
+import { MobileBottomSheet } from './ui/StudioPrimitives';
 import {
   SOFT_YARN_PALETTES,
   SOFT_YARN_SWATCHES,
@@ -60,36 +81,15 @@ interface SimulationTabProps {
   onChangeFabricWidth?: (widthCm: number) => void;
   externalVisibleBars?: Record<GuideBarId, boolean>;
   onExternalVisibleBarsChange?: (next: Record<GuideBarId, boolean>) => void;
+  simPrefs?: SimulationWorkspacePrefs;
+  onChangeSimPrefs?: (partial: Partial<SimulationWorkspacePrefs>) => void;
+  embeddedInShell?: boolean;
+  leftSidebarTop?: React.ReactNode;
+  customViewport?: React.ReactNode;
+  customViewportLabel?: string;
+  customViewportSuffix?: string;
+  customViewportCanvasGetterRef?: React.MutableRefObject<(() => HTMLCanvasElement | null) | null>;
 }
-
-type SimulationDisplayMode = 'dual' | 'technical' | 'fabric';
-
-const SIMULATION_SETTINGS_KEY = 'warpknitt_simulation_settings';
-
-interface StoredSimSettings {
-  displayMode?: SimulationDisplayMode;
-  paperTheme?: 'dark' | 'white';
-  repeatX?: number;
-  repeatY?: number;
-  showStepNumbers?: boolean;
-  showPoreMesh?: boolean;
-  showNeedleDots?: boolean;
-  isolateActiveBar?: boolean;
-  editingGbId?: GuideBarId;
-  visibleBars?: Record<GuideBarId, boolean>;
-  isAutoZoom?: boolean;
-  zoom?: number;
-}
-
-const getInitialSimSettings = (): StoredSimSettings => {
-  try {
-    const saved = localStorage.getItem(SIMULATION_SETTINGS_KEY);
-    if (saved) return JSON.parse(saved);
-  } catch (e) {
-    console.error('Failed to parse simulation settings', e);
-  }
-  return {};
-};
 
 export const SimulationTab: React.FC<SimulationTabProps> = ({
   pattern,
@@ -104,16 +104,57 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   onChangeFabricWidth,
   externalVisibleBars,
   onExternalVisibleBarsChange,
+  simPrefs,
+  onChangeSimPrefs,
+  embeddedInShell = false,
+  leftSidebarTop,
+  customViewport,
+  customViewportLabel,
+  customViewportSuffix,
+  customViewportCanvasGetterRef,
 }) => {
+  const hasCustomViewport = Boolean(customViewport);
   const simWrapperRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [internalShowAdvancedTools, setInternalShowAdvancedTools] = useState<boolean>(
+    simPrefs?.showAdvancedTools ?? false
+  );
+  const showAdvancedTools = simPrefs?.showAdvancedTools ?? internalShowAdvancedTools;
+  const setShowAdvancedTools = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(showAdvancedTools) : updater;
+    setInternalShowAdvancedTools(next);
+    onChangeSimPrefs?.({ showAdvancedTools: next });
+  };
 
-  // Manual Quick Threading Pattern Inputs
-  const [manualInCount, setManualInCount] = useState<number>(3);
-  const [manualOutCount, setManualOutCount] = useState<number>(2);
-  const [manualStartMode, setManualStartMode] = useState<'filled' | 'empty'>('filled');
-  const [customRuleText, setCustomRuleText] = useState<string>('');
+  // Manual Quick Threading Pattern Inputs (synced with shared in-memory simPrefs)
+  const [manualInCount, setManualInCountState] = useState<number>(simPrefs?.manualInCount ?? 3);
+  const [manualOutCount, setManualOutCountState] = useState<number>(simPrefs?.manualOutCount ?? 2);
+  const [manualStartMode, setManualStartModeState] = useState<'filled' | 'empty'>(
+    simPrefs?.binaryStartState === '0' ? 'empty' : 'filled'
+  );
+  const [customRuleText, setCustomRuleTextState] = useState<string>(
+    simPrefs?.binaryPatternText && simPrefs.binaryPatternText !== '1-0' ? simPrefs.binaryPatternText : ''
+  );
+
+  const setManualInCount = (val: number) => {
+    setManualInCountState(val);
+    onChangeSimPrefs?.({ manualInCount: val });
+  };
+  const setManualOutCount = (val: number) => {
+    setManualOutCountState(val);
+    onChangeSimPrefs?.({ manualOutCount: val });
+  };
+  const setManualStartMode = (val: 'filled' | 'empty') => {
+    setManualStartModeState(val);
+    onChangeSimPrefs?.({ binaryStartState: val === 'empty' ? '0' : '1' });
+  };
+  const setCustomRuleText = (val: string) => {
+    setCustomRuleTextState(val);
+    onChangeSimPrefs?.({ binaryPatternText: val || '1-0' });
+  };
 
   // Mouse / Touch Drag-Select for Batch Needle Toggle
   const isMouseDownRef = useRef<boolean>(false);
@@ -135,11 +176,14 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     }
   };
 
-  const savedSettings = getInitialSimSettings();
-
-  const [displayMode, setDisplayMode] = useState<SimulationDisplayMode>(
-    savedSettings.displayMode || 'fabric'
+  const [internalDisplayMode, setInternalDisplayMode] = useState<SimulationDisplayMode>(
+    simPrefs?.displayMode || 'dual'
   );
+  const displayMode: SimulationDisplayMode = simPrefs?.displayMode || internalDisplayMode;
+  const setDisplayMode = (mode: SimulationDisplayMode) => {
+    setInternalDisplayMode(mode);
+    onChangeSimPrefs?.({ displayMode: mode });
+  };
 
   const [guideBarsState, setGuideBarsState] = useState<Record<GuideBarId, GuideBarConfig>>(
     pattern.guideBars
@@ -181,33 +225,156 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     touchDistRef.current = null;
   };
 
-  const [isolateActiveBar, setIsolateActiveBar] = useState<boolean>(
-    savedSettings.isolateActiveBar ?? false
-  );
-  const [editingGbId, setEditingGbId] = useState<GuideBarId>(
-    savedSettings.editingGbId || 'GB3'
-  );
-  const [binaryThreadingInput, setBinaryThreadingInput] = useState<string>('');
-  const [paperTheme] = useState<'dark' | 'white'>(savedSettings.paperTheme || 'dark');
+  const isolateActiveBar = false;
 
-  const [showStepNumbers, setShowStepNumbers] = useState(savedSettings.showStepNumbers ?? true);
-  const [showPoreMesh, setShowPoreMesh] = useState(savedSettings.showPoreMesh ?? true);
-  const [showNeedleDots, setShowNeedleDots] = useState<boolean>(savedSettings.showNeedleDots ?? true);
+  const [editingGbIdState, setEditingGbIdState] = useState<GuideBarId>(
+    simPrefs?.activeThreadingBar || 'GB3'
+  );
+  const editingGbId: GuideBarId = simPrefs?.activeThreadingBar || editingGbIdState;
+  const setEditingGbId = (gbId: GuideBarId) => {
+    setEditingGbIdState(gbId);
+    onChangeSimPrefs?.({ activeThreadingBar: gbId });
+  };
+
+  const [binaryThreadingInput, setBinaryThreadingInput] = useState<string>('');
+  const [paperTheme] = useState<'dark' | 'white'>('dark');
+
+  const [internalShowStepNumbers, setInternalShowStepNumbers] = useState<boolean>(
+    simPrefs?.showStepNumbers ?? true
+  );
+  const showStepNumbers = simPrefs?.showStepNumbers ?? internalShowStepNumbers;
+  const setShowStepNumbers = (val: boolean) => {
+    setInternalShowStepNumbers(val);
+    onChangeSimPrefs?.({ showStepNumbers: val });
+  };
+
+  const [showPoreMeshState, setShowPoreMeshState] = useState(simPrefs?.showPores ?? true);
+  const showPoreMesh = simPrefs?.showPores ?? showPoreMeshState;
+  const setShowPoreMesh = (val: boolean) => {
+    setShowPoreMeshState(val);
+    onChangeSimPrefs?.({ showPores: val });
+  };
+
+  const [showNeedleDotsState, setShowNeedleDotsState] = useState<boolean>(
+    simPrefs?.showNeedles ?? true
+  );
+  const showNeedleDots = simPrefs?.showNeedles ?? showNeedleDotsState;
+  const setShowNeedleDots = (val: boolean) => {
+    setShowNeedleDotsState(val);
+    onChangeSimPrefs?.({ showNeedles: val });
+  };
+
   const [showBarGaps] = useState<boolean>(true);
   const [showEmptyLoopInfo] = useState<boolean>(true);
 
-  // Horizontal & Vertical Pattern Repeat
-  const [repeatX, setRepeatX] = useState<number>(savedSettings.repeatX ?? 1);
-  const [repeatY, setRepeatY] = useState<number>(savedSettings.repeatY ?? 2);
-  const [isAutoZoom, setIsAutoZoom] = useState<boolean>(savedSettings.isAutoZoom ?? true);
-  const [zoom, setZoom] = useState<number>(savedSettings.zoom ?? 1);
+  // Horizontal & Vertical Pattern Repeat (shared across all screens via simPrefs)
+  const [internalRepeatX, setInternalRepeatX] = useState<number>(simPrefs?.repeatX ?? 2);
+  const [internalRepeatY, setInternalRepeatY] = useState<number>(simPrefs?.repeatY ?? 2);
+  const repeatX = simPrefs?.repeatX ?? internalRepeatX;
+  const repeatY = simPrefs?.repeatY ?? internalRepeatY;
+  const setRepeatX = (v: number) => {
+    setInternalRepeatX(v);
+    onChangeSimPrefs?.({ repeatX: v });
+  };
+  const setRepeatY = (v: number) => {
+    setInternalRepeatY(v);
+    onChangeSimPrefs?.({ repeatY: v });
+  };
+
+  const [internalIsAutoZoom, setInternalIsAutoZoom] = useState<boolean>(
+    simPrefs?.isAutoZoom ?? true
+  );
+  const isAutoZoom = simPrefs?.isAutoZoom ?? internalIsAutoZoom;
+  const setIsAutoZoom = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(isAutoZoom) : updater;
+    setInternalIsAutoZoom(next);
+    onChangeSimPrefs?.({ isAutoZoom: next });
+  };
+
+  const [internalZoom, setInternalZoom] = useState<number>(simPrefs?.zoom ?? 1);
+  const zoom = simPrefs?.zoom ?? internalZoom;
+  const setZoom = (updater: number | ((prev: number) => number)) => {
+    const next = typeof updater === 'function' ? updater(zoom) : updater;
+    const clamped = Math.round(Math.max(0.2, Math.min(2.5, next)) * 100) / 100;
+    setInternalZoom(clamped);
+    onChangeSimPrefs?.({ zoom: clamped });
+  };
+
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
-  const [showSoftColorPicker, setShowSoftColorPicker] = useState<boolean>(false);
+  const [internalShowSoftColorPicker, setInternalShowSoftColorPicker] = useState<boolean>(
+    simPrefs?.showSoftColorPicker ?? false
+  );
+  const showSoftColorPicker = simPrefs?.showSoftColorPicker ?? internalShowSoftColorPicker;
+  const setShowSoftColorPicker = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(showSoftColorPicker) : updater;
+    setInternalShowSoftColorPicker(next);
+    onChangeSimPrefs?.({ showSoftColorPicker: next });
+  };
+
   const [customCoursePitch] = useState<number>(36);
+
+  // WebGPU 2D Accelerated Renderer State (Graceful fallback to Canvas 2D)
+  const [webgpuSupport, setWebgpuSupport] = useState<WebGpuSupportInfo>({
+    supported: false,
+    adapterName: 'Kontrol ediliyor...',
+  });
+  const [useWebGpuState, setUseWebGpuState] = useState<boolean>(simPrefs?.useWebGpu ?? true);
+  const useWebGpu = simPrefs?.useWebGpu ?? useWebGpuState;
+  const setUseWebGpu = (val: boolean) => {
+    setUseWebGpuState(val);
+    onChangeSimPrefs?.({ useWebGpu: val });
+  };
+  const [webgpuReady, setWebgpuReady] = useState<boolean>(false);
+  const [webgpuRetryNonce, setWebgpuRetryNonce] = useState<number>(0);
+  const [webgpuError, setWebgpuError] = useState<string | null>(null);
+  const [webgpuDrawInfo, setWebgpuDrawInfo] = useState<{
+    active: boolean;
+    drawMs: number;
+    segmentCount: number;
+  }>({ active: false, drawMs: 0, segmentCount: 0 });
+  const webgpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fabricOverlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const webgpuRendererRef = useRef<WebGpu2DRenderer | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    probeWebGpuSupport()
+      .then((info) => {
+        if (active) setWebgpuSupport(info);
+      })
+      .catch(() => {
+        if (active) {
+          setWebgpuSupport({
+            supported: false,
+            adapterName: 'Desteklenmiyor',
+            reason: 'WebGPU kullanılamıyor',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Sync manual inputs if cloud workspace hydrates later
+  useEffect(() => {
+    if (!simPrefs) return;
+    setManualInCountState(simPrefs.manualInCount);
+    setManualOutCountState(simPrefs.manualOutCount);
+    setManualStartModeState(simPrefs.binaryStartState === '0' ? 'empty' : 'filled');
+    if (simPrefs.binaryPatternText && simPrefs.binaryPatternText !== '1-0') {
+      setCustomRuleTextState(simPrefs.binaryPatternText);
+    }
+  }, [
+    simPrefs?.manualInCount,
+    simPrefs?.manualOutCount,
+    simPrefs?.binaryStartState,
+    simPrefs?.binaryPatternText,
+  ]);
 
   const [visibleBars, setVisibleBarsState] = useState<Record<GuideBarId, boolean>>(
     externalVisibleBars ||
-      savedSettings.visibleBars || {
+      simPrefs?.visibleBars || {
         GB1: true,
         GB2: true,
         GB3: true,
@@ -218,12 +385,13 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   );
 
   useEffect(() => {
-    if (!externalVisibleBars) return;
+    const source = externalVisibleBars || simPrefs?.visibleBars;
+    if (!source) return;
     setVisibleBarsState((prev) => {
-      const changed = ALL_GB_IDS.some((id) => prev[id] !== externalVisibleBars[id]);
-      return changed ? { ...externalVisibleBars } : prev;
+      const changed = ALL_GB_IDS.some((id) => prev[id] !== source[id]);
+      return changed ? { ...source } : prev;
     });
-  }, [externalVisibleBars]);
+  }, [externalVisibleBars, simPrefs?.visibleBars]);
 
   const setVisibleBars: React.Dispatch<React.SetStateAction<Record<GuideBarId, boolean>>> =
     useCallback(
@@ -232,11 +400,13 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
           const next = typeof updater === 'function' ? updater(prev) : updater;
           if (onExternalVisibleBarsChange) {
             onExternalVisibleBarsChange(next);
+          } else if (onChangeSimPrefs) {
+            onChangeSimPrefs({ visibleBars: next });
           }
           return next;
         });
       },
-      [onExternalVisibleBarsChange]
+      [onExternalVisibleBarsChange, onChangeSimPrefs]
     );
 
   const technicalCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -370,36 +540,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     };
   }, [isAutoZoom, calculateSimFitZoom]);
 
-  useEffect(() => {
-    const settingsToSave: StoredSimSettings = {
-      displayMode,
-      paperTheme,
-      repeatX,
-      repeatY,
-      showStepNumbers,
-      showPoreMesh,
-      showNeedleDots,
-      isolateActiveBar,
-      editingGbId,
-      visibleBars,
-      isAutoZoom,
-      zoom,
-    };
-    localStorage.setItem(SIMULATION_SETTINGS_KEY, JSON.stringify(settingsToSave));
-  }, [
-    displayMode,
-    paperTheme,
-    repeatX,
-    repeatY,
-    showStepNumbers,
-    showPoreMesh,
-    showNeedleDots,
-    isolateActiveBar,
-    editingGbId,
-    visibleBars,
-    isAutoZoom,
-    zoom,
-  ]);
+  // Simulation settings live purely in shared in-memory state (NO localStorage auto-save!)
 
   const currentGb = currentGuideBars[editingGbId] || currentGuideBars.GB3 || currentGuideBars.GB1;
   const currentThreading = Array.from({ length: needleCols }, (_, i) => {
@@ -414,14 +555,21 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     setBinaryThreadingInput(binStr);
   }, [editingGbId, currentGb?.threadingArray, needleCols]);
 
+  const drawTechnicalDiagramRef = useRef<(overrideBars?: Record<GuideBarId, GuideBarConfig>) => void>(
+    () => {}
+  );
+  const drawFabricSimulationRef = useRef<(overrideBars?: Record<GuideBarId, GuideBarConfig>) => void>(
+    () => {}
+  );
+
   const scheduleRedraw = useCallback(
     (overrideBars?: Record<GuideBarId, GuideBarConfig>) => {
       requestAnimationFrame(() => {
         if (displayMode === 'technical' || displayMode === 'dual') {
-          drawTechnicalDiagram(overrideBars);
+          drawTechnicalDiagramRef.current(overrideBars);
         }
         if (displayMode === 'fabric' || displayMode === 'dual') {
-          drawFabricSimulation(overrideBars);
+          drawFabricSimulationRef.current(overrideBars);
         }
       });
     },
@@ -1039,7 +1187,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     }
   };
 
-  const drawFabricSimulation = (overrideGuideBars?: Record<GuideBarId, GuideBarConfig>) => {
+  const drawFabricSimulationCanvas2D = (
+    overrideGuideBars?: Record<GuideBarId, GuideBarConfig>
+  ) => {
     if (displayMode !== 'dual' && displayMode !== 'fabric') return;
 
     const canvas = fabricCanvasRef.current;
@@ -1314,14 +1464,164 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     }
   };
 
+  // Lightweight 2D HUD overlay for crisp needle numbers, threading dots & K-course labels over WebGPU canvas
+  const drawFabricTechnicalOverlay = (
+    gbMap: Record<GuideBarId, GuideBarConfig>,
+    activeAndVisibleBars: GuideBarId[]
+  ) => {
+    const overlay = fabricOverlayCanvasRef.current;
+    if (!overlay) return;
+    if (overlay.width !== fabricCanvasWidth || overlay.height !== canvasHeight) {
+      overlay.width = fabricCanvasWidth;
+      overlay.height = canvasHeight;
+    }
+    const ctx = overlay.getContext('2d');
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    if (activeAndVisibleBars.length === 0) return;
+
+    drawNeedleHeaderAndThreadingDots(ctx, gbMap, activeAndVisibleBars, false);
+
+    ctx.font = 'bold 10px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#94a3b8';
+    for (let c = 0; c < totalCourses; c += 2) {
+      const cy = startY + c * coursePitch + coursePitch / 2;
+      ctx.textAlign = 'right';
+      ctx.fillText(`K${c + 1}`, padX - 10, cy + 3);
+      ctx.textAlign = 'left';
+      ctx.fillText(`K${c + 1}`, padX + (totalNeedles - 1) * needlePitch + 10, cy + 3);
+    }
+  };
+
+  // Initialize WebGPU renderer on dedicated sibling canvas whenever Kumaş 2D is active & WebGPU enabled
   useEffect(() => {
+    const wantsFabric = !hasCustomViewport;
+    if (!wantsFabric || !webgpuSupport.supported || !useWebGpu) {
+      if (webgpuRendererRef.current) {
+        webgpuRendererRef.current.destroy();
+        webgpuRendererRef.current = null;
+      }
+      setWebgpuReady(false);
+      setWebgpuError(null);
+      setWebgpuDrawInfo((prev) => (prev.active ? { active: false, drawMs: 0, segmentCount: 0 } : prev));
+      return;
+    }
+
+    const gpuCanvas = webgpuCanvasRef.current;
+    if (!gpuCanvas) return;
+
+    let cancelled = false;
+    const renderer = new WebGpu2DRenderer();
+    webgpuRendererRef.current = renderer;
+
+    renderer
+      .init(gpuCanvas)
+      .then((ok) => {
+        if (cancelled) {
+          renderer.destroy();
+          return;
+        }
+        setWebgpuReady(ok);
+        if (!ok) {
+          setWebgpuError(null);
+          setWebgpuDrawInfo({ active: false, drawMs: 0, segmentCount: 0 });
+          setWebgpuSupport((prev) => ({
+            ...prev,
+            supported: false,
+            reason: renderer.getLastError() || 'Canvas 2D aktif',
+          }));
+          setUseWebGpu(false);
+        } else {
+          setWebgpuError(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setWebgpuReady(false);
+          setWebgpuError(null);
+          setWebgpuDrawInfo({ active: false, drawMs: 0, segmentCount: 0 });
+          setWebgpuSupport((prev) => ({
+            ...prev,
+            supported: false,
+            reason: err instanceof Error ? err.message : 'Canvas 2D aktif',
+          }));
+          setUseWebGpu(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      renderer.destroy();
+      if (webgpuRendererRef.current === renderer) {
+        webgpuRendererRef.current = null;
+      }
+      setWebgpuReady(false);
+    };
+  }, [hasCustomViewport, webgpuSupport.supported, useWebGpu, webgpuRetryNonce]);
+
+  const drawFabricSimulation = (overrideGuideBars?: Record<GuideBarId, GuideBarConfig>) => {
+    if (hasCustomViewport) return;
+
+    const gbMap = overrideGuideBars || guideBarsState || pattern.guideBars;
+    const activeAndVisibleBars = isolateActiveBar
+      ? [editingGbId]
+      : activeBars.filter((id) => visibleBars[id] !== false);
+
+    // Hardware-accelerated WebGPU 2D path when available & enabled, with automatic Canvas 2D fallback
+    if (
+      webgpuSupport.supported &&
+      useWebGpu &&
+      webgpuReady &&
+      webgpuRendererRef.current?.isReady() &&
+      activeAndVisibleBars.length > 0
+    ) {
+      const result = webgpuRendererRef.current.render({
+        pattern,
+        guideBars: gbMap,
+        barsToDisplay: activeAndVisibleBars,
+        editingGbId,
+        needleCols,
+        repeatX,
+        repeatY,
+        canvasWidth: fabricCanvasWidth,
+        canvasHeight,
+        padX,
+        startY,
+        needlePitch,
+        coursePitch,
+        showNeedleDots,
+        showPoreMesh,
+        paperTheme,
+      });
+
+      if (result.rendered) {
+        drawFabricTechnicalOverlay(gbMap, activeAndVisibleBars);
+        setWebgpuError(null);
+        setWebgpuDrawInfo({
+          active: true,
+          drawMs: result.drawMs,
+          segmentCount: result.segmentCount,
+        });
+        return;
+      } else if (result.error) {
+        setWebgpuError(result.error);
+      }
+    }
+
+    setWebgpuDrawInfo((prev) => (prev.active ? { active: false, drawMs: 0, segmentCount: 0 } : prev));
+    drawFabricSimulationCanvas2D(overrideGuideBars);
+  };
+
+  // Always keep latest draw handlers synced for scheduleRedraw (fixes stale WebGPU closure!)
+  drawTechnicalDiagramRef.current = drawTechnicalDiagram;
+  drawFabricSimulationRef.current = drawFabricSimulation;
+
+  useEffect(() => {
+    if (hasCustomViewport) return;
+
     const render = () => {
-      if (displayMode === 'technical' || displayMode === 'dual') {
-        drawTechnicalDiagram();
-      }
-      if (displayMode === 'fabric' || displayMode === 'dual') {
-        drawFabricSimulation();
-      }
+      drawFabricSimulation();
     };
 
     const animId = requestAnimationFrame(render);
@@ -1335,7 +1635,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       clearTimeout(t2);
     };
   }, [
-    displayMode,
+    hasCustomViewport,
     containerWidth,
     guideBarsState,
     pattern.guideBars,
@@ -1348,10 +1648,12 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     showStepNumbers,
     showPoreMesh,
     showNeedleDots,
-    isolateActiveBar,
     editingGbId,
     visibleBars,
     coursePitch,
+    useWebGpu,
+    webgpuReady,
+    webgpuSupport.supported,
   ]);
 
   // Format PNG/PDF Filename: "[Numune İsmi] [İğneSayısı]İ [May]M.(png|pdf)" (Örn: "Mavi Numune 54İ 6,54M.pdf")
@@ -2106,254 +2408,293 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
   const filledNeedlesCount = currentThreading.filter(Boolean).length;
 
-  return (
-    <div ref={simWrapperRef} className="w-full max-w-none px-1.5 sm:px-3 py-1.5 sm:py-2.5 space-y-2 sm:space-y-2.5">
-      {/* Copy Notification Banner */}
-      {copyFeedback && (
-        <div className="bg-emerald-950/90 border border-emerald-700 text-emerald-100 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs font-semibold flex items-center gap-2">
-          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{copyFeedback}</span>
+  // Resolve the active simulation canvas across ALL 4 modes (Kumaş 2D, GPU 2D, 3D Kumaş, 3D Tarak)
+  const resolveExportCanvas = (): HTMLCanvasElement | null => {
+    if (hasCustomViewport) {
+      return customViewportCanvasGetterRef?.current?.() || null;
+    }
+    if (webgpuDrawInfo.active) {
+      drawFabricSimulationCanvas2D();
+    }
+    return fabricCanvasRef.current;
+  };
+
+  const handleUniversalPngDownload = () => {
+    const src = resolveExportCanvas();
+    if (!src) {
+      setCopyFeedback('Aktif simülasyon görüntüsü henüz hazır değil.');
+      setTimeout(() => setCopyFeedback(null), 2500);
+      return;
+    }
+    downloadSimulationImage(src, getReportFileName(customViewportSuffix));
+  };
+
+  const handleUniversalShare = () => {
+    const src = resolveExportCanvas();
+    if (!src) {
+      setCopyFeedback('Aktif simülasyon görüntüsü henüz hazır değil.');
+      setTimeout(() => setCopyFeedback(null), 2500);
+      return;
+    }
+    shareSimulationImage(src, getReportFileName(customViewportSuffix));
+  };
+
+  const handleUniversalPdfShare = () => {
+    const src = resolveExportCanvas();
+    if (!src) {
+      setCopyFeedback('Aktif simülasyon görüntüsü henüz hazır değil.');
+      setTimeout(() => setCopyFeedback(null), 2500);
+      return;
+    }
+    shareSimulationPdf(
+      src,
+      getReportFileName(customViewportSuffix, 'pdf'),
+      customViewportLabel || 'KUMAŞ SİMÜLASYONU'
+    );
+  };
+
+  const sidebarControlsContent = (
+    <div className="divide-y divide-[#253042]">
+      {/* Top CAD Sections from SimulationModeShell: Görünüm Modu + FPS, Desen Ölçeği, Taraklar */}
+      {leftSidebarTop}
+
+      {/* 4. İğne & Dizim Araçları */}
+      <div className="p-3 space-y-2.5 text-xs">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[11px] font-semibold text-[#A7B7CC]">
+            İğne &amp; Dizim
+          </span>
+          <span className="font-mono text-[11px] font-semibold tabular-nums">
+            <span style={{ color: currentGb?.color || '#98C1D9' }}>{editingGbId}</span>
+            <span className="text-[#4F617B] mx-1">·</span>
+            <span className="text-emerald-400">{filledNeedlesCount}D</span>
+            <span className="text-[#4F617B] mx-0.5">/</span>
+            <span className="text-rose-400">{needleCols - filledNeedlesCount}B</span>
+          </span>
         </div>
-      )}
 
-      {/* SECTION 1: COMPACT GUIDE BAR & THREADING TOOLBAR */}
-      <section className="bg-[#111827] border border-slate-800 rounded-xl p-2 sm:p-3 space-y-2 sm:space-y-3">
-        {/* Single-Row Threading Controls: Şablon, İğne Sayısı (+/- Butonlu), Hızlı Dizim Çipleri & Kurallar, Kopyala */}
-        <div className="bg-[#0B0F17] p-1.5 sm:p-2.5 rounded-lg border border-slate-800 text-xs overflow-visible">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
-            {/* Şablonlar Dropdown & Entegre Şablon Butonları (1/1, 2/2, 3/3, 4/4, 6/2, 12/12) */}
-            <div className="flex flex-wrap items-center gap-1.5 bg-[#111827] px-2 py-1 rounded-lg border border-slate-700" title="Dizilim Şablonları">
-              <div className="flex items-center gap-1">
-                <LayoutTemplate className="w-4 h-4 text-blue-400 shrink-0" />
-                <span className="text-xs font-bold text-slate-200">Şablon:</span>
-              </div>
-              <select
-                value=""
-                onChange={(e) => {
-                  if (e.target.value) {
-                    handleApplyPreset(e.target.value as any);
-                  }
-                }}
-                className="bg-[#0B0F17] border border-slate-700 text-slate-200 text-xs rounded px-1.5 sm:px-2 py-0.5 font-semibold focus:outline-none focus:border-blue-500 cursor-pointer"
-              >
-                <option value="" disabled>Şablon Seç ▾</option>
-                <option value="full">Tam Dolu</option>
-                <option value="1-1">1/1</option>
-                <option value="2-2">2/2</option>
-                <option value="3-3">3/3</option>
-                <option value="4-4">4/4</option>
-                <option value="6-2">6/2</option>
-                <option value="12-12">12/12</option>
-                <option value="5-5">5/5 (5-5)</option>
-                <option value="1-2">1/2</option>
-                <option value="1-3">1/3</option>
-                <option value="invert">Ters Çevir</option>
-                <option value="clear">Tümü Boş</option>
-              </select>
-
-              {/* Entegre Şablon Butonları */}
-              <div className="flex items-center gap-1 border-l border-slate-700 pl-1.5">
-                {[
-                  { key: '1-1', label: '1/1' },
-                  { key: '2-2', label: '2/2' },
-                  { key: '3-3', label: '3/3' },
-                  { key: '4-4', label: '4/4' },
-                  { key: '6-2', label: '6/2' },
-                  { key: '12-12', label: '12/12' },
-                ].map((chip) => (
-                  <button
-                    key={chip.label}
-                    type="button"
-                    onClick={() => handleApplyPreset(chip.key as any)}
-                    className="px-1.5 py-0.5 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 hover:border-blue-500 text-slate-300 hover:text-white rounded font-mono text-[11px] font-bold transition-colors cursor-pointer"
-                    title={`Şablon Uygula: ${chip.label}`}
-                  >
-                    {chip.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* İğne Sayısı (Direct Text + Stepper Buttons [-] [+]) */}
-            <div
-              className="flex items-center gap-1 bg-[#111827] px-1.5 py-1 rounded border border-slate-700"
-              title="İğne Sayısı (4 - 300)"
+        {/* İğne Sayısı Stepper */}
+        <div className="flex items-center justify-between gap-2 bg-[#151B26] px-2.5 py-1.5 rounded-lg border border-[#324056]">
+          <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#A7B7CC]">
+            <Hash className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+            <span>İğne Sayısı</span>
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const next = Math.max(4, needleCols - 1);
+                setNeedleInputText(String(next));
+                if (onChangeSafety) {
+                  onChangeSafety({
+                    ...pattern.safety,
+                    maxAllowedNeedleNumber: next - 1,
+                  });
+                }
+              }}
+              className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center bg-[#293241] border border-[#324056] hover:bg-[#323E52] rounded text-[#E0FBFC] cursor-pointer transition-colors"
+              title="İğne Eksilt (-1)"
             >
-              <Hash className="w-4 h-4 text-blue-400 shrink-0" />
-              <button
-                type="button"
-                onClick={() => {
-                  const next = Math.max(4, needleCols - 1);
-                  setNeedleInputText(String(next));
-                  if (onChangeSafety) {
-                    onChangeSafety({
-                      ...pattern.safety,
-                      maxAllowedNeedleNumber: next - 1,
-                    });
-                  }
-                }}
-                className="w-7 h-7 sm:w-5 sm:h-5 flex items-center justify-center bg-[#0B0F17] border border-slate-700 hover:border-slate-500 rounded text-slate-300 hover:text-white cursor-pointer"
-                title="İğne Eksilt (-1)"
-              >
-                <Minus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-              </button>
+              <Minus className="w-3 h-3" />
+            </button>
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              value={needleInputText}
+              onChange={(e) => {
+                const valStr = e.target.value;
+                setNeedleInputText(valStr);
+                const parsed = parseInt(valStr, 10);
+                if (!isNaN(parsed) && parsed >= 4 && parsed <= 300 && onChangeSafety) {
+                  onChangeSafety({
+                    ...pattern.safety,
+                    maxAllowedNeedleNumber: parsed - 1,
+                  });
+                }
+              }}
+              onBlur={() => {
+                const parsed = parseInt(needleInputText, 10);
+                const clamped = isNaN(parsed) ? 18 : Math.max(4, Math.min(300, parsed));
+                setNeedleInputText(String(clamped));
+                if (onChangeSafety && clamped !== needleCols) {
+                  onChangeSafety({
+                    ...pattern.safety,
+                    maxAllowedNeedleNumber: clamped - 1,
+                  });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  (e.target as HTMLInputElement).blur();
+                }
+              }}
+              className="w-11 bg-[#10151F] border border-[#324056] rounded px-1 py-0.5 text-center font-mono font-bold text-[#E0FBFC] text-xs focus:outline-none focus:border-[#98C1D9] tabular-nums"
+              title="İğne Sayısı (4 - 300)"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const next = Math.min(300, needleCols + 1);
+                setNeedleInputText(String(next));
+                if (onChangeSafety) {
+                  onChangeSafety({
+                    ...pattern.safety,
+                    maxAllowedNeedleNumber: next - 1,
+                  });
+                }
+              }}
+              className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center bg-[#293241] border border-[#324056] hover:bg-[#323E52] rounded text-[#E0FBFC] cursor-pointer transition-colors"
+              title="İğne Artır (+1)"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
 
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                value={needleInputText}
-                onChange={(e) => {
-                  const valStr = e.target.value;
-                  setNeedleInputText(valStr);
-                  const parsed = parseInt(valStr, 10);
-                  if (!isNaN(parsed) && parsed >= 4 && parsed <= 300 && onChangeSafety) {
-                    onChangeSafety({
-                      ...pattern.safety,
-                      maxAllowedNeedleNumber: parsed - 1,
-                    });
-                  }
-                }}
-                onBlur={() => {
-                  const parsed = parseInt(needleInputText, 10);
-                  const clamped = isNaN(parsed) ? 18 : Math.max(4, Math.min(300, parsed));
-                  setNeedleInputText(String(clamped));
-                  if (onChangeSafety && clamped !== needleCols) {
-                    onChangeSafety({
-                      ...pattern.safety,
-                      maxAllowedNeedleNumber: clamped - 1,
-                    });
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    (e.target as HTMLInputElement).blur();
-                  }
-                }}
-                className="w-12 bg-[#0B0F17] border border-slate-700 rounded px-1 py-0.5 text-center font-mono font-bold text-blue-400 text-xs focus:outline-none focus:border-blue-500 tabular-nums"
-                title="İğne Sayısı"
-              />
+        {/* Şablon Seç */}
+        <div className="flex items-center gap-1.5 bg-[#151B26] px-2.5 py-1.5 rounded-lg border border-[#324056]">
+          <LayoutTemplate className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+          <select
+            value=""
+            onChange={(e) => {
+              if (e.target.value) {
+                handleApplyPreset(e.target.value as any);
+              }
+            }}
+            className="flex-1 min-w-0 bg-[#10151F] border border-[#324056] text-[#F1F5F9] text-xs rounded px-2 py-1 font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer"
+          >
+            <option value="" disabled>
+              Şablon Seç ▾
+            </option>
+            <option value="full">Tam Dolu</option>
+            <option value="5-5">5/5 (5-5)</option>
+            <option value="1-2">1/2</option>
+            <option value="1-3">1/3</option>
+            <option value="invert">Ters Çevir</option>
+            <option value="clear">Tümü Boş</option>
+          </select>
+        </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const next = Math.min(300, needleCols + 1);
-                  setNeedleInputText(String(next));
-                  if (onChangeSafety) {
-                    onChangeSafety({
-                      ...pattern.safety,
-                      maxAllowedNeedleNumber: next - 1,
-                    });
-                  }
-                }}
-                className="w-7 h-7 sm:w-5 sm:h-5 flex items-center justify-center bg-[#0B0F17] border border-slate-700 hover:border-slate-500 rounded text-slate-300 hover:text-white cursor-pointer"
-                title="İğne Artır (+1)"
-              >
-                <Plus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-              </button>
-            </div>
+        {/* Detaylı Ayarlar Collapsible Toggle */}
+        <button
+          type="button"
+          onClick={() => setShowAdvancedTools((prev) => !prev)}
+          className={`w-full px-2.5 py-2 rounded-lg border text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
+            showAdvancedTools
+              ? 'bg-[#3D5A80]/30 border-[#98C1D9]/60 text-[#E0FBFC]'
+              : 'bg-[#151B26] border-[#324056] text-[#F1F5F9] hover:bg-[#293241]'
+          }`}
+        >
+          <span className="flex items-center gap-1.5">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+            <span>Detaylı Ayarlar</span>
+          </span>
+          {showAdvancedTools ? (
+            <ChevronUp className="w-3.5 h-3.5 text-[#98C1D9]" />
+          ) : (
+            <ChevronDown className="w-3.5 h-3.5 text-[#A7B7CC]" />
+          )}
+        </button>
 
-            <span className="text-slate-700 hidden sm:inline">|</span>
-
+        {/* Collapsible Advanced Controls inside Left Sidebar */}
+        {showAdvancedTools && (
+          <div className="pt-2 space-y-2.5 border-t border-[#253042]">
             {/* Practical Fast Fill (Hızlı Pratik Dizim) */}
-            <div className="flex flex-wrap items-center gap-1.5" title="Hızlı Pratik Dizim">
-              <Wand2 className="w-4 h-4 text-purple-400 shrink-0" />
-
-              {/* Start Mode Choice: Green dot (Dolu) / Red dot (Boş) */}
-              <div className="flex items-center gap-0.5 bg-[#111827] p-0.5 rounded border border-slate-700" title="Başlangıç İğnesi">
-                <button
-                  type="button"
-                  onClick={() => setManualStartMode('filled')}
-                  className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold transition-colors cursor-pointer ${
-                    manualStartMode === 'filled'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-400 hover:text-emerald-400'
-                  }`}
-                  title="Dolu İğne ile Başla"
-                >
-                  <div className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setManualStartMode('empty')}
-                  className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold transition-colors cursor-pointer ${
-                    manualStartMode === 'empty'
-                      ? 'bg-rose-600 text-white shadow-xs'
-                      : 'text-slate-400 hover:text-rose-400'
-                  }`}
-                  title="Boş İğne ile Başla"
-                >
-                  <div className="w-2.5 h-2.5 rounded-full bg-rose-400" />
-                </button>
+            <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-medium text-[#A7B7CC]">
+                <span className="flex items-center gap-1">
+                  <Wand2 className="w-3 h-3 text-[#98C1D9]" />
+                  <span>Pratik Dizim (Dolu/Boş)</span>
+                </span>
+                <div className="flex items-center gap-0.5 bg-[#10151F] p-0.5 rounded border border-[#324056]">
+                  <button
+                    type="button"
+                    onClick={() => setManualStartMode('filled')}
+                    className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer ${
+                      manualStartMode === 'filled' ? 'bg-emerald-600' : 'opacity-60 hover:opacity-100'
+                    }`}
+                    title="Dolu İğne ile Başla"
+                  >
+                    <div className="w-1.5 h-1.5 rounded-full bg-emerald-200" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManualStartMode('empty')}
+                    className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer ${
+                      manualStartMode === 'empty' ? 'bg-rose-600' : 'opacity-60 hover:opacity-100'
+                    }`}
+                    title="Boş İğne ile Başla"
+                  >
+                    <div className="w-1.5 h-1.5 rounded-full bg-rose-200" />
+                  </button>
+                </div>
               </div>
-
-              {/* Fast Stepper Inputs for Dolu & Boş */}
               <div className="flex items-center gap-1">
-                <input
-                  type="number"
+                <NumericInput
+                  value={manualInCount}
+                  onChange={(v) => setManualInCount(Math.max(0, Math.min(300, Math.round(v))))}
                   min={0}
                   max={300}
-                  value={manualInCount}
-                  onChange={(e) => setManualInCount(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                  className="w-10 sm:w-11 bg-[#111827] border border-emerald-800/80 rounded px-1 py-0.5 text-center font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-500 tabular-nums text-xs"
+                  integer={true}
+                  fallbackValue={0}
+                  className="w-12 bg-[#10151F] border border-emerald-700/70 rounded px-1 py-1 text-center font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-400 tabular-nums text-xs"
                   title="Dolu İğne Sayısı"
                 />
-                <span className="text-slate-500 font-bold">/</span>
-                <input
-                  type="number"
+                <span className="text-[#7C90AA] font-bold">/</span>
+                <NumericInput
+                  value={manualOutCount}
+                  onChange={(v) => setManualOutCount(Math.max(0, Math.min(300, Math.round(v))))}
                   min={0}
                   max={300}
-                  value={manualOutCount}
-                  onChange={(e) => setManualOutCount(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                  className="w-10 sm:w-11 bg-[#111827] border border-rose-800/80 rounded px-1 py-0.5 text-center font-mono font-bold text-rose-400 focus:outline-none focus:border-rose-500 tabular-nums text-xs"
+                  integer={true}
+                  fallbackValue={0}
+                  className="w-12 bg-[#10151F] border border-rose-700/70 rounded px-1 py-1 text-center font-mono font-bold text-rose-400 focus:outline-none focus:border-rose-400 tabular-nums text-xs"
                   title="Boş İğne Sayısı"
                 />
                 <button
                   type="button"
                   onClick={handleApplyManualInOut}
-                  className="px-2 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded font-semibold transition-colors cursor-pointer text-xs"
-                  title="Uygula"
+                  className="flex-1 px-2 py-1 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded font-semibold transition-colors cursor-pointer text-[11px]"
                 >
-                  <Wand2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* Custom Rule Input */}
-              <div className="flex items-center gap-1 sm:ml-1">
-                <input
-                  type="text"
-                  value={customRuleText}
-                  onChange={(e) => setCustomRuleText(e.target.value)}
-                  placeholder="4-2-1"
-                  className="w-14 sm:w-16 bg-[#111827] border border-slate-700 rounded px-1.5 py-0.5 text-white font-mono text-xs focus:outline-none focus:border-blue-500"
-                  title="Özel Kural"
-                />
-                <button
-                  type="button"
-                  onClick={handleApplyCustomRuleText}
-                  className="px-1.5 py-1 bg-[#111827] hover:bg-slate-800 border border-slate-700 text-slate-200 rounded font-semibold transition-colors whitespace-nowrap cursor-pointer text-xs"
-                  title="Kuralı Uygula"
-                >
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  Uygula
                 </button>
               </div>
             </div>
 
-            <span className="text-slate-700 hidden sm:inline">|</span>
+            {/* Custom Rule Input */}
+            <div className="flex items-center gap-1.5 bg-[#151B26] p-1.5 rounded-lg border border-[#324056]">
+              <input
+                type="text"
+                value={customRuleText}
+                onChange={(e) => setCustomRuleText(e.target.value)}
+                placeholder="Özel kural: 4-2-1"
+                className="flex-1 min-w-0 bg-[#10151F] border border-[#324056] rounded px-2 py-1 text-[#F1F5F9] placeholder-[#7C90AA] font-mono text-xs focus:outline-none focus:border-[#98C1D9]"
+                title="Özel Dizim Kuralı"
+              />
+              <button
+                type="button"
+                onClick={handleApplyCustomRuleText}
+                className="px-2 py-1 bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-emerald-400 rounded font-semibold cursor-pointer"
+                title="Kuralı Uygula"
+              >
+                <Check className="w-3.5 h-3.5" />
+              </button>
+            </div>
 
-            {/* Simplified Copy Menu (Kopyala) */}
-            <div className="flex items-center gap-1.5 bg-[#111827] px-2 py-1 rounded border border-slate-700 text-xs" title="Tarak Kopyala">
-              <Copy className="w-4 h-4 text-blue-400 shrink-0" />
+            {/* Copy Guide Bar Menu */}
+            <div className="flex items-center gap-1.5 bg-[#151B26] px-2.5 py-1.5 rounded-lg border border-[#324056]">
+              <Copy className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
               <select
                 value=""
                 onChange={(e) => {
                   if (!e.target.value) return;
                   handleCopyThreadingToTarget(e.target.value as any);
                 }}
-                className="bg-[#0B0F17] border border-slate-700 text-slate-200 text-xs rounded px-1.5 sm:px-2 py-0.5 font-semibold focus:outline-none focus:border-blue-500 cursor-pointer"
+                className="flex-1 min-w-0 bg-[#10151F] border border-[#324056] text-[#F1F5F9] text-xs rounded px-2 py-1 font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer"
               >
                 <option value="" disabled>
-                  {editingGbId} → Hedef
+                  {editingGbId} Kopyala →
                 </option>
                 {activeBars
                   .filter((id) => id !== editingGbId)
@@ -2362,685 +2703,584 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                       → {tId}
                     </option>
                   ))}
-                {activeBars.length > 1 && (
-                  <option value="ALL">→ Tüm Taraklar</option>
-                )}
+                {activeBars.length > 1 && <option value="ALL">→ Tüm Taraklar</option>}
               </select>
             </div>
-          </div>
-        </div>
 
-        {/* Bottom Row: Active Guide Bar Report Badges + Needle Grid (30 Needles Per Row on Desktop, Responsive on Mobile) */}
-        <div className="space-y-2">
-          {/* Active Guide Bar Analysis Badges Row */}
-          <div className="space-y-1 pb-1 border-b border-slate-800/80 overflow-visible">
-            <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 text-xs overflow-visible">
-              {activeBars.map((gbId) => {
-                const metrics = guideBarCalculations[gbId];
-                if (!metrics) return null;
-                const gbColor = currentGuideBars[gbId]?.color || '#6E9AC8';
-                const isSelected = editingGbId === gbId;
-
-                return (
-                  <GuideBarCalcBadge
-                    key={gbId}
-                    metrics={metrics}
-                    compact={false}
-                    barColor={gbColor}
-                    showRequiredYarn={true}
-                    mobileLongPressInfo={true}
-                    onClick={() => {
-                      setEditingGbId(gbId);
-                      scheduleRedraw();
-                    }}
-                    isSelected={isSelected}
-                  />
-                );
-              })}
-            </div>
-            <p className="text-[10px] text-slate-500 sm:hidden">
-              Tarak seçmek için dokunun · Bilgi ekranı için basılı tutun
-            </p>
-          </div>
-
-          {/* Compact 30-Needle Per Row Grid (10 cols on Mobile, 15 on Tablet, 30 on Desktop) */}
-          <div className="space-y-1 p-1 sm:p-1.5 bg-[#0B0F17] rounded-lg border border-slate-800 select-none">
-            {Array.from({ length: Math.ceil(needleCols / 30) }).map((_, rowIndex) => {
-              const rowNeedleIndices = Array.from(
-                { length: Math.min(30, needleCols - rowIndex * 30) },
-                (_, k) => rowIndex * 30 + k
-              );
-              const rowFilled = rowNeedleIndices.filter(
-                (idx) => currentThreading[idx] ?? false
-              ).length;
-              const rowEmpty = rowNeedleIndices.length - rowFilled;
-
-              return (
-                <div key={rowIndex} className="flex items-center gap-1 sm:gap-1.5">
-                  <div
-                    className="grid grid-cols-10 sm:grid-cols-15 lg:grid-cols-[repeat(30,minmax(0,1fr))] gap-0.5 flex-1 min-w-0 touch-none"
-                    onPointerMove={(e) => {
-                      if (!isMouseDownRef.current) return;
-                      const elem = document.elementFromPoint(e.clientX, e.clientY);
-                      const needleBtn = elem?.closest('[data-needle-idx]');
-                      if (needleBtn) {
-                        const idx = parseInt(
-                          needleBtn.getAttribute('data-needle-idx') || '-1',
-                          10
-                        );
-                        if (
-                          idx >= 0 &&
-                          idx < needleCols &&
-                          lastDragIdxRef.current !== idx
-                        ) {
-                          lastDragIdxRef.current = idx;
-                          handleSetNeedleBatch([idx], dragTargetValRef.current);
-                        }
-                      }
-                    }}
-                  >
-                    {rowNeedleIndices.map((nIdx) => {
-                      const isThreaded = currentThreading[nIdx] ?? false;
-                      const gbColor = currentGb?.color || '#3b82f6';
-                      return (
-                        <button
-                          key={nIdx}
-                          data-needle-idx={nIdx}
-                          type="button"
-                          onPointerDown={(e) => {
-                            e.preventDefault();
-                            try {
-                              if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-                                e.currentTarget.releasePointerCapture(e.pointerId);
-                              }
-                            } catch {}
-                            isMouseDownRef.current = true;
-                            lastDragIdxRef.current = nIdx;
-                            const nextVal = !isThreaded;
-                            dragTargetValRef.current = nextVal;
-                            handleSetNeedleBatch([nIdx], nextVal);
-                          }}
-                          onPointerEnter={() => {
-                            if (
-                              isMouseDownRef.current &&
-                              lastDragIdxRef.current !== nIdx
-                            ) {
-                              lastDragIdxRef.current = nIdx;
-                              handleSetNeedleBatch([nIdx], dragTargetValRef.current);
-                            }
-                          }}
-                          className={`h-8 sm:h-6.5 flex items-center justify-center rounded-xs border text-xs sm:text-[11px] font-mono font-bold transition-colors cursor-pointer select-none touch-none tabular-nums ${
-                            isThreaded
-                              ? 'border-transparent text-white font-black shadow-xs'
-                              : 'bg-[#111827] border-slate-800/90 text-slate-500 hover:border-slate-700 hover:text-slate-300'
-                          }`}
-                          style={{
-                            backgroundColor: isThreaded ? gbColor : undefined,
-                          }}
-                          title={`İğne ${nIdx}: ${isThreaded ? 'Dolu' : 'Boş'}`}
-                        >
-                          {nIdx}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div
-                    className="h-8 sm:h-6.5 px-1.5 sm:px-2 flex items-center justify-center gap-0.5 sm:gap-1 rounded border border-slate-800 bg-[#111827] text-[11px] sm:text-xs font-mono font-bold whitespace-nowrap shrink-0 tabular-nums shadow-xs self-start lg:self-center"
-                    title={`Satır ${rowIndex + 1}: ${rowFilled} Dolu / ${rowEmpty} Boş`}
-                  >
-                    <span className="text-emerald-400">{rowFilled}</span>
-                    <span className="text-slate-600 font-normal">/</span>
-                    <span className="text-rose-400">{rowEmpty}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* SECTION 2: SIMULATION VIEW & CONTROLS */}
-      <section className="bg-[#111827] border border-slate-800 rounded-xl p-2 sm:p-3">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 sm:gap-2.5">
-          {/* Left: View Mode Selector with Icons */}
-          <div className="flex items-center justify-between sm:justify-start gap-2" title="Görünüm Modu">
-            <Eye className="w-4 h-4 text-blue-400 shrink-0 hidden sm:inline" />
-            <div className="grid grid-cols-3 sm:flex items-center bg-[#0B0F17] p-1 rounded-lg border border-slate-800 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => setDisplayMode('fabric')}
-                className={`px-2 sm:px-3 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer flex items-center justify-center gap-1.5 ${
-                  displayMode === 'fabric'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <LayoutTemplate className="w-3.5 h-3.5 shrink-0" />
-                <span>Kumaş</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDisplayMode('technical')}
-                className={`px-2 sm:px-3 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer flex items-center justify-center gap-1.5 ${
-                  displayMode === 'technical'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Grid3X3 className="w-3.5 h-3.5 shrink-0" />
-                <span>Teknik</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDisplayMode('dual')}
-                className={`px-2 sm:px-3 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer flex items-center justify-center gap-1.5 ${
-                  displayMode === 'dual'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5 shrink-0" />
-                <span>İkili</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Center/Right: Active Guide Bar Badge + Repeats & Zoom Controls */}
-          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-1.5 sm:gap-2.5">
-            {/* Active GB Badge + Soft Color Picker Trigger */}
-            <div className="flex items-center gap-1.5">
-              <div
-                className="flex items-center gap-1.5 bg-[#0B0F17] px-2 sm:px-2.5 py-1 rounded-lg border border-slate-800 text-xs font-mono"
-                title="Aktif Tarak Dolu/Boş Oranı"
-              >
-                <strong className="font-bold text-xs px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700" style={{ color: currentGb?.color || '#6E9AC8' }}>
-                  {editingGbId}
-                </strong>
-                <span className="font-bold tabular-nums">
-                  <span className="text-emerald-400">{filledNeedlesCount}</span>
-                  <span className="text-slate-600 mx-0.5">/</span>
-                  <span className="text-rose-400">{needleCols - filledNeedlesCount}</span>
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowSoftColorPicker((prev) => !prev)}
-                className={`px-2 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  showSoftColorPicker
-                    ? 'bg-cyan-950/90 border-cyan-500 text-cyan-200'
-                    : hasHarshYarnColors(currentGuideBars)
-                    ? 'bg-[#0B0F17] border-amber-600/80 text-amber-200 hover:bg-slate-800'
-                    : 'bg-[#0B0F17] border-slate-800 text-slate-200 hover:bg-slate-800'
-                }`}
-                title="Göze daha yumuşak gelen soft ip renkleri öner ve uygula"
-              >
-                <Palette className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span className="hidden xs:inline">Soft Renk</span>
-              </button>
-            </div>
-
-            {/* Horizontal Repeat (Yatay) with Icon */}
-            <div className="flex items-center gap-0.5 sm:gap-1 bg-[#0B0F17] px-1.5 sm:px-2 py-1 rounded-lg border border-slate-800 text-xs" title="Yatay Tekrar">
-              <ArrowRightLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 shrink-0 mr-0.5" />
-              {[1, 2, 3, 4].map((rep) => (
-                <button
-                  key={rep}
-                  type="button"
-                  onClick={() => setRepeatX(rep)}
-                  className={`px-1.5 sm:px-2 py-0.5 rounded text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
-                    repeatX === rep
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {rep}x
-                </button>
-              ))}
-            </div>
-
-            {/* Vertical Repeat (Dikey) with Icon */}
-            <div className="flex items-center gap-0.5 sm:gap-1 bg-[#0B0F17] px-1.5 sm:px-2 py-1 rounded-lg border border-slate-800 text-xs" title="Dikey Tekrar">
-              <ArrowUpDown className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 shrink-0 mr-0.5" />
-              {[1, 2, 3, 4].map((rep) => (
-                <button
-                  key={rep}
-                  type="button"
-                  onClick={() => setRepeatY(rep)}
-                  className={`px-1.5 sm:px-2 py-0.5 rounded text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
-                    repeatY === rep
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {rep}x
-                </button>
-              ))}
-            </div>
-
-            {/* Zoom & Fit Controls */}
-            <div
-              className="flex items-center gap-1 bg-[#0B0F17] p-1 rounded-lg border border-slate-800"
-              title="Zoom Yakınlaştır / Uzaklaştır"
+            {/* Soft Color Picker Trigger */}
+            <button
+              type="button"
+              onClick={() => setShowSoftColorPicker((prev) => !prev)}
+              className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
+                showSoftColorPicker
+                  ? 'bg-[#3D5A80]/30 border-[#98C1D9] text-[#E0FBFC]'
+                  : hasHarshYarnColors(currentGuideBars)
+                  ? 'bg-[#151B26] border-amber-500/60 text-amber-200 hover:bg-[#293241]'
+                  : 'bg-[#151B26] border-[#324056] text-[#F1F5F9] hover:bg-[#293241]'
+              }`}
             >
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAutoZoom(false);
-                  setZoom((prev) => Math.max(0.25, Math.round((prev - 0.15) * 100) / 100));
-                }}
-                className="p-1 text-slate-300 hover:text-white hover:bg-slate-800 rounded transition-colors cursor-pointer"
-                title="Uzaklaştır"
-              >
-                <ZoomOut className="w-4 h-4" />
-              </button>
-              <span className="text-xs font-mono font-bold px-1 text-slate-200 min-w-[38px] sm:min-w-[42px] text-center tabular-nums">
-                %{Math.round(zoom * 100)}
+              <span className="flex items-center gap-1.5">
+                <Palette className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+                <span>İp Renkleri ({editingGbId})</span>
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAutoZoom(false);
-                  setZoom((prev) => Math.min(2.5, Math.round((prev + 0.15) * 100) / 100));
-                }}
-                className="p-1 text-slate-300 hover:text-white hover:bg-slate-800 rounded transition-colors cursor-pointer"
-                title="Yakınlaştır"
-              >
-                <ZoomIn className="w-4 h-4" />
-              </button>
+              <span
+                className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0"
+                style={{ backgroundColor: currentGb?.color || '#6E9AC8' }}
+              />
+            </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const container = fabricContainerRef.current || techContainerRef.current;
-                  if (container) {
-                    const availW = container.clientWidth - 12;
-                    if (availW > 0 && fabricCanvasWidth > 0) {
-                      const fitW = Math.max(0.2, Math.min(1.8, availW / fabricCanvasWidth));
-                      setIsAutoZoom(false);
-                      setZoom(Math.floor(fitW * 100) / 100);
-                    }
-                  }
-                }}
-                className="p-1 rounded bg-[#111827] text-slate-200 hover:text-white hover:bg-slate-800 border border-slate-700 transition-colors cursor-pointer"
-                title="Yatay Sığdır"
-              >
-                <MoveHorizontal className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAutoZoom(true);
-                  setTimeout(() => calculateSimFitZoom(), 20);
-                }}
-                className="p-1 rounded bg-blue-600 hover:bg-blue-500 text-white transition-colors cursor-pointer"
-                title="Dikey Sığdır"
-              >
-                <MoveVertical className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Soft Yarn Color Suggestions Panel */}
-        {showSoftColorPicker && (
-          <div className="mt-2 pt-2 border-t border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs">
-            {/* Per-Selected-Bar Soft Swatches */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-semibold text-slate-300 flex items-center gap-1">
-                <strong style={{ color: currentGb?.color || '#6E9AC8' }}>{editingGbId}</strong>
-                <span>İp Rengi:</span>
-              </span>
-              {SOFT_YARN_SWATCHES.map((sw) => {
-                const isActive = currentGb?.color?.toLowerCase() === sw.hex.toLowerCase();
-                return (
-                  <button
-                    key={sw.hex}
-                    type="button"
-                    onClick={() => {
-                      const updatedGb: GuideBarConfig = { ...currentGb, color: sw.hex };
+            {showSoftColorPicker && (
+              <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {SOFT_YARN_SWATCHES.map((sw) => {
+                    const isActive = currentGb?.color?.toLowerCase() === sw.hex.toLowerCase();
+                    return (
+                      <button
+                        key={sw.hex}
+                        type="button"
+                        onClick={() => {
+                          const updatedGb: GuideBarConfig = { ...currentGb, color: sw.hex };
+                          const nextMap = { ...currentGuideBars, [editingGbId]: updatedGb };
+                          setGuideBarsState(nextMap);
+                          onChangeGuideBar(editingGbId, updatedGb);
+                          scheduleRedraw(nextMap);
+                        }}
+                        title={`${editingGbId}: ${sw.name}`}
+                        className={`w-5 h-5 rounded-full border border-[#10151F] cursor-pointer transition-transform ${
+                          isActive ? 'ring-2 ring-[#E0FBFC] scale-110' : 'opacity-85 hover:opacity-100 hover:scale-110'
+                        }`}
+                        style={{ backgroundColor: sw.hex }}
+                      />
+                    );
+                  })}
+                  <input
+                    type="color"
+                    value={currentGb?.color || '#6E9AC8'}
+                    onChange={(e) => {
+                      const updatedGb: GuideBarConfig = { ...currentGb, color: e.target.value };
                       const nextMap = { ...currentGuideBars, [editingGbId]: updatedGb };
                       setGuideBarsState(nextMap);
                       onChangeGuideBar(editingGbId, updatedGb);
                       scheduleRedraw(nextMap);
                     }}
-                    title={`${editingGbId}: ${sw.name}`}
-                    className={`w-5 h-5 rounded-full border border-slate-900 cursor-pointer transition-transform ${
-                      isActive ? 'ring-2 ring-white scale-110' : 'opacity-85 hover:opacity-100 hover:scale-110'
-                    }`}
-                    style={{ backgroundColor: sw.hex }}
+                    className="w-6 h-5 rounded border border-[#324056] bg-transparent cursor-pointer p-0"
+                    title="Özel Renk Seç"
                   />
-                );
-              })}
-              <input
-                type="color"
-                value={currentGb?.color || '#6E9AC8'}
-                onChange={(e) => {
-                  const updatedGb: GuideBarConfig = { ...currentGb, color: e.target.value };
-                  const nextMap = { ...currentGuideBars, [editingGbId]: updatedGb };
-                  setGuideBarsState(nextMap);
-                  onChangeGuideBar(editingGbId, updatedGb);
-                  scheduleRedraw(nextMap);
-                }}
-                className="w-6 h-5 rounded border border-slate-700 bg-transparent cursor-pointer p-0"
-                title="Özel Renk Seç"
-              />
-            </div>
+                </div>
 
-            {/* Full 6-Bar Harmonious Soft Palettes */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-slate-400">Önerilen Soft Paletler:</span>
-              {SOFT_YARN_PALETTES.map((pal) => (
-                <button
-                  key={pal.id}
-                  type="button"
-                  onClick={() => {
-                    const nextMap = { ...currentGuideBars };
-                    ALL_GB_IDS.forEach((gbId) => {
-                      if (!nextMap[gbId]) return;
-                      const updated = { ...nextMap[gbId], color: pal.colors[gbId] };
-                      nextMap[gbId] = updated;
-                      onChangeGuideBar(gbId, updated);
-                    });
-                    setGuideBarsState(nextMap);
-                    scheduleRedraw(nextMap);
-                    setCopyFeedback(`"${pal.name}" soft ip renk paleti uygulandı.`);
-                    setTimeout(() => setCopyFeedback(null), 2000);
-                  }}
-                  title={pal.description}
-                  className="px-2 py-1 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 hover:border-cyan-500/70 rounded-md text-[11px] font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <span className="inline-flex items-center -space-x-1">
-                    {(['GB1', 'GB2', 'GB3', 'GB4'] as GuideBarId[]).map((gId) => (
-                      <span
-                        key={gId}
-                        className="w-2.5 h-2.5 rounded-full border border-[#0B0F17]"
-                        style={{ backgroundColor: pal.colors[gId] }}
-                      />
-                    ))}
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-medium text-[#A7B7CC] block">
+                    Önerilen Paletler
                   </span>
-                  <span>{pal.name}</span>
-                </button>
-              ))}
-            </div>
+                  <div className="flex flex-wrap gap-1">
+                    {SOFT_YARN_PALETTES.map((pal) => (
+                      <button
+                        key={pal.id}
+                        type="button"
+                        onClick={() => {
+                          const nextMap = { ...currentGuideBars };
+                          ALL_GB_IDS.forEach((gbId) => {
+                            if (!nextMap[gbId]) return;
+                            const updated = { ...nextMap[gbId], color: pal.colors[gbId] };
+                            nextMap[gbId] = updated;
+                            onChangeGuideBar(gbId, updated);
+                          });
+                          setGuideBarsState(nextMap);
+                          scheduleRedraw(nextMap);
+                          setCopyFeedback(`"${pal.name}" ip renk paleti uygulandı.`);
+                          setTimeout(() => setCopyFeedback(null), 2000);
+                        }}
+                        title={pal.description}
+                        className="px-2 py-1 bg-[#10151F] hover:bg-[#293241] border border-[#324056] hover:border-[#98C1D9]/60 rounded text-[11px] font-medium text-[#F1F5F9] flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <span className="inline-flex items-center -space-x-1">
+                          {(['GB1', 'GB2', 'GB3', 'GB4'] as GuideBarId[]).map((gId) => (
+                            <span
+                              key={gId}
+                              className="w-2 h-2 rounded-full border border-[#10151F]"
+                              style={{ backgroundColor: pal.colors[gId] }}
+                            />
+                          ))}
+                        </span>
+                        <span>{pal.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
-      </section>
+      </div>
 
-      {/* SECTION 3: SIMULATION CANVASES */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3">
-        {/* Technical Diagram */}
-        {(displayMode === 'dual' || displayMode === 'technical') && (
-          <div
-            className={`bg-[#111827] border border-slate-800 rounded-xl overflow-hidden ${
-              displayMode === 'dual' ? 'lg:col-span-6' : 'lg:col-span-12'
-            }`}
-          >
-            <div className="px-2.5 sm:px-3.5 py-2 bg-[#0F172A] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-xs text-white">
-                Teknik Şema ({totalCourses}K · {totalNeedles}İ)
-              </span>
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    downloadSimulationImage(
-                      technicalCanvasRef.current,
-                      getReportFileName('Şema')
-                    )
+      {/* 5. 2D Kumaş Render Engine, Zoom & Display Checkboxes */}
+      {!hasCustomViewport && (
+        <div className="p-3 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold text-[#A7B7CC]">
+              Kumaş Motoru &amp; Görünüm
+            </span>
+            <span className="text-[11px] font-mono text-[#7C90AA] tabular-nums">
+              {totalCourses}K · {totalNeedles}İ
+            </span>
+          </div>
+
+          {/* Clean WebGPU / Canvas 2D Engine Switcher */}
+          {webgpuSupport.supported ? (
+            <div className="grid grid-cols-2 gap-1 bg-[#151B26] p-1 rounded-lg border border-[#324056] text-[11px] font-mono">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!useWebGpu) {
+                    setUseWebGpu(true);
+                  } else if (!webgpuDrawInfo.active) {
+                    setWebgpuRetryNonce((n) => n + 1);
                   }
-                  className="flex items-center gap-1 px-2 sm:px-2.5 py-1 bg-[#111827] hover:bg-slate-800 border border-slate-700 text-slate-200 rounded text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 text-blue-400" />
-                  <span>PNG İndir</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    shareSimulationImage(
-                      technicalCanvasRef.current,
-                      getReportFileName('Şema')
-                    )
-                  }
-                  className="flex items-center gap-1 px-2 sm:px-2.5 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded text-xs font-semibold transition-colors cursor-pointer"
-                  title="WhatsApp ile Paylaş"
-                >
-                  <Share2 className="w-3.5 h-3.5 text-white" />
-                  <span className="hidden xs:inline">WhatsApp</span>
-                  <span className="xs:hidden">Paylaş</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isExportingPdf}
-                  onClick={() =>
-                    shareSimulationPdf(
-                      technicalCanvasRef.current,
-                      getReportFileName('Şema', 'pdf'),
-                      'TEKNİK ŞEMA'
-                    )
-                  }
-                  className="flex items-center gap-1 px-2 sm:px-2.5 py-1 bg-rose-700 hover:bg-rose-600 disabled:opacity-60 text-white rounded text-xs font-semibold transition-colors cursor-pointer"
-                  title="Yüksek Çözünürlüklü Çok Sayfalı PDF Paylaş"
-                >
-                  <FileText className="w-3.5 h-3.5 text-white" />
-                  <span>{isExportingPdf ? 'Hazırlanıyor...' : 'PDF Paylaş'}</span>
-                </button>
-              </div>
+                }}
+                title={
+                  webgpuDrawInfo.active
+                    ? `WebGPU aktif (${webgpuSupport.adapterName}) · ${webgpuDrawInfo.segmentCount.toLocaleString('tr-TR')} segment · ${webgpuDrawInfo.drawMs.toFixed(1)} ms`
+                    : `WebGPU hızlandırma (${webgpuSupport.adapterName})`
+                }
+                className={`px-2 py-1 rounded-md font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                  useWebGpu && webgpuDrawInfo.active
+                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                    : useWebGpu
+                    ? 'bg-[#3D5A80]/70 text-[#E0FBFC]'
+                    : 'text-[#A7B7CC] hover:text-white'
+                }`}
+              >
+                <Cpu className="w-3 h-3 shrink-0" />
+                <span>
+                  {useWebGpu && webgpuDrawInfo.active
+                    ? `WebGPU ${webgpuDrawInfo.drawMs.toFixed(0)}ms`
+                    : 'WebGPU'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setUseWebGpu(false)}
+                className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                  !useWebGpu
+                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                    : 'text-[#A7B7CC] hover:text-white'
+                }`}
+              >
+                Canvas 2D
+              </button>
             </div>
-
+          ) : (
             <div
-              ref={techContainerRef}
-              onTouchStart={handleTouchStart}
-              onTouchMove={handleTouchMove}
-              onTouchEnd={handleTouchEnd}
-              onWheel={(e) => {
-                if (e.ctrlKey || e.metaKey || e.altKey) {
-                  e.preventDefault();
-                  setIsAutoZoom(false);
-                  const delta = e.deltaY < 0 ? 0.08 : -0.08;
-                  setZoom((prev) => Math.max(0.2, Math.min(2.5, Math.round((prev + delta) * 100) / 100)));
+              title={webgpuSupport.reason || 'Canvas 2D motoru aktif'}
+              className="px-2.5 py-1.5 rounded-lg border border-[#324056] bg-[#151B26] text-[11px] font-mono text-[#A7B7CC] flex items-center justify-between"
+            >
+              <span className="flex items-center gap-1.5">
+                <Cpu className="w-3.5 h-3.5 text-[#98C1D9]" />
+                <span>Canvas 2D</span>
+              </span>
+              <span className="text-emerald-400">Aktif</span>
+            </div>
+          )}
+
+          {/* Zoom & Fit Controls */}
+          <div className="flex items-center justify-between gap-1 bg-[#151B26] p-1 rounded-lg border border-[#324056]">
+            <button
+              type="button"
+              onClick={() => {
+                setIsAutoZoom(false);
+                setZoom((prev) => {
+                  const next = Math.max(0.25, Math.round((prev - 0.15) * 100) / 100);
+                  onChangeSimPrefs?.({ zoom: next });
+                  return next;
+                });
+              }}
+              className="p-1.5 text-[#A7B7CC] hover:text-white hover:bg-[#293241] rounded transition-colors cursor-pointer"
+              title="Uzaklaştır"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-[11px] font-mono font-bold text-[#F1F5F9] tabular-nums">
+              %{Math.round(zoom * 100)}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setIsAutoZoom(false);
+                setZoom((prev) => {
+                  const next = Math.min(2.5, Math.round((prev + 0.15) * 100) / 100);
+                  onChangeSimPrefs?.({ zoom: next });
+                  return next;
+                });
+              }}
+              className="p-1.5 text-[#A7B7CC] hover:text-white hover:bg-[#293241] rounded transition-colors cursor-pointer"
+              title="Yakınlaştır"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const container = fabricContainerRef.current || techContainerRef.current;
+                if (container) {
+                  const availW = container.clientWidth - 12;
+                  if (availW > 0 && fabricCanvasWidth > 0) {
+                    const fitW = Math.max(0.2, Math.min(1.8, availW / fabricCanvasWidth));
+                    const next = Math.floor(fitW * 100) / 100;
+                    setIsAutoZoom(false);
+                    setZoom(next);
+                    onChangeSimPrefs?.({ zoom: next });
+                  }
                 }
               }}
-              className={`px-1 py-1 overflow-auto bg-[#070b14] flex justify-center touch-pan-x touch-pan-y ${
-                isFullscreen || externalFs ? 'h-[calc(100vh-130px)] max-h-none' : 'max-h-[62vh] sm:max-h-[750px]'
-              }`}
+              className="p-1.5 rounded bg-[#293241] text-[#E0FBFC] hover:bg-[#323E52] border border-[#324056] transition-colors cursor-pointer"
+              title="Yatay Sığdır"
             >
-              <div
-                style={{
-                  width: `${Math.round(techCanvasWidth * zoom)}px`,
-                  height: `${Math.round(canvasHeight * zoom)}px`,
-                  overflow: 'hidden',
-                }}
-              >
+              <MoveHorizontal className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsAutoZoom(true);
+                setTimeout(() => calculateSimFitZoom(), 20);
+              }}
+              className="p-1.5 rounded bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] transition-colors cursor-pointer"
+              title="Dikey Sığdır"
+            >
+              <MoveVertical className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Layer Visibility Checkboxes */}
+          <div className="grid grid-cols-3 gap-1 bg-[#151B26] px-2.5 py-2 rounded-lg border border-[#324056] text-[11px]">
+            <label className="flex items-center gap-1.5 cursor-pointer text-[#F1F5F9] font-medium">
+              <input
+                type="checkbox"
+                checked={showPoreMesh}
+                onChange={(e) => setShowPoreMesh(e.target.checked)}
+                className="w-3.5 h-3.5 rounded bg-[#10151F] border-[#324056] accent-[#98C1D9] focus:ring-0"
+              />
+              <span>Gözenek</span>
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer text-[#F1F5F9] font-medium">
+              <input
+                type="checkbox"
+                checked={showStepNumbers}
+                onChange={(e) => setShowStepNumbers(e.target.checked)}
+                className="w-3.5 h-3.5 rounded bg-[#10151F] border-[#324056] accent-[#98C1D9] focus:ring-0"
+              />
+              <span>Δ Adım</span>
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer text-[#F1F5F9] font-medium">
+              <input
+                type="checkbox"
+                checked={showNeedleDots}
+                onChange={(e) => setShowNeedleDots(e.target.checked)}
+                className="w-3.5 h-3.5 rounded bg-[#10151F] border-[#324056] accent-[#98C1D9] focus:ring-0"
+              />
+              <span>İğne</span>
+            </label>
+          </div>
+        </div>
+      )}
+
+      {/* 6. UNIVERSAL EXPORT & SHARE (AVAILABLE IN ALL 4 SIMULATION SCREENS!) */}
+      <div className="p-3 space-y-2">
+        <span className="text-[11px] font-semibold text-[#A7B7CC] block">
+          Dışa Aktar &amp; Paylaş
+        </span>
+        <div className="grid grid-cols-1 gap-1.5">
+          <button
+            type="button"
+            onClick={handleUniversalPngDownload}
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+            <span>PNG İndir</span>
+          </button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={handleUniversalShare}
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+              title="WhatsApp / Paylaş"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Paylaş</span>
+            </button>
+            <button
+              type="button"
+              disabled={isExportingPdf}
+              onClick={handleUniversalPdfShare}
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2 bg-[#EE6C4D] hover:bg-[#E05A3B] disabled:opacity-60 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+              title="Yüksek Çözünürlüklü Çok Sayfalı PDF Paylaş"
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span>{isExportingPdf ? 'Hazır...' : 'PDF Paylaş'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div ref={simWrapperRef} className="w-full max-w-none px-2 sm:px-3 py-2 space-y-2">
+      {/* Copy Notification Banner */}
+      {copyFeedback && (
+        <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2">
+          <Check className="w-4 h-4 text-[#98C1D9] shrink-0" />
+          <span>{copyFeedback}</span>
+        </div>
+      )}
+
+      {/* TOP STRIP: NEEDLE SELECTION GRID (İğne Seçimi) + Compact Sidebar/Mobile Controls Trigger */}
+      <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-1.5 sm:p-2 select-none">
+        <div className="space-y-1">
+          {Array.from({ length: Math.ceil(needleCols / 30) }).map((_, rowIndex) => {
+            const rowNeedleIndices = Array.from(
+              { length: Math.min(30, needleCols - rowIndex * 30) },
+              (_, k) => rowIndex * 30 + k
+            );
+            const rowFilled = rowNeedleIndices.filter(
+              (idx) => currentThreading[idx] ?? false
+            ).length;
+            const rowEmpty = rowNeedleIndices.length - rowFilled;
+
+            return (
+              <div key={rowIndex} className="flex items-center gap-1 sm:gap-1.5">
+                {rowIndex === 0 ? (
+                  <div className="flex items-center gap-1 shrink-0">
+                    {/* Desktop sidebar collapse toggle */}
+                    <button
+                      type="button"
+                      onClick={() => setSidebarCollapsed((v) => !v)}
+                      className="hidden lg:flex h-6.5 w-6.5 items-center justify-center rounded-md border border-[#324056] bg-[#293241] hover:bg-[#323E52] text-[#98C1D9] cursor-pointer transition-colors"
+                      title={sidebarCollapsed ? 'Araç Panelini Göster' : 'Araç Panelini Gizle'}
+                    >
+                      {sidebarCollapsed ? (
+                        <PanelLeftOpen className="w-3.5 h-3.5" />
+                      ) : (
+                        <PanelLeftClose className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                    <div
+                      className="h-8 sm:h-6.5 px-2 flex items-center gap-1.5 rounded-md border border-[#324056] bg-[#151B26] text-[11px] font-mono font-bold whitespace-nowrap shrink-0"
+                      title={`Düzenlenen Tarak: ${editingGbId} (${filledNeedlesCount} Dolu / ${needleCols - filledNeedlesCount} Boş)`}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
+                      />
+                      <span style={{ color: currentGb?.color || '#98C1D9' }}>{editingGbId}</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="w-[46px] lg:w-[76px] shrink-0 hidden sm:block" />
+                )}
+
                 <div
-                  style={{
-                    transform: `scale(${zoom})`,
-                    transformOrigin: 'top left',
-                    transition: 'transform 0.12s ease-out',
+                  className="grid grid-cols-10 sm:grid-cols-15 lg:grid-cols-[repeat(30,minmax(0,1fr))] gap-0.5 flex-1 min-w-0 touch-none"
+                  onPointerMove={(e) => {
+                    if (!isMouseDownRef.current) return;
+                    const elem = document.elementFromPoint(e.clientX, e.clientY);
+                    const needleBtn = elem?.closest('[data-needle-idx]');
+                    if (needleBtn) {
+                      const idx = parseInt(
+                        needleBtn.getAttribute('data-needle-idx') || '-1',
+                        10
+                      );
+                      if (
+                        idx >= 0 &&
+                        idx < needleCols &&
+                        lastDragIdxRef.current !== idx
+                      ) {
+                        lastDragIdxRef.current = idx;
+                        handleSetNeedleBatch([idx], dragTargetValRef.current);
+                      }
+                    }
                   }}
                 >
-                  <canvas
-                    ref={technicalCanvasRef}
-                    width={techCanvasWidth}
-                    height={canvasHeight}
-                    className="rounded border border-slate-800/80 block"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Fabric Surface Simulation */}
-        {(displayMode === 'dual' || displayMode === 'fabric') && (
-          <div
-            className={`bg-[#111827] border border-slate-800 rounded-xl overflow-hidden ${
-              displayMode === 'dual' ? 'lg:col-span-6' : 'lg:col-span-12'
-            }`}
-          >
-            <div className="px-2.5 sm:px-3.5 py-2 bg-[#0F172A] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-              {/* Left: Title + Checkboxes */}
-              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                <span className="font-semibold text-xs text-white whitespace-nowrap">
-                  Kumaş Simülasyonu ({totalCourses}K · {totalNeedles}İ)
-                </span>
-
-                <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 sm:pl-2.5 sm:border-l border-slate-700/80">
-                  <label className="flex items-center gap-1 sm:gap-1.5 cursor-pointer text-slate-200 font-medium text-xs">
-                    <input
-                      type="checkbox"
-                      checked={showPoreMesh}
-                      onChange={(e) => setShowPoreMesh(e.target.checked)}
-                      className="w-3.5 h-3.5 rounded bg-[#0B0F17] border-slate-700 text-blue-600 focus:ring-0"
-                    />
-                    <span>Gözenek</span>
-                  </label>
-
-                  <label className="flex items-center gap-1 sm:gap-1.5 cursor-pointer text-slate-200 font-medium text-xs">
-                    <input
-                      type="checkbox"
-                      checked={showStepNumbers}
-                      onChange={(e) => setShowStepNumbers(e.target.checked)}
-                      className="w-3.5 h-3.5 rounded bg-[#0B0F17] border-slate-700 text-blue-600 focus:ring-0"
-                    />
-                    <span>Δ Adım</span>
-                  </label>
-
-                  <label className="flex items-center gap-1 sm:gap-1.5 cursor-pointer text-slate-200 font-medium text-xs">
-                    <input
-                      type="checkbox"
-                      checked={showNeedleDots}
-                      onChange={(e) => setShowNeedleDots(e.target.checked)}
-                      className="w-3.5 h-3.5 rounded bg-[#0B0F17] border-slate-700 text-blue-600 focus:ring-0"
-                    />
-                    <span>İğne Noktaları</span>
-                  </label>
-                </div>
-              </div>
-
-              {/* Right: Visibility Buttons + Download/Share Buttons */}
-              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
-                {/* Guide Bar Layer Visibility Buttons */}
-                <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 text-xs sm:pr-2.5 sm:border-r border-slate-700/80">
-                  <span className="text-slate-400 font-semibold mr-0.5 hidden sm:inline">Görünürlük:</span>
-                  {activeBars.map((id) => {
-                    const isVis = visibleBars[id] !== false;
-                    const gb = currentGuideBars[id];
+                  {rowNeedleIndices.map((nIdx) => {
+                    const isThreaded = currentThreading[nIdx] ?? false;
+                    const gbColor = currentGb?.color || '#3D5A80';
                     return (
                       <button
-                        key={id}
+                        key={nIdx}
+                        data-needle-idx={nIdx}
                         type="button"
-                        onClick={() =>
-                          setVisibleBars((prev) => ({
-                            ...prev,
-                            [id]: !isVis,
-                          }))
-                        }
-                        className={`px-1.5 sm:px-2 py-0.5 rounded text-[11px] sm:text-xs font-semibold transition-colors border cursor-pointer ${
-                          isVis
-                            ? 'text-white border-transparent'
-                            : 'bg-[#0B0F17] text-slate-500 border-slate-800 line-through'
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          try {
+                            if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                              e.currentTarget.releasePointerCapture(e.pointerId);
+                            }
+                          } catch {}
+                          isMouseDownRef.current = true;
+                          lastDragIdxRef.current = nIdx;
+                          const nextVal = !isThreaded;
+                          dragTargetValRef.current = nextVal;
+                          handleSetNeedleBatch([nIdx], nextVal);
+                        }}
+                        onPointerEnter={() => {
+                          if (
+                            isMouseDownRef.current &&
+                            lastDragIdxRef.current !== nIdx
+                          ) {
+                            lastDragIdxRef.current = nIdx;
+                            handleSetNeedleBatch([nIdx], dragTargetValRef.current);
+                          }
+                        }}
+                        className={`h-8 sm:h-6.5 flex items-center justify-center rounded-xs border text-xs sm:text-[11px] font-mono font-bold transition-colors cursor-pointer select-none touch-none tabular-nums ${
+                          isThreaded
+                            ? 'border-transparent text-white font-black'
+                            : 'bg-[#151B26] border-[#253042] text-[#7C90AA] hover:border-[#324056] hover:text-[#F1F5F9]'
                         }`}
-                        style={{ backgroundColor: isVis ? gb?.color : undefined }}
+                        style={{
+                          backgroundColor: isThreaded ? gbColor : undefined,
+                        }}
+                        title={`İğne ${nIdx}: ${isThreaded ? 'Dolu' : 'Boş'}`}
                       >
-                        {id}
+                        {nIdx}
                       </button>
                     );
                   })}
                 </div>
 
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      downloadSimulationImage(
-                        fabricCanvasRef.current,
-                        getReportFileName()
-                      )
-                    }
-                    className="flex items-center gap-1 px-2 sm:px-2.5 py-1 bg-[#111827] hover:bg-slate-800 border border-slate-700 text-slate-200 rounded text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5 text-blue-400" />
-                    <span>PNG İndir</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      shareSimulationImage(
-                        fabricCanvasRef.current,
-                        getReportFileName()
-                      )
-                    }
-                    className="flex items-center gap-1 px-2 sm:px-2.5 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded text-xs font-semibold transition-colors cursor-pointer"
-                    title="WhatsApp ile Paylaş"
-                  >
-                    <Share2 className="w-3.5 h-3.5 text-white" />
-                    <span>Paylaş</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isExportingPdf}
-                    onClick={() =>
-                      shareSimulationPdf(
-                        fabricCanvasRef.current,
-                        getReportFileName(undefined, 'pdf'),
-                        'KUMAŞ SİMÜLASYONU'
-                      )
-                    }
-                    className="flex items-center gap-1 px-2 sm:px-2.5 py-1 bg-rose-700 hover:bg-rose-600 disabled:opacity-60 text-white rounded text-xs font-semibold transition-colors cursor-pointer"
-                    title="Yüksek Çözünürlüklü Çok Sayfalı PDF Paylaş"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-white" />
-                    <span>{isExportingPdf ? 'Hazırlanıyor...' : 'PDF Paylaş'}</span>
-                  </button>
+                <div
+                  className="h-8 sm:h-6.5 px-2 flex items-center justify-center gap-1 rounded-md border border-[#324056] bg-[#151B26] text-[11px] sm:text-xs font-mono font-bold whitespace-nowrap shrink-0 tabular-nums self-start lg:self-center"
+                  title={`Satır ${rowIndex + 1}: ${rowFilled} Dolu / ${rowEmpty} Boş`}
+                >
+                  <span className="text-emerald-400">{rowFilled}</span>
+                  <span className="text-[#4F617B] font-normal">/</span>
+                  <span className="text-rose-400">{rowEmpty}</span>
                 </div>
               </div>
-            </div>
+            );
+          })}
+        </div>
+      </section>
 
-            <div
-              ref={fabricContainerRef}
-              onTouchStart={handleTouchStart}
-              onTouchMove={handleTouchMove}
-              onTouchEnd={handleTouchEnd}
-              onWheel={(e) => {
-                if (e.ctrlKey || e.metaKey || e.altKey) {
-                  e.preventDefault();
-                  setIsAutoZoom(false);
-                  const delta = e.deltaY < 0 ? 0.08 : -0.08;
-                  setZoom((prev) => Math.max(0.2, Math.min(2.5, Math.round((prev + delta) * 100) / 100)));
-                }
-              }}
-              className={`px-1 py-1 overflow-auto bg-[#05070d] flex justify-center touch-pan-x touch-pan-y ${
-                isFullscreen || externalFs ? 'h-[calc(100vh-130px)] max-h-none' : 'max-h-[62vh] sm:max-h-[750px]'
-              }`}
-            >
+      {/* MOBILE / TABLET COMPACT CONTROLS BAR (keeps Visualization Viewport FIRST on < lg) */}
+      <div className="flex lg:hidden items-center justify-between gap-2 bg-[#1D2432] border border-[#324056] rounded-xl px-3 py-2">
+        <div className="flex items-center gap-2 min-w-0 text-xs">
+          <span
+            className="w-2.5 h-2.5 rounded-full shrink-0"
+            style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
+          />
+          <span className="font-mono font-bold text-[#E0FBFC]">{editingGbId}</span>
+          <span className="text-[#4F617B]">·</span>
+          <span className="font-mono text-[#A7B7CC] tabular-nums truncate">
+            {totalCourses}K × {totalNeedles}İ
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileControlsOpen(true)}
+          className="h-10 px-3.5 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+        >
+          <SlidersHorizontal className="w-4 h-4 shrink-0" />
+          <span>Ayarlar &amp; Taraklar</span>
+        </button>
+      </div>
+
+      {/* MAIN CAD WORKSPACE: LEFT VERTICAL CAD SIDEBAR (DESKTOP) + RIGHT FULL-HEIGHT VIEWPORT */}
+      <div className="flex flex-col lg:flex-row items-start gap-2.5">
+        {/* LEFT PROFESSIONAL VERTICAL CAD TOOL BAR (Desktop lg+ only; collapsible) */}
+        {!sidebarCollapsed && (
+          <aside className="hidden lg:block lg:w-[264px] xl:w-[276px] shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[58px] overflow-y-auto">
+            {sidebarControlsContent}
+          </aside>
+        )}
+
+        {/* RIGHT FULL-HEIGHT MAIN SIMULATION VIEWPORT */}
+        <div className="flex-1 min-w-0 w-full">
+          {hasCustomViewport ? (
+            customViewport
+          ) : (
+            <div className="bg-[#1D2432] border border-[#324056] rounded-xl overflow-hidden">
               <div
-                style={{
-                  width: `${Math.round(fabricCanvasWidth * zoom)}px`,
-                  height: `${Math.round(canvasHeight * zoom)}px`,
-                  overflow: 'hidden',
+                ref={fabricContainerRef}
+                onTouchStart={handleTouchStart}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={handleTouchEnd}
+                onWheel={(e) => {
+                  if (e.ctrlKey || e.metaKey || e.altKey) {
+                    e.preventDefault();
+                    setIsAutoZoom(false);
+                    const delta = e.deltaY < 0 ? 0.08 : -0.08;
+                    setZoom((prev) => Math.max(0.2, Math.min(2.5, Math.round((prev + delta) * 100) / 100)));
+                  }
                 }}
+                className={`px-1 py-1 overflow-auto bg-[#10151F] flex justify-center touch-pan-x touch-pan-y ${
+                  isFullscreen || externalFs
+                    ? 'h-[calc(100vh-64px)] max-h-none'
+                    : 'h-[calc(100vh-140px)] lg:h-[calc(100vh-64px)] min-h-[440px]'
+                }`}
               >
                 <div
                   style={{
-                    transform: `scale(${zoom})`,
-                    transformOrigin: 'top left',
-                    transition: 'transform 0.12s ease-out',
+                    width: `${Math.round(fabricCanvasWidth * zoom)}px`,
+                    height: `${Math.round(canvasHeight * zoom)}px`,
+                    overflow: 'hidden',
                   }}
                 >
-                  <canvas
-                    ref={fabricCanvasRef}
-                    width={fabricCanvasWidth}
-                    height={canvasHeight}
-                    className="rounded border border-slate-800/80 bg-[#0a0f1e] block"
-                  />
+                  <div
+                    className="relative"
+                    style={{
+                      width: `${fabricCanvasWidth}px`,
+                      height: `${canvasHeight}px`,
+                      transform: `scale(${zoom})`,
+                      transformOrigin: 'top left',
+                      transition: 'transform 0.12s ease-out',
+                    }}
+                  >
+                    <canvas
+                      ref={fabricCanvasRef}
+                      width={fabricCanvasWidth}
+                      height={canvasHeight}
+                      className={`rounded border border-[#253042] bg-[#0d131f] block ${
+                        webgpuDrawInfo.active ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                      }`}
+                    />
+                    {webgpuSupport.supported && useWebGpu && (
+                      <>
+                        <canvas
+                          ref={webgpuCanvasRef}
+                          style={{
+                            width: `${fabricCanvasWidth}px`,
+                            height: `${canvasHeight}px`,
+                          }}
+                          className={`absolute inset-0 rounded border border-[#253042] bg-[#0b101b] block ${
+                            webgpuDrawInfo.active ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                          }`}
+                        />
+                        <canvas
+                          ref={fabricOverlayCanvasRef}
+                          width={fabricCanvasWidth}
+                          height={canvasHeight}
+                          className={`absolute inset-0 pointer-events-none block ${
+                            webgpuDrawInfo.active ? 'opacity-100' : 'opacity-0'
+                          }`}
+                        />
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
+
+      {/* MOBILE / TABLET BOTTOM SHEET FOR SIMULATION CONTROLS */}
+      <MobileBottomSheet
+        open={mobileControlsOpen}
+        onClose={() => setMobileControlsOpen(false)}
+        title="Simülasyon Ayarları & Taraklar"
+        subtitle={`${editingGbId} · ${filledNeedlesCount} Dolu / ${needleCols - filledNeedlesCount} Boş`}
+      >
+        <div className="-mx-4 -my-3">{sidebarControlsContent}</div>
+      </MobileBottomSheet>
     </div>
   );
 };

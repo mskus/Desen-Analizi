@@ -1065,16 +1065,16 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
   if (!isUnlocked) {
     return (
       <div className="w-full max-w-md mx-auto px-4 py-12">
-        <div className="bg-[#111827] border border-slate-800 rounded-xl p-6 shadow-2xl space-y-4 text-center">
-          <div className="w-12 h-12 bg-blue-950/80 border border-blue-800/80 rounded-full flex items-center justify-center mx-auto text-blue-400">
+        <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-6 shadow-2xl space-y-4 text-center">
+          <div className="w-12 h-12 bg-[#3D5A80]/40 border border-[#98C1D9]/40 rounded-full flex items-center justify-center mx-auto text-[#E0FBFC]">
             <Lock className="w-6 h-6" />
           </div>
 
           <div>
-            <h2 className="text-base font-bold text-white tracking-tight">
-              Canlı İzleme & Sistem Logları
+            <h2 className="text-base font-bold text-[#F1F5F9] tracking-tight">
+              Canlı İzleme &amp; Sistem Logları
             </h2>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-[#A7B7CC] mt-1">
               Tüm cihazları, canlı kullanıcıları ve geçmiş hareketleri görmek için şifreyi girin.
             </p>
           </div>
@@ -1090,10 +1090,10 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                   if (authError) setAuthError(false);
                 }}
                 placeholder="6 haneli şifre"
-                className={`w-full bg-[#0B0F17] border rounded-lg px-3 py-2.5 text-center text-sm font-mono font-bold text-white focus:outline-none transition-colors ${
+                className={`w-full bg-[#151B26] border rounded-lg px-3 py-2.5 text-center text-sm font-mono font-bold text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none transition-colors ${
                   authError
                     ? 'border-rose-500 focus:border-rose-500'
-                    : 'border-slate-700 focus:border-blue-500'
+                    : 'border-[#324056] focus:border-[#98C1D9]'
                 }`}
                 autoFocus
               />
@@ -1107,7 +1107,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
 
             <button
               type="submit"
-              className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full py-2.5 bg-[#3D5A80] hover:bg-[#496B96] text-[#F1F5F9] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Unlock className="w-4 h-4" />
               <span>Giriş Yap</span>
@@ -1139,8 +1139,8 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
       )}
 
       {/* Top Header + KPI Strip + Live Online Devices */}
-      <section className="bg-[#111827] border border-slate-800 rounded-xl p-3 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+      <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#324056]">
           <div className="flex items-center gap-2 min-w-0">
             <div className="p-1.5 bg-emerald-950/80 border border-emerald-800 rounded-lg text-emerald-400 shrink-0">
               <Activity className="w-4 h-4" />
@@ -1170,7 +1170,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
             <button
               type="button"
               onClick={handleExportCsv}
-              className="px-2.5 py-1.5 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 text-emerald-300 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1.5 bg-[#151B26] hover:bg-slate-800 border border-slate-700 text-emerald-300 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
               title="Filtrelenmiş logları CSV indir"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -1199,7 +1199,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                 type="button"
                 disabled={isKickingAll}
                 onClick={() => setConfirmKickAll(false)}
-                className="px-2.5 py-1.5 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 text-slate-300 rounded-lg text-xs font-semibold cursor-pointer"
+                className="px-2.5 py-1.5 bg-[#151B26] hover:bg-slate-800 border border-slate-700 text-slate-300 rounded-lg text-xs font-semibold cursor-pointer"
               >
                 Vazgeç
               </button>
@@ -1238,7 +1238,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
             <Radio className="w-4 h-4 text-emerald-400 shrink-0" />
           </div>
 
-          <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800 flex items-center justify-between">
+          <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] flex items-center justify-between">
             <div>
               <span className="text-slate-400 text-[11px] font-medium block">Kişi / Cihaz</span>
               <strong className="text-base font-bold text-blue-300 font-mono tabular-nums">
@@ -1248,7 +1248,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
             <Users className="w-4 h-4 text-blue-400 shrink-0" />
           </div>
 
-          <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800 flex items-center justify-between">
+          <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] flex items-center justify-between">
             <div>
               <span className="text-slate-400 text-[11px] font-medium block">Benzersiz IP</span>
               <strong className="text-base font-bold text-cyan-300 font-mono tabular-nums">
@@ -1258,7 +1258,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
             <Globe className="w-4 h-4 text-cyan-400 shrink-0" />
           </div>
 
-          <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800 flex items-center justify-between">
+          <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] flex items-center justify-between">
             <div>
               <span className="text-slate-400 text-[11px] font-medium block">Toplam Olay</span>
               <strong className="text-base font-bold text-white font-mono tabular-nums">
@@ -1268,7 +1268,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
             <Clock className="w-4 h-4 text-slate-400 shrink-0" />
           </div>
 
-          <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800 flex items-center justify-between">
+          <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] flex items-center justify-between">
             <div>
               <span className="text-slate-400 text-[11px] font-medium block">Desen İşlemi</span>
               <strong className="text-base font-bold text-purple-300 font-mono tabular-nums">
@@ -1287,7 +1287,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
             className={`p-2.5 rounded-lg border flex items-center justify-between text-left transition-colors cursor-pointer ${
               stats.warnings > 0
                 ? 'bg-amber-950/35 border-amber-700/80 hover:border-amber-500'
-                : 'bg-[#0B0F17] border-slate-800 hover:border-slate-700'
+                : 'bg-[#151B26] border-[#324056] hover:border-slate-700'
             }`}
             title="Güvenlik uyarılarını filtrele"
           >
@@ -1316,7 +1316,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
         </div>
 
         {/* Live Online Users Panel (Always Visible) */}
-        <div className="bg-[#0B0F17] border border-emerald-900/60 rounded-lg p-2.5 space-y-2">
+        <div className="bg-[#151B26] border border-emerald-900/60 rounded-lg p-2.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 text-emerald-400 font-bold">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
@@ -1353,7 +1353,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                         ? 'bg-amber-950/25 border-amber-700/80'
                         : isMe
                         ? 'bg-emerald-950/25 border-emerald-700/80'
-                        : 'bg-[#111827] border-slate-800 hover:border-slate-700'
+                        : 'bg-[#1D2432] border-[#324056] hover:border-slate-700'
                     }`}
                   >
                     {/* Top Row: Device Model + Badge + Heartbeat */}
@@ -1381,7 +1381,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                     </div>
 
                     {/* Live Activity Row */}
-                    <div className="bg-[#0B0F17] border border-slate-800/90 rounded px-2 py-1.5 space-y-1">
+                    <div className="bg-[#151B26] border border-[#324056]/90 rounded px-2 py-1.5 space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
                         <span className="text-blue-300 font-semibold">
                           Sekme: {u.currentTab || 'Simülasyon'}
@@ -1469,8 +1469,8 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
               onClick={() => setActiveSubTab('events')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
                 activeSubTab === 'events'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-[#0B0F17] text-slate-300 hover:text-white border border-slate-800'
+                  ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                  : 'bg-[#151B26] text-slate-300 hover:text-white border border-[#324056]'
               }`}
             >
               <Activity className="w-3.5 h-3.5" />
@@ -1482,8 +1482,8 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
               onClick={() => setActiveSubTab('people')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
                 activeSubTab === 'people'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-[#0B0F17] text-slate-300 hover:text-white border border-slate-800'
+                  ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                  : 'bg-[#151B26] text-slate-300 hover:text-white border border-[#324056]'
               }`}
             >
               <Users className="w-3.5 h-3.5" />
@@ -1495,8 +1495,8 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
               onClick={() => setActiveSubTab('ips')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
                 activeSubTab === 'ips'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-[#0B0F17] text-slate-300 hover:text-white border border-slate-800'
+                  ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                  : 'bg-[#151B26] text-slate-300 hover:text-white border border-[#324056]'
               }`}
             >
               <Globe className="w-3.5 h-3.5" />
@@ -1511,7 +1511,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="IP, şehir, ISP, cihaz, desen, işlem ara..."
-              className="w-full bg-[#0B0F17] border border-slate-700 rounded-lg pl-8 pr-8 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+              className="w-full bg-[#151B26] border border-slate-700 rounded-lg pl-8 pr-8 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
             />
             {searchTerm && (
               <button
@@ -1528,7 +1528,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
 
         {/* Event Category Filters + Active Person/IP Filter Chips */}
         {activeSubTab === 'events' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#324056]/80">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -1552,7 +1552,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                         : 'bg-slate-200 text-slate-950'
                       : cat.id === 'warnings' && stats.warnings > 0
                       ? 'bg-amber-950/70 text-amber-200 hover:text-white border border-amber-700'
-                      : 'bg-[#0B0F17] text-slate-300 hover:text-white border border-slate-800'
+                      : 'bg-[#151B26] text-slate-300 hover:text-white border border-[#324056]'
                   }`}
                 >
                   {cat.label}
@@ -1611,7 +1611,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
       {activeSubTab === 'events' && (
         <>
           {filteredLogs.length === 0 ? (
-            <div className="bg-[#111827] border border-slate-800 rounded-xl p-8 text-center text-slate-400 text-xs">
+            <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-8 text-center text-slate-400 text-xs">
               Seçili filtrelere uygun kayıt bulunamadı.
             </div>
           ) : (
@@ -1638,11 +1638,11 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                         ? 'bg-rose-950/15 border-rose-700/80 hover:border-rose-600'
                         : warningFlag
                         ? 'bg-amber-950/15 border-amber-700/80 hover:border-amber-600'
-                        : 'bg-[#111827] border-slate-800 hover:border-slate-700'
+                        : 'bg-[#1D2432] border-[#324056] hover:border-slate-700'
                     }`}
                   >
                     {/* Header Row */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-800/80">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#324056]/80">
                       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         {warningFlag && (
                           <span
@@ -1671,7 +1671,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                         )}
 
                         {log.tabName && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#0B0F17] border border-slate-800 text-slate-300 text-[10px]">
+                          <span className="px-1.5 py-0.5 rounded bg-[#151B26] border border-[#324056] text-slate-300 text-[10px]">
                             {log.tabName}
                           </span>
                         )}
@@ -1710,7 +1710,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                           onClick={() =>
                             applyPersonFilter(pKey, `${modelLabel} (${log.device?.os || ''})`)
                           }
-                          className="px-1.5 py-0.5 rounded bg-[#0B0F17] hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-blue-300 text-[10px] cursor-pointer"
+                          className="px-1.5 py-0.5 rounded bg-[#151B26] hover:bg-slate-800 border border-[#324056] text-slate-300 hover:text-blue-300 text-[10px] cursor-pointer"
                           title="Bu kişinin tüm hareketlerini filtrele"
                         >
                           Kişiyi Filtrele
@@ -1728,7 +1728,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
 
                     {/* Action Details Line */}
                     {log.details && (
-                      <div className="bg-[#0B0F17] border border-slate-800/80 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200">
+                      <div className="bg-[#151B26] border border-[#324056]/80 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200">
                         {log.details}
                       </div>
                     )}
@@ -1736,8 +1736,8 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                     {/* Detailed 2-Column Metadata Grid */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                       {/* Left: Device & Identity */}
-                      <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800 space-y-1.5">
-                        <div className="flex items-center justify-between text-slate-300 font-bold border-b border-slate-800/80 pb-1">
+                      <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] space-y-1.5">
+                        <div className="flex items-center justify-between text-slate-300 font-bold border-b border-[#324056]/80 pb-1">
                           <div className="flex items-center gap-1.5 min-w-0">
                             {renderDeviceIcon(log.device)}
                             <span className="truncate">{modelLabel}</span>
@@ -1806,8 +1806,8 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                       </div>
 
                       {/* Right: Network, Location, Coordinates & Share Origin */}
-                      <div className="bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800 space-y-1.5">
-                        <div className="flex items-center justify-between text-slate-300 font-bold border-b border-slate-800/80 pb-1">
+                      <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] space-y-1.5">
+                        <div className="flex items-center justify-between text-slate-300 font-bold border-b border-[#324056]/80 pb-1">
                           <span className="flex items-center gap-1.5">
                             <Globe className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                             <span>Ağ, IP & Konum Bilgileri</span>
@@ -1911,7 +1911,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
       {activeSubTab === 'people' && (
         <div className="space-y-2">
           {filteredPeople.length === 0 ? (
-            <div className="bg-[#111827] border border-slate-800 rounded-xl p-8 text-center text-slate-400 text-xs">
+            <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-8 text-center text-slate-400 text-xs">
               Kayıtlı kişi veya cihaz bulunamadı.
             </div>
           ) : (
@@ -1921,11 +1921,11 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                 return (
                   <div
                     key={person.personKey}
-                    className={`bg-[#111827] border rounded-xl p-3 text-xs space-y-2.5 ${
-                      person.isOnline ? 'border-emerald-800/80' : 'border-slate-800'
+                    className={`bg-[#1D2432] border rounded-xl p-3 text-xs space-y-2.5 ${
+                      person.isOnline ? 'border-emerald-800/80' : 'border-[#324056]'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-800">
+                    <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#324056]">
                       <div className="flex items-center gap-2 min-w-0">
                         {renderDeviceIcon(
                           { isMobile: person.isMobile, deviceType: person.deviceType },
@@ -1978,7 +1978,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                     </div>
 
                     {/* IPs, Locations, ISP, First/Last Seen */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-[#0B0F17] p-2.5 rounded-lg border border-slate-800 font-mono text-[11px]">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-[#151B26] p-2.5 rounded-lg border border-[#324056] font-mono text-[11px]">
                       <div className="space-y-1">
                         <div>
                           <span className="text-slate-500 font-sans block text-[10px]">
@@ -2047,7 +2047,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                           </span>
                         </div>
                         {person.onlineUser && (
-                          <div className="pt-1 border-t border-slate-800 text-[10px] text-emerald-300">
+                          <div className="pt-1 border-t border-[#324056] text-[10px] text-emerald-300">
                             Şu an: {person.onlineUser.currentTab || 'Simülasyon'}
                             {person.onlineUser.currentPatternTitle
                               ? ` · ${person.onlineUser.currentPatternTitle}`
@@ -2116,7 +2116,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                             onClick={() =>
                               rp.id && onSelectPatternById && onSelectPatternById(rp.id)
                             }
-                            className="px-2 py-0.5 rounded bg-[#0B0F17] border border-slate-800 text-blue-300 hover:border-blue-600 truncate max-w-[180px] cursor-pointer"
+                            className="px-2 py-0.5 rounded bg-[#151B26] border border-[#324056] text-blue-300 hover:border-blue-600 truncate max-w-[180px] cursor-pointer"
                           >
                             {rp.title}
                           </button>
@@ -2135,7 +2135,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
       {activeSubTab === 'ips' && (
         <div className="space-y-2">
           {filteredIps.length === 0 ? (
-            <div className="bg-[#111827] border border-slate-800 rounded-xl p-8 text-center text-slate-400 text-xs">
+            <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-8 text-center text-slate-400 text-xs">
               Kayıtlı IP adresi bulunamadı.
             </div>
           ) : (
@@ -2145,11 +2145,11 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                 return (
                   <div
                     key={item.ip}
-                    className={`bg-[#111827] border rounded-xl p-3 text-xs space-y-2 ${
-                      item.isOnline ? 'border-emerald-800/80' : 'border-slate-800'
+                    className={`bg-[#1D2432] border rounded-xl p-3 text-xs space-y-2 ${
+                      item.isOnline ? 'border-emerald-800/80' : 'border-[#324056]'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-800">
+                    <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-[#324056]">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <Globe className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
@@ -2177,7 +2177,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                       </button>
                     </div>
 
-                    <div className="bg-[#0B0F17] p-2 rounded-lg border border-slate-800 space-y-1 font-mono text-[11px]">
+                    <div className="bg-[#151B26] p-2 rounded-lg border border-[#324056] space-y-1 font-mono text-[11px]">
                       {item.org && (
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-slate-500 font-sans">Sağlayıcı:</span>
@@ -2217,7 +2217,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                         {item.devicesLabel.slice(0, 4).map((dl) => (
                           <span
                             key={dl}
-                            className="text-[10px] px-1.5 py-0.5 rounded bg-[#0B0F17] border border-slate-800 text-slate-300 truncate max-w-full"
+                            className="text-[10px] px-1.5 py-0.5 rounded bg-[#151B26] border border-[#324056] text-slate-300 truncate max-w-full"
                           >
                             {dl}
                           </span>

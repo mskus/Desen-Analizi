@@ -1,6 +1,13 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { PatternData, PatternRow, GuideBarId, ActiveTab } from '../types';
+import {
+  PatternData,
+  PatternRow,
+  GuideBarId,
+  ActiveTab,
+  SimulationWorkspacePrefs,
+} from '../types';
+import { NumericInput } from './common/NumericInput';
 import {
   Plus,
   Minus,
@@ -41,30 +48,12 @@ interface InteractiveEditorTabProps {
   isFullscreen?: boolean;
   fabricWidthCm?: number;
   onChangeFabricWidth?: (widthCm: number) => void;
+  simPrefs?: SimulationWorkspacePrefs;
+  onChangeSimPrefs?: (partial: Partial<SimulationWorkspacePrefs>) => void;
 }
 
-const EDITOR_SETTINGS_KEY = 'warpknitt_editor_settings';
-
-interface StoredEditorSettings {
-  activeGbId?: GuideBarId;
-  isLivePreviewOpen?: boolean;
-  showLiveFabricCard?: boolean;
-  selectedGbForQuick?: GuideBarId;
-  isAutoZoom?: boolean;
-  zoom?: number;
-  previewRepeatX?: number;
-  previewRepeatY?: number;
-}
-
-const getInitialEditorSettings = (): StoredEditorSettings => {
-  try {
-    const saved = localStorage.getItem(EDITOR_SETTINGS_KEY);
-    if (saved) return JSON.parse(saved);
-  } catch (e) {
-    console.error('Failed to parse editor settings', e);
-  }
-  return {};
-};
+// Pure in-memory floating preview window geometry (survives tab switches, never persists to localStorage)
+let inMemoryPreviewWindowRect: { x: number; y: number; width: number; height: number } | null = null;
 
 export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
   pattern,
@@ -78,12 +67,17 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
   isFullscreen,
   fabricWidthCm = 410,
   onChangeFabricWidth,
+  simPrefs,
+  onChangeSimPrefs,
 }) => {
-  const savedEditorSettings = getInitialEditorSettings();
-
-  const [activeGbId, setActiveGbId] = useState<GuideBarId>(
-    savedEditorSettings.activeGbId || 'GB3'
+  const [internalActiveGbId, setInternalActiveGbId] = useState<GuideBarId>(
+    simPrefs?.editorActiveGbId || 'GB3'
   );
+  const activeGbId: GuideBarId = simPrefs?.editorActiveGbId || internalActiveGbId;
+  const setActiveGbId = (val: GuideBarId) => {
+    setInternalActiveGbId(val);
+    onChangeSimPrefs?.({ editorActiveGbId: val });
+  };
 
   const canvasCardRef = useRef<HTMLDivElement | null>(null);
   const tableCardRef = useRef<HTMLDivElement | null>(null);
@@ -120,32 +114,80 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     }
   };
 
-  const [isAutoZoom, setIsAutoZoom] = useState<boolean>(
-    savedEditorSettings.isAutoZoom ?? true
+  const [internalIsAutoZoom, setInternalIsAutoZoom] = useState<boolean>(
+    simPrefs?.editorIsAutoZoom ?? true
   );
-  const [zoom, setZoom] = useState<number>(savedEditorSettings.zoom ?? 1);
-  const [isLivePreviewOpen, setIsLivePreviewOpen] = useState(
-    savedEditorSettings.isLivePreviewOpen ?? true
+  const isAutoZoom = simPrefs?.editorIsAutoZoom ?? internalIsAutoZoom;
+  const setIsAutoZoom = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(isAutoZoom) : updater;
+    setInternalIsAutoZoom(next);
+    onChangeSimPrefs?.({ editorIsAutoZoom: next });
+  };
+
+  const [internalZoom, setInternalZoom] = useState<number>(simPrefs?.editorZoom ?? 1);
+  const zoom = simPrefs?.editorZoom ?? internalZoom;
+  const setZoom = (updater: number | ((prev: number) => number)) => {
+    const next = typeof updater === 'function' ? updater(zoom) : updater;
+    setInternalZoom(next);
+    onChangeSimPrefs?.({ editorZoom: next });
+  };
+
+  const [internalIsLivePreviewOpen, setInternalIsLivePreviewOpen] = useState<boolean>(
+    simPrefs?.editorIsLivePreviewOpen ?? true
   );
-  const [showLiveFabricCard, setShowLiveFabricCard] = useState(
-    savedEditorSettings.showLiveFabricCard ?? true
+  const isLivePreviewOpen = simPrefs?.editorIsLivePreviewOpen ?? internalIsLivePreviewOpen;
+  const setIsLivePreviewOpen = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(isLivePreviewOpen) : updater;
+    setInternalIsLivePreviewOpen(next);
+    onChangeSimPrefs?.({ editorIsLivePreviewOpen: next });
+  };
+
+  const [internalShowLiveFabricCard, setInternalShowLiveFabricCard] = useState<boolean>(
+    simPrefs?.editorShowLiveFabricCard ?? true
   );
+  const showLiveFabricCard = simPrefs?.editorShowLiveFabricCard ?? internalShowLiveFabricCard;
+  const setShowLiveFabricCard = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(showLiveFabricCard) : updater;
+    setInternalShowLiveFabricCard(next);
+    onChangeSimPrefs?.({ editorShowLiveFabricCard: next });
+  };
+
   const [quickInputText, setQuickInputText] = useState('');
-  const [selectedGbForQuick, setSelectedGbForQuick] = useState<GuideBarId>(
-    savedEditorSettings.selectedGbForQuick || 'GB3'
+  const [internalSelectedGbForQuick, setInternalSelectedGbForQuick] = useState<GuideBarId>(
+    simPrefs?.editorSelectedGbForQuick || 'GB3'
   );
+  const selectedGbForQuick: GuideBarId =
+    simPrefs?.editorSelectedGbForQuick || internalSelectedGbForQuick;
+  const setSelectedGbForQuick = (val: GuideBarId) => {
+    setInternalSelectedGbForQuick(val);
+    onChangeSimPrefs?.({ editorSelectedGbForQuick: val });
+  };
+
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [copiedRow, setCopiedRow] = useState<PatternRow | null>(null);
   const [draggedRowIndex, setDraggedRowIndex] = useState<number | null>(null);
 
-  const [previewRepeatX, setPreviewRepeatX] = useState<number>(
-    savedEditorSettings.previewRepeatX ?? 1
+  const [internalPreviewRepeatX, setInternalPreviewRepeatX] = useState<number>(
+    simPrefs?.editorPreviewRepeatX ?? 1
   );
-  const [previewRepeatY, setPreviewRepeatY] = useState<number>(
-    savedEditorSettings.previewRepeatY ?? 1
-  );
+  const previewRepeatX = simPrefs?.editorPreviewRepeatX ?? internalPreviewRepeatX;
+  const setPreviewRepeatX = (updater: number | ((prev: number) => number)) => {
+    const next = typeof updater === 'function' ? updater(previewRepeatX) : updater;
+    setInternalPreviewRepeatX(next);
+    onChangeSimPrefs?.({ editorPreviewRepeatX: next });
+  };
 
-  // Persisted Floating Preview Window (Position & Size saved across page/tab changes)
+  const [internalPreviewRepeatY, setInternalPreviewRepeatY] = useState<number>(
+    simPrefs?.editorPreviewRepeatY ?? 1
+  );
+  const previewRepeatY = simPrefs?.editorPreviewRepeatY ?? internalPreviewRepeatY;
+  const setPreviewRepeatY = (updater: number | ((prev: number) => number)) => {
+    const next = typeof updater === 'function' ? updater(previewRepeatY) : updater;
+    setInternalPreviewRepeatY(next);
+    onChangeSimPrefs?.({ editorPreviewRepeatY: next });
+  };
+
+  // In-memory Floating Preview Window (survives tab switches, never writes to localStorage)
   const [previewWindow, setPreviewWindow] = useState<{
     x: number;
     y: number;
@@ -156,15 +198,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     dragOffset: { x: number; y: number };
     resizeStart: { w: number; h: number; x: number; y: number };
   }>(() => {
-    let savedWin: any = null;
-    if (typeof window !== 'undefined') {
-      try {
-        const item = localStorage.getItem('warpknitt_pref_preview_window');
-        if (item) savedWin = JSON.parse(item);
-      } catch (e) {
-        console.error(e);
-      }
-    }
+    const savedWin = inMemoryPreviewWindowRect;
     const isSmallMobile = typeof window !== 'undefined' && window.innerWidth < 640;
     const initW = savedWin?.width
       ? (isSmallMobile ? Math.min(savedWin.width, Math.max(168, window.innerWidth - 28)) : savedWin.width)
@@ -198,19 +232,12 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
   });
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        'warpknitt_pref_preview_window',
-        JSON.stringify({
-          x: previewWindow.x,
-          y: previewWindow.y,
-          width: previewWindow.width,
-          height: previewWindow.height,
-        })
-      );
-    } catch (e) {
-      console.error(e);
-    }
+    inMemoryPreviewWindowRect = {
+      x: previewWindow.x,
+      y: previewWindow.y,
+      width: previewWindow.width,
+      height: previewWindow.height,
+    };
   }, [previewWindow.x, previewWindow.y, previewWindow.width, previewWindow.height]);
 
   const handleStartDragPreview = (e: React.PointerEvent) => {
@@ -316,22 +343,20 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const liveFabricCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const [editorNeedles, setEditorNeedles] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('warpknitt_editor_needle_count');
-      if (saved) return Math.max(8, Math.min(96, parseInt(saved, 10)));
-    } catch (e) {}
-    return 32;
-  });
+  const [internalEditorNeedles, setInternalEditorNeedles] = useState<number>(
+    simPrefs?.editorNeedles ?? 32
+  );
+  const editorNeedles = simPrefs?.editorNeedles ?? internalEditorNeedles;
+  const setEditorNeedles = (val: number) => {
+    const clamped = Math.max(8, Math.min(96, Math.round(val)));
+    setInternalEditorNeedles(clamped);
+    onChangeSimPrefs?.({ editorNeedles: clamped });
+  };
 
   const [editorNeedlesInputText, setEditorNeedlesInputText] = useState<string>(String(editorNeedles));
 
   useEffect(() => {
     setEditorNeedlesInputText(String(editorNeedles));
-  }, [editorNeedles]);
-
-  useEffect(() => {
-    localStorage.setItem('warpknitt_editor_needle_count', editorNeedles.toString());
   }, [editorNeedles]);
 
   const rows = pattern.rows;
@@ -410,28 +435,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     return () => window.removeEventListener('resize', handleResize);
   }, [isAutoZoom, calculateEditorFitZoom]);
 
-  useEffect(() => {
-    const settingsToSave: StoredEditorSettings = {
-      activeGbId,
-      isLivePreviewOpen,
-      showLiveFabricCard,
-      selectedGbForQuick,
-      isAutoZoom,
-      zoom,
-      previewRepeatX,
-      previewRepeatY,
-    };
-    localStorage.setItem(EDITOR_SETTINGS_KEY, JSON.stringify(settingsToSave));
-  }, [
-    activeGbId,
-    isLivePreviewOpen,
-    showLiveFabricCard,
-    selectedGbForQuick,
-    isAutoZoom,
-    zoom,
-    previewRepeatX,
-    previewRepeatY,
-  ]);
+  // Editor settings live purely in shared in-memory state (no localStorage auto-save)
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 2) {
@@ -1322,8 +1326,8 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     <div className="flex flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2 text-xs">
       {/* Left: Guide Bar Selection + Independent Needle Count (Max 96) */}
       <div className="flex flex-wrap items-center justify-between sm:justify-start gap-1.5 w-full sm:w-auto">
-        <div className="flex flex-wrap items-center gap-1 bg-[#0B0F17] p-0.5 rounded border border-slate-800">
-          <span className="text-[11px] font-semibold text-slate-400 px-1 hidden xs:inline">Tarak:</span>
+        <div className="flex flex-wrap items-center gap-1 bg-[#151B26] p-0.5 rounded-lg border border-[#324056]">
+          <span className="text-[11px] font-semibold text-[#A7B7CC] px-1.5 hidden xs:inline">Tarak:</span>
           {activeBars.map((gbId) => {
             const gb = pattern.guideBars[gbId];
             const isSelected = activeGbId === gbId;
@@ -1332,10 +1336,10 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                 key={gbId}
                 type="button"
                 onClick={() => setActiveGbId(gbId)}
-                className={`px-1.5 sm:px-2 py-0.5 rounded text-xs font-bold border transition-colors cursor-pointer ${
+                className={`px-2 py-0.5 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
                   isSelected
                     ? 'text-white border-transparent'
-                    : 'bg-[#111827] text-slate-400 border-slate-800 hover:text-white'
+                    : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056] hover:text-white'
                 }`}
                 style={{ backgroundColor: isSelected ? gb.color : undefined }}
               >
@@ -1352,10 +1356,10 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
 
         {/* Independent Needle Count Control (Direct Text + Steppers [-] [+]) */}
         <div
-          className="flex items-center gap-1 bg-[#0B0F17] px-1.5 py-0.5 rounded border border-slate-800"
+          className="flex items-center gap-1 bg-[#151B26] px-2 py-0.5 rounded-lg border border-[#324056]"
           title="Şema İğne Sayısı (8 - 96)"
         >
-          <span className="font-semibold text-xs text-slate-400 whitespace-nowrap">İğne:</span>
+          <span className="font-semibold text-xs text-[#A7B7CC] whitespace-nowrap">İğne:</span>
           <button
             type="button"
             onClick={() => {
@@ -1363,7 +1367,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               setEditorNeedlesInputText(String(next));
               setEditorNeedles(next);
             }}
-            className="w-4.5 h-4.5 flex items-center justify-center bg-[#111827] border border-slate-700 hover:border-slate-500 rounded text-slate-300 hover:text-white cursor-pointer"
+            className="w-5 h-5 flex items-center justify-center bg-[#293241] border border-[#324056] hover:bg-[#323E52] rounded text-[#E0FBFC] cursor-pointer transition-colors"
             title="İğne Eksilt (-1)"
           >
             <Minus className="w-3 h-3" />
@@ -1394,7 +1398,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                 (e.target as HTMLInputElement).blur();
               }
             }}
-            className="w-9 sm:w-10 bg-[#111827] border border-slate-700 rounded px-1 py-0.5 text-center font-mono font-bold text-blue-400 focus:outline-none focus:border-blue-500 tabular-nums text-xs"
+            className="w-9 sm:w-10 bg-[#10151F] border border-[#324056] rounded px-1 py-0.5 text-center font-mono font-bold text-[#E0FBFC] focus:outline-none focus:border-[#98C1D9] tabular-nums text-xs"
             title="Şema İğne Sayısı"
           />
           <button
@@ -1404,7 +1408,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               setEditorNeedlesInputText(String(next));
               setEditorNeedles(next);
             }}
-            className="w-4.5 h-4.5 flex items-center justify-center bg-[#111827] border border-slate-700 hover:border-slate-500 rounded text-slate-300 hover:text-white cursor-pointer"
+            className="w-5 h-5 flex items-center justify-center bg-[#293241] border border-[#324056] hover:bg-[#323E52] rounded text-[#E0FBFC] cursor-pointer transition-colors"
             title="İğne Artır (+1)"
           >
             <Plus className="w-3 h-3" />
@@ -1417,7 +1421,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
         <button
           type="button"
           onClick={addRow}
-          className="px-2 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+          className="px-2.5 py-1 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-md text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
           title="Yeni Kurs Satırı Ekle"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -1428,7 +1432,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
           type="button"
           onClick={deleteLastRow}
           disabled={rows.length <= 1}
-          className="px-2 py-1 bg-rose-950/50 hover:bg-rose-900/60 border border-rose-800/80 text-rose-200 disabled:opacity-30 rounded text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+          className="px-2 py-1 bg-rose-950/50 hover:bg-rose-900/60 border border-rose-700/70 text-rose-200 disabled:opacity-30 rounded-md text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
           title="Son Kursu Sil"
         >
           <Trash2 className="w-3.5 h-3.5 text-rose-400" />
@@ -1439,7 +1443,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
           <button
             type="button"
             onClick={pasteRow}
-            className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+            className="px-2 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-md text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
             title="Kopyalanan Satırı Yapıştır"
           >
             <ClipboardPaste className="w-3.5 h-3.5" />
@@ -1450,40 +1454,40 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
         <button
           type="button"
           onClick={duplicatePattern}
-          className="px-1.5 sm:px-2 py-1 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 text-slate-200 rounded text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+          className="px-2 py-1 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-md text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
           title="Deseni 2x Çoğalt"
         >
-          <CopyPlus className="w-3.5 h-3.5 text-blue-400" />
+          <CopyPlus className="w-3.5 h-3.5 text-[#98C1D9]" />
           <span>2x</span>
         </button>
 
         <button
           type="button"
           onClick={mirrorPattern}
-          className="px-1.5 sm:px-2 py-1 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 text-slate-200 rounded text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+          className="px-2 py-1 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-md text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
           title="Simetrik Aynala"
         >
-          <FlipVertical className="w-3.5 h-3.5 text-emerald-400" />
+          <FlipVertical className="w-3.5 h-3.5 text-[#98C1D9]" />
           <span className="hidden xs:inline">Aynala</span>
         </button>
 
         <button
           type="button"
           onClick={handleGenerateRandomPattern}
-          className="px-1.5 sm:px-2 py-1 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 text-slate-200 rounded text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+          className="px-2 py-1 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] rounded-md text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
           title="Otomatik Desen Üret"
         >
-          <Dices className="w-3.5 h-3.5 text-blue-400" />
+          <Dices className="w-3.5 h-3.5 text-[#98C1D9]" />
           <span className="hidden xs:inline">Üret</span>
         </button>
 
         <button
           type="button"
           onClick={() => setIsLivePreviewOpen((prev) => !prev)}
-          className={`p-1 rounded border transition-colors cursor-pointer ${
+          className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
             isLivePreviewOpen
-              ? 'bg-blue-600 text-white border-blue-500'
-              : 'bg-[#0B0F17] text-slate-300 border-slate-700 hover:bg-slate-800'
+              ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+              : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:bg-[#293241] hover:text-white'
           }`}
           title="Ufak Kumaş Önizleme"
         >
@@ -1494,7 +1498,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
           type="button"
           onClick={onUndo}
           disabled={!canUndo}
-          className="p-1 bg-[#0B0F17] border border-slate-700 text-slate-200 disabled:opacity-30 rounded hover:bg-slate-800 transition-colors cursor-pointer"
+          className="p-1.5 bg-[#151B26] border border-[#324056] text-[#F1F5F9] disabled:opacity-30 rounded-md hover:bg-[#293241] transition-colors cursor-pointer"
           title="Geri Al"
         >
           <Undo2 className="w-3.5 h-3.5" />
@@ -1504,7 +1508,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
           type="button"
           onClick={onRedo}
           disabled={!canRedo}
-          className="p-1 bg-[#0B0F17] border border-slate-700 text-slate-200 disabled:opacity-30 rounded hover:bg-slate-800 transition-colors cursor-pointer"
+          className="p-1.5 bg-[#151B26] border border-[#324056] text-[#F1F5F9] disabled:opacity-30 rounded-md hover:bg-[#293241] transition-colors cursor-pointer"
           title="İleri Al"
         >
           <Redo2 className="w-3.5 h-3.5" />
@@ -1526,10 +1530,10 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               return next;
             });
           }}
-          className={`px-2 py-1 rounded border text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer ${
+          className={`px-2 py-1 rounded-md border text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap ${
             isNavMode
-              ? 'bg-amber-600 text-white border-amber-400 shadow-sm'
-              : 'bg-[#0B0F17] text-slate-200 border-slate-700 hover:bg-slate-800'
+              ? 'bg-[#EE6C4D] text-white border-[#EE6C4D]'
+              : 'bg-[#151B26] text-[#F1F5F9] border-[#324056] hover:bg-[#293241]'
           }`}
           title="Seçiliyken desen noktalarını bozmadan parmakla kaydırma ve yakınlaştırma yapabilirsiniz"
         >
@@ -1544,7 +1548,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             const delta = e.deltaY < 0 ? 0.05 : -0.05;
             setZoom((z) => Math.max(0.35, Math.min(2.2, Math.round((z + delta) * 100) / 100)));
           }}
-          className="flex items-center gap-0.5 sm:gap-1 bg-[#0B0F17] p-0.5 sm:p-1 rounded-lg border border-slate-800"
+          className="flex items-center gap-0.5 sm:gap-1 bg-[#151B26] p-0.5 sm:p-1 rounded-lg border border-[#324056]"
           title="Zoom (Farenin orta tekerleği ile hızlı yakınlaştır/uzaklaştır)"
         >
           <button
@@ -1553,12 +1557,12 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               setIsAutoZoom(false);
               setZoom((z) => Math.max(0.35, Math.round((z - 0.15) * 100) / 100));
             }}
-            className="text-slate-300 hover:text-white p-1 rounded hover:bg-slate-800 transition-colors cursor-pointer"
+            className="text-[#A7B7CC] hover:text-white p-1 rounded hover:bg-[#293241] transition-colors cursor-pointer"
             title="Uzaklaştır"
           >
             <ZoomOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
-          <span className="text-[11px] sm:text-xs font-mono font-bold text-slate-200 min-w-[36px] sm:min-w-[40px] text-center tabular-nums">
+          <span className="text-[11px] sm:text-xs font-mono font-bold text-[#F1F5F9] min-w-[36px] sm:min-w-[40px] text-center tabular-nums">
             %{Math.round(zoom * 100)}
           </span>
           <button
@@ -1567,7 +1571,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               setIsAutoZoom(false);
               setZoom((z) => Math.min(2.2, Math.round((z + 0.15) * 100) / 100));
             }}
-            className="text-slate-300 hover:text-white p-1 rounded hover:bg-slate-800 transition-colors cursor-pointer"
+            className="text-[#A7B7CC] hover:text-white p-1 rounded hover:bg-[#293241] transition-colors cursor-pointer"
             title="Yakınlaştır"
           >
             <ZoomIn className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -1589,7 +1593,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                 }
               }
             }}
-            className="p-1 rounded bg-[#111827] text-slate-200 hover:text-white hover:bg-slate-800 border border-slate-700 transition-colors cursor-pointer"
+            className="p-1 rounded bg-[#293241] text-[#E0FBFC] hover:bg-[#323E52] border border-[#324056] transition-colors cursor-pointer"
             title="Yatay Sığdır"
           >
             <MoveHorizontal className="w-3.5 h-3.5" />
@@ -1601,7 +1605,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               setIsAutoZoom(true);
               setTimeout(() => calculateEditorFitZoom(), 20);
             }}
-            className="p-1 rounded bg-blue-600 hover:bg-blue-500 text-white transition-colors cursor-pointer"
+            className="p-1 rounded bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] transition-colors cursor-pointer"
             title="Dikey Sığdır"
           >
             <MoveVertical className="w-3.5 h-3.5" />
@@ -1612,11 +1616,11 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
   );
 
   return (
-    <div className="w-full px-1.5 sm:px-2 py-1.5 space-y-1.5">
+    <div className="w-full px-2 sm:px-3 py-2 space-y-2">
       {/* Feedback Toast */}
       {actionMsg && (
-        <div className="bg-emerald-950/90 border border-emerald-700 text-emerald-100 px-3 py-1 rounded text-xs font-semibold flex items-center gap-1.5 fixed top-14 right-4 z-50 shadow-xl">
-          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+        <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 fixed top-14 right-4 z-50 shadow-2xl">
+          <Check className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
           <span>{actionMsg}</span>
         </div>
       )}
@@ -1625,7 +1629,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
       {headerSlot ? (
         createPortal(toolbarContent, headerSlot)
       ) : (
-        <div className="bg-[#0F172A] p-1.5 sm:p-2 border border-slate-800 rounded-lg shadow-xl">
+        <div className="bg-[#1D2432] p-2 border border-[#324056] rounded-xl">
           {toolbarContent}
         </div>
       )}
@@ -1638,19 +1642,19 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
           draggingRef.current = null;
           setDraggingNode(null);
         }}
-        className="bg-[#111827] border border-slate-800 rounded-lg relative"
+        className="bg-[#1D2432] border border-[#324056] rounded-xl relative overflow-hidden"
       >
 
         {isNavMode && (
-          <div className="px-2.5 py-1 bg-amber-950/80 border-b border-amber-700/70 text-[11px] font-semibold text-amber-200 flex items-center justify-between gap-2">
+          <div className="px-3 py-1.5 bg-[#EE6C4D]/15 border-b border-[#EE6C4D]/40 text-xs font-medium text-[#FDE8E2] flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5">
-              <Hand className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <Hand className="w-3.5 h-3.5 text-[#EE6C4D] shrink-0" />
               <span>Ölçek / Kaydır modu aktif: Çizim kilitli, parmakla kaydırıp yakınlaştırabilirsiniz.</span>
             </span>
             <button
               type="button"
               onClick={() => setIsNavMode(false)}
-              className="px-1.5 py-0.5 rounded bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold shrink-0 cursor-pointer"
+              className="px-2 py-0.5 rounded bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
             >
               Çizime Dön
             </button>
@@ -1671,12 +1675,12 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               setZoom((z) => Math.max(0.35, Math.min(2.2, Math.round((z + delta) * 100) / 100)));
             }
           }}
-          className={`p-0.5 bg-[#070b14] flex justify-center select-none touch-pan-x touch-pan-y ${
+          className={`p-1 bg-[#10151F] flex justify-center select-none touch-pan-x touch-pan-y ${
             isNavMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
           } ${
             isFullscreen || isCanvasFullscreen
               ? 'overflow-x-auto overflow-y-visible h-auto max-h-none'
-              : 'overflow-auto max-h-[46vh] sm:max-h-[380px]'
+              : 'overflow-auto max-h-[46vh] sm:max-h-[400px]'
           }`}
         >
           <div
@@ -1702,7 +1706,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
                 onDoubleClick={handleDoubleClickCanvas}
-                className={`rounded border border-slate-800/80 bg-[#080d1a] block ${
+                className={`rounded border border-[#253042] bg-[#0b101b] block ${
                   isNavMode ? 'touch-pan-x touch-pan-y cursor-grab' : 'touch-none cursor-pointer'
                 }`}
               />
@@ -1720,14 +1724,14 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               transform: 'translateX(-50%)',
               pointerEvents: 'none',
             }}
-            className="z-50 bg-[#0F172A] border border-blue-500 rounded px-2 py-0.5 text-slate-100 flex items-center gap-1.5 select-none shadow-lg"
+            className="z-50 bg-[#1D2432] border border-[#98C1D9] rounded-md px-2.5 py-1 text-[#F1F5F9] flex items-center gap-1.5 select-none shadow-lg"
           >
-            <span className="text-xs font-bold text-white font-mono">{activeGbId}</span>
-            <span className="text-slate-600">·</span>
-            <span className="text-xs font-mono font-bold text-blue-400 tabular-nums">
+            <span className="text-xs font-bold text-[#E0FBFC] font-mono">{activeGbId}</span>
+            <span className="text-[#4F617B]">·</span>
+            <span className="text-xs font-mono font-bold text-[#98C1D9] tabular-nums">
               K{(draggingNode ? draggingNode.courseIdx : hoverInfo.courseIdx) + 1}
             </span>
-            <span className="text-slate-600">·</span>
+            <span className="text-[#4F617B]">·</span>
             <span className="text-xs font-mono font-bold text-emerald-400 tabular-nums">
               İ{draggingNode ? draggingNode.currentNeedle : hoverInfo.needle}
             </span>
@@ -1746,15 +1750,15 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               height: `${previewWindow.height}px`,
               zIndex: 60,
             }}
-            className="bg-[#0F172A]/95 border border-slate-700 shadow-2xl rounded-lg p-1.5 flex flex-col justify-between overflow-hidden select-none"
+            className="bg-[#1D2432]/96 border border-[#324056] shadow-2xl rounded-xl p-2 flex flex-col justify-between overflow-hidden select-none"
           >
             <div
               onPointerDown={handleStartDragPreview}
-              className="flex items-center justify-between text-xs font-bold text-white border-b border-slate-800 pb-1 cursor-move select-none shrink-0 gap-1"
+              className="flex items-center justify-between text-xs font-bold text-[#F1F5F9] border-b border-[#253042] pb-1.5 cursor-move select-none shrink-0 gap-1"
               title="Taşımak için sürükleyin"
             >
               <span className="flex items-center gap-1 shrink-0">
-                <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <GripVertical className="w-3.5 h-3.5 text-[#7C90AA] shrink-0" />
                 <span>Önizleme</span>
               </span>
 
@@ -1767,8 +1771,8 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                   }}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
                     previewRepeatX === 2
-                      ? 'bg-blue-600 text-white border-blue-500'
-                      : 'bg-[#111827] text-slate-300 border-slate-700 hover:text-white'
+                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+                      : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
                   }`}
                 >
                   Y:2x
@@ -1781,8 +1785,8 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                   }}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
                     previewRepeatY === 2
-                      ? 'bg-blue-600 text-white border-blue-500'
-                      : 'bg-[#111827] text-slate-300 border-slate-700 hover:text-white'
+                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+                      : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
                   }`}
                 >
                   D:2x
@@ -1792,14 +1796,14 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               <button
                 type="button"
                 onClick={() => setIsLivePreviewOpen(false)}
-                className="text-slate-400 hover:text-white px-1 rounded transition-colors shrink-0 cursor-pointer"
+                className="text-[#A7B7CC] hover:text-white px-1 rounded transition-colors shrink-0 cursor-pointer"
                 title="Kapat"
               >
                 ✕
               </button>
             </div>
 
-            <div className="flex-1 w-full overflow-hidden flex items-center justify-center my-0.5 bg-[#070b14] rounded border border-slate-800">
+            <div className="flex-1 w-full overflow-hidden flex items-center justify-center my-1 bg-[#10151F] rounded border border-[#253042]">
               <canvas
                 ref={previewCanvasRef}
                 width={Math.max(120, previewWindow.width - 14)}
@@ -1810,7 +1814,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
 
             <div
               onPointerDown={handleStartResizePreview}
-              className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 cursor-se-resize flex items-center justify-center text-slate-400 hover:text-blue-400 z-10"
+              className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 cursor-se-resize flex items-center justify-center text-[#7C90AA] hover:text-[#98C1D9] z-10"
               title="Boyutlandır"
             >
               <svg className="w-3 h-3" viewBox="0 0 16 16" fill="currentColor">
@@ -1824,24 +1828,24 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
       {/* SECTION 2: FORMAL PATTERN CODE TABLE WITH MERGED HEADER BAR */}
       <section
         ref={tableCardRef}
-        className="bg-[#111827] border border-slate-800 rounded-lg p-1.5 sm:p-2 space-y-1.5"
+        className="bg-[#1D2432] border border-[#324056] rounded-xl p-2 space-y-2"
       >
         {/* Single-Row Merged Table Header + Quick Code + Copy + Mirror + Controls */}
-        <div className="flex flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2 bg-[#0B0F17] px-2 py-1.5 sm:py-1 rounded border border-slate-800 text-xs">
+        <div className="flex flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2 bg-[#151B26] px-2.5 py-1.5 rounded-lg border border-[#324056] text-xs">
           <div className="flex flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2 w-full sm:w-auto">
-            <span className="font-bold text-white whitespace-nowrap">
-              Zincir ({rows.length}K):
+            <span className="font-bold text-[#F1F5F9] whitespace-nowrap font-mono tabular-nums">
+              Zincir ({rows.length}K)
             </span>
 
             {/* Quick Notation Input */}
-            <div className="flex items-center gap-1 bg-[#111827] px-1.5 py-0.5 rounded border border-slate-800 flex-1 sm:flex-initial">
-              <span className="text-[11px] font-semibold text-slate-400 whitespace-nowrap hidden xs:inline">
+            <div className="flex items-center gap-1 bg-[#1D2432] px-1.5 py-0.5 rounded-md border border-[#324056] flex-1 sm:flex-initial">
+              <span className="text-[11px] font-medium text-[#A7B7CC] whitespace-nowrap hidden xs:inline">
                 Hızlı:
               </span>
               <select
                 value={selectedGbForQuick}
                 onChange={(e) => setSelectedGbForQuick(e.target.value as GuideBarId)}
-                className="bg-[#0B0F17] border border-slate-700 rounded px-1 py-0.5 text-xs font-bold text-white cursor-pointer"
+                className="bg-[#10151F] border border-[#324056] rounded px-1.5 py-0.5 text-xs font-bold text-[#F1F5F9] cursor-pointer"
               >
                 {activeBars.map((id) => (
                   <option key={id} value={id}>
@@ -1854,12 +1858,12 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                 value={quickInputText}
                 onChange={(e) => setQuickInputText(e.target.value)}
                 placeholder="1 0 1 2..."
-                className="bg-[#0B0F17] border border-slate-700 rounded px-1.5 py-0.5 text-xs text-white font-mono w-full sm:w-36 focus:outline-none focus:border-blue-500 min-w-[70px]"
+                className="bg-[#10151F] border border-[#324056] rounded px-2 py-0.5 text-xs text-[#F1F5F9] placeholder-[#7C90AA] font-mono w-full sm:w-36 focus:outline-none focus:border-[#98C1D9] min-w-[70px]"
               />
               <button
                 type="button"
                 onClick={handleQuickNotationParse}
-                className="p-1 bg-blue-600 hover:bg-blue-500 text-white rounded transition-colors cursor-pointer shrink-0"
+                className="p-1 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded transition-colors cursor-pointer shrink-0"
                 title="Hızlı Kodu Uygula"
               >
                 <Check className="w-3.5 h-3.5" />
@@ -1867,12 +1871,12 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             </div>
 
             {/* Copy Single GB Chain Code to Target */}
-            <div className="flex items-center gap-1 bg-[#111827] px-1.5 py-0.5 rounded border border-slate-800" title="Zincir Kopyala">
-              <Copy className="w-3 h-3 text-blue-400 shrink-0" />
+            <div className="flex items-center gap-1 bg-[#1D2432] px-1.5 py-0.5 rounded-md border border-[#324056]" title="Zincir Kopyala">
+              <Copy className="w-3 h-3 text-[#98C1D9] shrink-0" />
               <select
                 value={copySourceGb}
                 onChange={(e) => setCopySourceGb(e.target.value as GuideBarId)}
-                className="bg-[#0B0F17] border border-slate-700 rounded px-1 py-0.5 font-bold text-white text-xs cursor-pointer"
+                className="bg-[#10151F] border border-[#324056] rounded px-1 py-0.5 font-bold text-[#F1F5F9] text-xs cursor-pointer"
               >
                 {activeBars.map((id) => (
                   <option key={id} value={id}>
@@ -1880,11 +1884,11 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                   </option>
                 ))}
               </select>
-              <span className="text-slate-500 font-bold">→</span>
+              <span className="text-[#7C90AA] font-bold">→</span>
               <select
                 value={copyTargetGb}
                 onChange={(e) => setCopyTargetGb(e.target.value)}
-                className="bg-[#0B0F17] border border-slate-700 rounded px-1 py-0.5 font-bold text-white text-xs cursor-pointer"
+                className="bg-[#10151F] border border-[#324056] rounded px-1 py-0.5 font-bold text-[#F1F5F9] text-xs cursor-pointer"
               >
                 <option value="ALL">Tümü</option>
                 {activeBars.map((id) => (
@@ -1896,7 +1900,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               <button
                 type="button"
                 onClick={handleCopyGbChainCode}
-                className="p-1 bg-blue-600 hover:bg-blue-500 text-white rounded transition-colors cursor-pointer"
+                className="p-1 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded transition-colors cursor-pointer"
                 title="Zincir Kodunu Kopyala"
               >
                 <Check className="w-3.5 h-3.5" />
@@ -1904,12 +1908,12 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             </div>
 
             {/* Mirror Single Guide Bar Chain Code Vertically */}
-            <div className="flex items-center gap-1 bg-[#111827] px-1.5 py-0.5 rounded border border-slate-800" title="Dikey Aynala">
-              <FlipVertical className="w-3 h-3 text-emerald-400 shrink-0" />
+            <div className="flex items-center gap-1 bg-[#1D2432] px-1.5 py-0.5 rounded-md border border-[#324056]" title="Dikey Aynala">
+              <FlipVertical className="w-3 h-3 text-[#98C1D9] shrink-0" />
               <select
                 value={mirrorGbId}
                 onChange={(e) => setMirrorGbId(e.target.value as GuideBarId)}
-                className="bg-[#0B0F17] border border-slate-700 rounded px-1 py-0.5 font-bold text-white text-xs cursor-pointer"
+                className="bg-[#10151F] border border-[#324056] rounded px-1 py-0.5 font-bold text-[#F1F5F9] text-xs cursor-pointer"
               >
                 {activeBars.map((id) => (
                   <option key={id} value={id}>
@@ -1920,7 +1924,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               <button
                 type="button"
                 onClick={handleMirrorSingleGbChainCode}
-                className="px-1.5 py-0.5 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 text-slate-200 rounded text-[11px] font-semibold transition-colors cursor-pointer"
+                className="px-2 py-0.5 bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] rounded text-[11px] font-semibold transition-colors cursor-pointer"
                 title="Seçili Tarağı Dikey Aynala"
               >
                 Aynala
@@ -1931,7 +1935,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             <button
               type="button"
               onClick={resetRowsToSingle}
-              className="px-2 py-0.5 bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-800/80 rounded text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1"
+              className="px-2 py-1 bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-700/70 rounded-md text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1"
               title="Tabloyu Sıfırla"
             >
               <Trash2 className="w-3 h-3" />
@@ -1941,22 +1945,22 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
         </div>
 
         {/* High-Density Formal Data Grid */}
-        <div className="overflow-x-auto max-h-[420px] rounded border border-slate-800 bg-[#0B0F17]">
+        <div className="overflow-x-auto max-h-[420px] rounded-lg border border-[#324056] bg-[#10151F]">
           <table className="w-full text-left text-xs font-mono border-collapse tabular-nums">
-            <thead className="bg-[#0F172A] sticky top-0 z-10 border-b border-slate-800">
+            <thead className="bg-[#1D2432] sticky top-0 z-10 border-b border-[#324056]">
               <tr>
-                <th className="py-1.5 px-1.5 sm:px-2 text-slate-300 text-center w-12 sm:w-16 border-r border-slate-800 font-semibold">
+                <th className="py-2 px-2 text-[#A7B7CC] text-center w-12 sm:w-16 border-r border-[#253042] font-semibold">
                   Kurs
                 </th>
                 {activeBars.map((gbId) => {
-                  const gbColor = pattern.guideBars[gbId]?.color || '#3b82f6';
+                  const gbColor = pattern.guideBars[gbId]?.color || '#3D5A80';
                   const softBg = getSoftColorBg(gbColor, 0.14);
                   const metrics = guideBarCalculations[gbId];
 
                   return (
                     <th
                       key={gbId}
-                      className="py-1.5 px-1.5 sm:px-2 text-center border-r border-slate-800 font-bold"
+                      className="py-2 px-2 text-center border-r border-[#253042] font-bold"
                       style={{
                         backgroundColor: softBg,
                         color: gbColor,
@@ -1978,12 +1982,12 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                     </th>
                   );
                 })}
-                <th className="py-1.5 px-1.5 sm:px-2 text-right text-slate-300 w-20 sm:w-24 font-semibold">
+                <th className="py-2 px-2 text-right text-[#A7B7CC] w-20 sm:w-24 font-semibold">
                   İşlem
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/80">
+            <tbody className="divide-y divide-[#253042]">
               {rows.map((row, rIdx) => (
                 <tr
                   key={row.id || rIdx}
@@ -2002,22 +2006,22 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                     reorderRows(draggedRowIndex, rIdx);
                     setDraggedRowIndex(null);
                   }}
-                  className={`hover:bg-slate-900/80 transition-colors select-none ${
-                    draggedRowIndex === rIdx ? 'opacity-40 bg-blue-950/50' : ''
+                  className={`hover:bg-[#1D2432]/70 transition-colors select-none ${
+                    draggedRowIndex === rIdx ? 'opacity-40 bg-[#3D5A80]/30' : ''
                   }`}
                 >
                   <td
-                    className="py-1 px-1 sm:px-1.5 text-center font-bold text-slate-200 border-r border-slate-800 bg-[#0F172A]/60 cursor-grab active:cursor-grabbing"
+                    className="py-1 px-1.5 text-center font-bold text-[#F1F5F9] border-r border-[#253042] bg-[#151B26]/80 cursor-grab active:cursor-grabbing"
                     title="Sürükle"
                   >
                     <div className="flex items-center justify-center gap-0.5">
-                      <GripVertical className="w-3 h-3 text-slate-500 shrink-0 hidden sm:inline" />
+                      <GripVertical className="w-3 h-3 text-[#7C90AA] shrink-0 hidden sm:inline" />
                       <span>K{row.courseIndex}</span>
                     </div>
                   </td>
 
                   {activeBars.map((gbId) => {
-                    const gbColor = pattern.guideBars[gbId]?.color || '#3b82f6';
+                    const gbColor = pattern.guideBars[gbId]?.color || '#3D5A80';
                     const softBg = getSoftColorBg(gbColor, 0.04);
                     const val = row[gbId] ?? 0;
                     const isSkipped = row.skips?.[gbId] ?? false;
@@ -2025,35 +2029,36 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                     return (
                       <td
                         key={gbId}
-                        className="py-1 px-1 sm:px-1.5 text-center border-r border-slate-800/60"
+                        className="py-1 px-1.5 text-center border-r border-[#253042]"
                         style={{ backgroundColor: softBg }}
                       >
                         <div className="flex items-center justify-center gap-0.5">
                           <button
                             type="button"
                             onClick={() => handleCellChange(rIdx, gbId, Math.max(0, val - 1))}
-                            className="w-5 h-6 rounded bg-[#111827] hover:bg-slate-800 border border-slate-700 text-slate-300 font-bold text-xs flex items-center justify-center cursor-pointer"
+                            className="w-5 h-6 rounded bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#E0FBFC] font-bold text-xs flex items-center justify-center cursor-pointer"
                             title="-1"
                           >
                             -
                           </button>
-                          <input
-                            type="number"
-                            min={0}
-                            max={needleCols - 1}
-                            value={val}
-                            onChange={(e) =>
-                              handleCellChange(rIdx, gbId, parseInt(e.target.value, 10))
-                            }
-                            className="w-9 sm:w-11 h-6 bg-[#0B0F17] rounded text-center font-bold font-mono focus:outline-none text-xs border border-slate-700 focus:border-blue-500 tabular-nums"
-                            style={{ color: gbColor }}
-                          />
+                          <div style={{ color: gbColor }}>
+                            <NumericInput
+                              value={val}
+                              min={0}
+                              max={needleCols - 1}
+                              integer
+                              fallbackValue={0}
+                              onChange={(nextVal) => handleCellChange(rIdx, gbId, nextVal)}
+                              ariaLabel={`K${row.courseIndex} ${gbId}`}
+                              className="w-9 sm:w-11 h-6 bg-[#10151F] rounded text-center font-bold font-mono focus:outline-none text-xs border border-[#324056] focus:border-[#98C1D9] tabular-nums text-current"
+                            />
+                          </div>
                           <button
                             type="button"
                             onClick={() =>
                               handleCellChange(rIdx, gbId, Math.min(needleCols - 1, val + 1))
                             }
-                            className="w-5 h-6 rounded bg-[#111827] hover:bg-slate-800 border border-slate-700 text-slate-300 font-bold text-xs flex items-center justify-center cursor-pointer"
+                            className="w-5 h-6 rounded bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#E0FBFC] font-bold text-xs flex items-center justify-center cursor-pointer"
                             title="+1"
                           >
                             +
@@ -2061,10 +2066,10 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                           <button
                             type="button"
                             onClick={() => toggleCellSkip(rIdx, gbId)}
-                            className={`px-1 sm:px-1.5 h-6 rounded text-[10px] font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                            className={`px-1.5 h-6 rounded text-[10px] font-bold border transition-colors cursor-pointer whitespace-nowrap ${
                               isSkipped
-                                ? 'bg-rose-600 text-white border-rose-500'
-                                : 'bg-[#111827] text-slate-400 border-slate-700 hover:text-white'
+                                ? 'bg-[#EE6C4D] text-white border-[#EE6C4D]'
+                                : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056] hover:text-white'
                             }`}
                             title={`K${row.courseIndex} ${gbId} Atlama`}
                           >
@@ -2075,12 +2080,12 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                     );
                   })}
 
-                  <td className="py-1 px-1 sm:px-2 text-right">
-                    <div className="flex items-center justify-end gap-0.5 sm:gap-1">
+                  <td className="py-1 px-1.5 sm:px-2 text-right">
+                    <div className="flex items-center justify-end gap-1">
                       <button
                         type="button"
                         onClick={() => insertRowAfter(rIdx)}
-                        className="p-1 text-emerald-400 hover:text-white bg-emerald-950/40 hover:bg-emerald-800/60 border border-emerald-800/70 rounded transition-colors cursor-pointer"
+                        className="p-1 text-emerald-400 hover:text-white bg-emerald-950/40 hover:bg-emerald-800/60 border border-emerald-700/70 rounded transition-colors cursor-pointer"
                         title="Altına Satır Ekle"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -2088,7 +2093,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                       <button
                         type="button"
                         onClick={() => copyRow(row)}
-                        className="p-1 text-slate-300 hover:text-white bg-[#111827] hover:bg-slate-800 border border-slate-700 rounded transition-colors cursor-pointer"
+                        className="p-1 text-[#A7B7CC] hover:text-white bg-[#293241] hover:bg-[#323E52] border border-[#324056] rounded transition-colors cursor-pointer"
                         title="Satırı Kopyala"
                       >
                         <Copy className="w-3.5 h-3.5" />
@@ -2097,7 +2102,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                         type="button"
                         onClick={() => deleteRow(rIdx)}
                         disabled={rows.length <= 1}
-                        className="p-1 text-slate-400 hover:text-rose-400 bg-[#111827] hover:bg-slate-800 border border-slate-700 disabled:opacity-30 rounded transition-colors cursor-pointer"
+                        className="p-1 text-[#A7B7CC] hover:text-rose-400 bg-[#293241] hover:bg-[#323E52] border border-[#324056] disabled:opacity-30 rounded transition-colors cursor-pointer"
                         title="Satırı Sil"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

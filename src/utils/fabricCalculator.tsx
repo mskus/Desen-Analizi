@@ -867,6 +867,10 @@ export function planJointNonOverlappingThreadings(params: {
   preserveProportions?: boolean;
   adaptMode: ThreadingAdaptMode;
   extraMargin?: number;
+  /** Etkin makine iğne sayısı (artan iğnelerde de tüm taraklara birebir eşit tel sağlamak için) */
+  usableNeedles?: number;
+  /** Tüm seçili taraklarda birebir aynı tel sayısını zorunlu kıl */
+  equalizeYarnCounts?: boolean;
 }): JointNonOverlappingPlanResult {
   const {
     targetBarIds,
@@ -880,19 +884,39 @@ export function planJointNonOverlappingThreadings(params: {
     preserveProportions = false,
     adaptMode,
     extraMargin = 0,
+    usableNeedles,
+    equalizeYarnCounts = true,
   } = params;
 
   const R = Math.max(4, Math.round(repeatWidth));
   const safeTarget = Math.max(0, Math.min(R, Math.round(targetFilledCount)));
   const margin = Math.max(0, Math.min(2, Math.round(extraMargin)));
+  const safeUsable =
+    typeof usableNeedles === 'number' && Number.isFinite(usableNeedles) && usableNeedles > 0
+      ? Math.round(usableNeedles)
+      : 0;
+  const remNeedles = safeUsable > 0 ? safeUsable % R : 0;
+
+  const countRemFilled = (arr: boolean[]): number => {
+    if (remNeedles <= 0) return 0;
+    let cnt = 0;
+    for (let i = 0; i < remNeedles && i < arr.length; i++) {
+      if (arr[i]) cnt++;
+    }
+    return cnt;
+  };
 
   const baseTargetsByBar: Record<string, number> = {};
   for (const barId of targetBarIds) {
-    const raw = targetFilledByBar?.[barId];
-    baseTargetsByBar[barId] =
-      typeof raw === 'number' && Number.isFinite(raw)
-        ? Math.max(0, Math.min(R, Math.round(raw)))
-        : safeTarget;
+    if (equalizeYarnCounts) {
+      baseTargetsByBar[barId] = safeTarget;
+    } else {
+      const raw = targetFilledByBar?.[barId];
+      baseTargetsByBar[barId] =
+        typeof raw === 'number' && Number.isFinite(raw)
+          ? Math.max(0, Math.min(R, Math.round(raw)))
+          : safeTarget;
+    }
   }
 
   // Çiftler arası bağıl kayma offsetlerini önbellekle
@@ -1003,7 +1027,18 @@ export function planJointNonOverlappingThreadings(params: {
       }
     }
 
-    if (!hasAnyInitialConflict) {
+    let initialAllEqualYarn = true;
+    if (equalizeYarnCounts && remNeedles > 0 && targetBarIds.length >= 2) {
+      const firstRem = countRemFilled(preferredMap.get(targetBarIds[0])!);
+      for (let i = 1; i < targetBarIds.length; i++) {
+        if (countRemFilled(preferredMap.get(targetBarIds[i])!) !== firstRem) {
+          initialAllEqualYarn = false;
+          break;
+        }
+      }
+    }
+
+    if (!hasAnyInitialConflict && initialAllEqualYarn) {
       const threadings: Partial<Record<GuideBarId, boolean[]>> = {};
       const achievedFills: Partial<Record<GuideBarId, number>> = {};
       for (const barId of targetBarIds) {
@@ -1020,10 +1055,12 @@ export function planJointNonOverlappingThreadings(params: {
     }
 
     // Sıralı yerleştirme: her tarağı önceki tarakların tüm kurslardaki bloklu gölgesinden kaçır
+    // ve artan iğnelerde dahi tüm tarakların birebir aynı tel sayısına ulaşmasını sağla
     const placed: Array<{ id: GuideBarId; arr: boolean[] }> = [...normalizedFixed];
     const threadings: Partial<Record<GuideBarId, boolean[]>> = {};
     const achievedFills: Partial<Record<GuideBarId, number>> = {};
     let exactFit = true;
+    let refRemFilled: number | null = null;
 
     for (let barIdx = 0; barIdx < targetBarIds.length; barIdx++) {
       const barId = targetBarIds[barIdx];
@@ -1047,17 +1084,24 @@ export function planJointNonOverlappingThreadings(params: {
         if (collides) continue;
 
         const disp = Math.min(s, R - s);
-        if (s === 0) {
+        const shifted = s === 0 ? preferred : circularShiftArray(preferred, s);
+        const shiftRem = countRemFilled(shifted);
+        const remMatchPenalty =
+          equalizeYarnCounts && remNeedles > 0 && refRemFilled !== null
+            ? Math.abs(shiftRem - refRemFilled) * 50000
+            : 0;
+
+        if (s === 0 && remMatchPenalty === 0) {
           bestShift = 0;
           break;
         }
 
-        const shifted = circularShiftArray(preferred, s);
         const clearance = computeMinClearance(shifted, blocked);
-        const score =
+        const baseScore =
           remainingAfter === 0
             ? clearance * 100 - disp
             : -disp * 10 + Math.min(clearance, 2);
+        const score = baseScore - remMatchPenalty;
 
         if (score > bestScore) {
           bestScore = score;
@@ -1067,7 +1111,7 @@ export function planJointNonOverlappingThreadings(params: {
 
       let chosen: boolean[];
       if (bestShift !== null) {
-        chosen = circularShiftArray(preferred, bestShift);
+        chosen = bestShift === 0 ? [...preferred] : circularShiftArray(preferred, bestShift);
       } else {
         // 2) Saf kaydırma sığmıyorsa serbest bölgelere büyük birleşik bloklar olarak yerleştir
         const filled = fillContiguousFreeZones(blocked, barFill);
@@ -1075,6 +1119,10 @@ export function planJointNonOverlappingThreadings(params: {
         if (filled.placedCount < barFill) {
           exactFit = false;
         }
+      }
+
+      if (refRemFilled === null) {
+        refRemFilled = countRemFilled(chosen);
       }
 
       placed.push({ id: barId, arr: chosen });
@@ -1098,7 +1146,7 @@ export function planJointNonOverlappingThreadings(params: {
     : safeTarget;
 
   // Eğer rapor darlığı + atlamalar nedeniyle tüm taraklar hedef dolulukta çakışmasız sığmadıysa,
-  // taraklar arasındaki ORANI KORUYARAK ortak ölçekle en yüksek çakışmasız kapasiteyi bul
+  // TÜM tarakları birebir aynı tel/doluluk sayısına indirgeyerek en yüksek çakışmasız kapasiteyi bul
   const maxRequested = Math.max(
     safeTarget,
     ...targetBarIds.map((id) => baseTargetsByBar[id] ?? 0)
@@ -1113,8 +1161,12 @@ export function planJointNonOverlappingThreadings(params: {
       const scale = mid / maxRequested;
       const scaledTargets: Record<string, number> = {};
       for (const barId of targetBarIds) {
-        const orig = baseTargetsByBar[barId] ?? safeTarget;
-        scaledTargets[barId] = orig > 0 ? Math.max(1, Math.round(orig * scale)) : 0;
+        if (equalizeYarnCounts) {
+          scaledTargets[barId] = mid;
+        } else {
+          const orig = baseTargetsByBar[barId] ?? safeTarget;
+          scaledTargets[barId] = orig > 0 ? Math.max(1, Math.round(orig * scale)) : 0;
+        }
       }
       const candidate = tryPlaceAllBars(scaledTargets);
       if (candidate.exactFit) {
@@ -1135,6 +1187,30 @@ export function planJointNonOverlappingThreadings(params: {
         ...targetBarIds.map((id) => bestAttempt.achievedFills[id] ?? 0)
       );
     }
+  }
+
+  // Son güvenlik eşitlemesi: equalizeYarnCounts aktifse hiçbir tarak diğerinden fazla dolu iğneye sahip olamaz
+  if (equalizeYarnCounts && targetBarIds.length >= 2) {
+    const minAchieved = Math.min(
+      ...targetBarIds.map((id) => bestAttempt.achievedFills[id] ?? 0)
+    );
+    for (const barId of targetBarIds) {
+      const arr = bestAttempt.threadings[barId];
+      if (!arr) continue;
+      let cur = arr.filter(Boolean).length;
+      if (cur > minAchieved) {
+        const trimmed = [...arr];
+        for (let i = trimmed.length - 1; i >= 0 && cur > minAchieved; i--) {
+          if (trimmed[i]) {
+            trimmed[i] = false;
+            cur--;
+          }
+        }
+        bestAttempt.threadings[barId] = trimmed;
+        bestAttempt.achievedFills[barId] = cur;
+      }
+    }
+    effectiveFilledPerBar = minAchieved;
   }
 
   const allBarsForReport: Array<{ id: GuideBarId; threadingArray: boolean[] }> = [
@@ -1249,10 +1325,10 @@ export function planProportionalTargetSuggestions(params: {
     let bestForR: ScoredCandidate | null = null;
 
     for (const fRef of fCandidates) {
+      // Otomatik planlamada TÜM seçili taraklar birebir aynı dolu iğne / tel sayısını hedefler
       const targetFilledByBar: Partial<Record<GuideBarId, number>> = {};
       for (const id of targetBarIds) {
-        const idealBarF = Math.max(1, Math.min(r, Math.round(fRef * targetRatioByBar[id])));
-        targetFilledByBar[id] = idealBarF;
+        targetFilledByBar[id] = fRef;
       }
 
       let perBarThreadings: Partial<Record<GuideBarId, boolean[]>> = {};
@@ -1273,20 +1349,45 @@ export function planProportionalTargetSuggestions(params: {
           preserveProportions: true,
           adaptMode,
           extraMargin,
+          usableNeedles: safeUsable,
+          equalizeYarnCounts: true,
         });
         perBarThreadings = plan.threadings;
         perBarFilledCounts = plan.achievedFills;
         dynamicCollisions = plan.collisionReport.totalCollisions;
         wasCappedForOverlap = !plan.allHitTarget;
       } else {
+        let refExactCount: number | null = null;
         for (const id of targetBarIds) {
-          const arr = scaleThreadingProportionally(
+          let arr = scaleThreadingProportionally(
             existingThreadings[id],
             R0,
             r,
-            targetFilledByBar[id] ?? fRef,
+            fRef,
             adaptMode
           );
+          if (refExactCount === null) {
+            refExactCount = countExactYarnsForThreading(arr, safeUsable).exactYarnCount;
+          } else {
+            // Artan iğnelerde dahi aynı tel sayısını yakalayan en küçük dairesel kaymayı bul
+            let curCount = countExactYarnsForThreading(arr, safeUsable).exactYarnCount;
+            if (curCount !== refExactCount) {
+              let bestShiftArr = arr;
+              let bestDelta = Math.abs(curCount - refExactCount);
+              for (let s = 1; s < r; s++) {
+                const cand = circularShiftArray(arr, s);
+                const d = Math.abs(
+                  countExactYarnsForThreading(cand, safeUsable).exactYarnCount - refExactCount
+                );
+                if (d < bestDelta) {
+                  bestDelta = d;
+                  bestShiftArr = cand;
+                  if (d === 0) break;
+                }
+              }
+              arr = bestShiftArr;
+            }
+          }
           perBarThreadings[id] = arr;
           perBarFilledCounts[id] = arr.filter(Boolean).length;
         }
@@ -1303,7 +1404,14 @@ export function planProportionalTargetSuggestions(params: {
       const refAchieved = perBarFilledCounts[refId] ?? refArr.filter(Boolean).length;
       if (refAchieved <= 0) continue;
 
-      // İki/çok tarak arasındaki gerçek oran uyumunu ölç (1. öncelik!)
+      // Tüm seçili taraklar arasında birebir eşit tel sayısını ölç (1. öncelik!)
+      const perBarYarns = targetBarIds.map((id) =>
+        countExactYarnsForThreading(perBarThreadings[id] || refArr, safeUsable).exactYarnCount
+      );
+      const minBarYarn = Math.min(...perBarYarns);
+      const maxBarYarn = Math.max(...perBarYarns);
+      const yarnSpread = maxBarYarn - minBarYarn;
+
       let avgRatioError = 0;
       if (targetBarIds.length >= 2) {
         let sumErr = 0;
@@ -1311,14 +1419,11 @@ export function planProportionalTargetSuggestions(params: {
         for (const id of targetBarIds) {
           if (id === refId) continue;
           const achievedF = perBarFilledCounts[id] ?? 0;
-          const actualRatio = achievedF / Math.max(1, refAchieved);
-          const expectedRatio = targetRatioByBar[id];
-          sumErr += Math.abs(actualRatio - expectedRatio) / Math.max(0.01, expectedRatio);
+          sumErr += Math.abs(achievedF - refAchieved) / Math.max(1, refAchieved);
           pairCount++;
         }
         avgRatioError = pairCount > 0 ? sumErr / pairCount : 0;
       } else {
-        // Tek tarak seçiliyse orijinal rapor doluluk oranına ve tam katlı ölçeklemeye göre ölç
         const scaleFactor = r / R0;
         const fracErr = Math.abs(refAchieved / r - origRefFrac);
         const scaleSmoothness = Math.abs(origRefFill * scaleFactor - refAchieved) / Math.max(1, refAchieved);
@@ -1332,8 +1437,9 @@ export function planProportionalTargetSuggestions(params: {
       const telErrorPct = (absDiff / safeTarget) * 100;
       const ratioErrorPct = avgRatioError * 100;
 
-      // 1. Öncelik: Oran koruması + 0 çakışma; 2. Öncelik: Hedef Tele yakınlık
+      // 1. Öncelik: Tüm taraklarda birebir eşit tel sayısı + 0 çakışma; 2. Öncelik: Hedef Tele yakınlık
       const score =
+        yarnSpread * 1200 +
         ratioErrorPct * 24 +
         telErrorPct * 1.4 +
         (dynamicCollisions > 0 ? 500 : 0) +

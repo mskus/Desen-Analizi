@@ -334,8 +334,8 @@ export function buildTexMindFabricGeometries(
 } {
   const rows = Array.isArray(pattern.rows) && pattern.rows.length > 0 ? pattern.rows : [];
   const needleSpan = getPatternNeedleSpan(pattern);
-  const rx = Math.max(1, Math.min(3, Math.round(options.repeatX)));
-  const ry = Math.max(1, Math.min(6, Math.round(options.repeatY)));
+  const rx = Math.max(1, Math.min(4, Math.round(options.repeatX)));
+  const ry = Math.max(1, Math.min(8, Math.round(options.repeatY)));
   const pitchX = options.pitchX ?? 1.0;
   const pitchY = options.pitchY ?? 1.08;
   const zDepth = options.zDepthMultiplier ?? 1.0;

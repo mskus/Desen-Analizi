@@ -253,33 +253,33 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
   // Signed-in but awaiting approval / expired / suspended account state
   if (currentProfile && currentProfile.status !== 'active') {
     return (
-      <div className="min-h-[calc(100vh-4rem)] bg-[#070A12] flex items-center justify-center p-4 sm:p-6">
-        <div className="w-full max-w-lg bg-[#0F172A] border border-slate-800 rounded-xl p-6 sm:p-8 space-y-6">
+      <div className="min-h-[calc(100vh-4rem)] bg-[#151B26] flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-lg bg-[#1D2432] border border-[#324056] rounded-xl p-6 sm:p-8 space-y-6">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <div className="text-xs font-mono uppercase tracking-wider text-amber-400 font-semibold">
+              <div className="text-xs font-mono tracking-wider text-amber-300 font-semibold">
                 {currentProfile.status === 'pending'
-                  ? 'YETKİLENDİRME / ONAY BEKLENİYOR'
+                  ? 'Yetkilendirme / Onay Bekleniyor'
                   : currentProfile.status === 'expired'
-                  ? 'ABONELİK SÜRESİ DOLDU'
-                  : 'HESAP ASKIYA ALINDI'}
+                  ? 'Abonelik Süresi Doldu'
+                  : 'Hesap Askıya Alındı'}
               </div>
-              <h1 className="text-xl font-bold text-white mt-1">
+              <h1 className="text-xl font-bold text-[#F1F5F9] mt-1">
                 Hoş geldiniz, {currentProfile.displayName}
               </h1>
-              <p className="text-xs text-slate-400 mt-1 font-mono">{currentProfile.email}</p>
+              <p className="text-xs text-[#A7B7CC] mt-1 font-mono">{currentProfile.email}</p>
             </div>
             <button
               type="button"
               onClick={() => signOutAccount()}
-              className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-slate-700 hover:border-rose-700 text-slate-300 hover:text-rose-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-[#151B26] border border-[#324056] hover:border-rose-700 text-[#A7B7CC] hover:text-rose-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Çıkış</span>
             </button>
           </div>
 
-          <div className="bg-[#0B1120] border border-slate-800 rounded-lg p-4 text-sm text-slate-300 leading-relaxed space-y-2">
+          <div className="bg-[#151B26] border border-[#324056] rounded-lg p-4 text-sm text-[#A7B7CC] leading-relaxed space-y-2">
             {currentProfile.status === 'pending' && (
               <p>
                 Hesabınız başarıyla oluşturuldu ancak henüz aktif bir lisans veya yönetici yetkilendirmesi atanmamış. Fiyatlandırma sayfasından paket talebi oluşturabilir veya hemen 15 dakikalık demo ile CAD ekranlarını inceleyebilirsiniz.
@@ -296,13 +296,13 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
               </p>
             )}
             {!currentProfile.emailVerified && currentProfile.authProvider === 'password' && (
-              <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2 text-xs text-amber-300">
+              <div className="pt-2 border-t border-[#253042] flex items-center justify-between gap-2 text-xs text-amber-300">
                 <span>E-posta adresiniz henüz doğrulanmadı.</span>
                 <button
                   type="button"
                   onClick={handleResendVerify}
                   disabled={busy}
-                  className="text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
+                  className="text-[#98C1D9] hover:text-[#E0FBFC] font-semibold cursor-pointer"
                 >
                   Doğrulama Mailini Tekrar Gönder
                 </button>
@@ -311,12 +311,12 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
           </div>
 
           {errorMsg && (
-            <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-200 text-xs">
+            <div className="p-3 rounded-lg bg-rose-950/50 border border-rose-800/80 text-rose-200 text-xs">
               {errorMsg}
             </div>
           )}
           {successMsg && (
-            <div className="p-3 rounded-lg bg-emerald-950/60 border border-emerald-800 text-emerald-200 text-xs">
+            <div className="p-3 rounded-lg bg-emerald-950/50 border border-emerald-800/80 text-emerald-200 text-xs">
               {successMsg}
             </div>
           )}
@@ -325,7 +325,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
             <button
               type="button"
               onClick={() => onChangeMode('pricing')}
-              className="py-2.5 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              className="py-2.5 px-4 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#F1F5F9] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
               <span>Paket Seç / Talep Oluştur</span>
               <ArrowRight className="w-4 h-4" />
@@ -333,7 +333,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
             <button
               type="button"
               onClick={onStartDemo}
-              className="py-2.5 px-4 rounded-lg bg-[#0B1120] hover:bg-slate-800 border border-slate-700 text-slate-200 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              className="py-2.5 px-4 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               <span>15 Dk Demo Başlat</span>
@@ -345,26 +345,26 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
   }
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-[#070A12] py-10 px-4 sm:px-6 flex items-center justify-center">
+    <div className="min-h-[calc(100vh-4rem)] bg-[#151B26] py-10 px-4 sm:px-6 flex items-center justify-center">
       <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Left Auth Card */}
-        <div className="lg:col-span-7 bg-[#0F172A] border border-slate-800 rounded-xl p-6 sm:p-8 space-y-6">
-          <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-4">
+        <div className="lg:col-span-7 bg-[#1D2432] border border-[#324056] rounded-xl p-6 sm:p-8 space-y-6">
+          <div className="flex items-center justify-between gap-3 border-b border-[#253042] pb-4">
             <div>
-              <div className="text-xs font-mono uppercase tracking-[0.16em] text-sky-400 font-semibold">
-                GÜVENLİ KİMLİK DOĞRULAMA
+              <div className="text-xs font-mono tracking-[0.12em] text-[#98C1D9] font-semibold">
+                Güvenli Kimlik Doğrulama
               </div>
-              <h1 className="text-2xl font-bold text-white mt-1">
+              <h1 className="text-2xl font-bold text-[#F1F5F9] mt-1">
                 {mode === 'login' && 'WARPKNITT Üye & Yönetici Girişi'}
                 {mode === 'register' && 'Yeni Kurumsal Hesap Aç'}
                 {mode === 'reset' && 'Parola Sıfırlama'}
               </h1>
             </div>
-            <ShieldCheck className="w-6 h-6 text-emerald-400 shrink-0" />
+            <ShieldCheck className="w-6 h-6 text-[#98C1D9] shrink-0" />
           </div>
 
           {/* Mode Tabs */}
-          <div className="grid grid-cols-3 gap-1 bg-[#0B1120] border border-slate-800 p-1 rounded-lg text-xs font-semibold">
+          <div className="grid grid-cols-3 gap-1 bg-[#151B26] border border-[#324056] p-1 rounded-lg text-xs font-semibold">
             <button
               type="button"
               onClick={() => {
@@ -373,7 +373,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                 onChangeMode('login');
               }}
               className={`py-2 rounded-md transition-colors cursor-pointer ${
-                mode === 'login' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                mode === 'login' ? 'bg-[#3D5A80] text-[#E0FBFC]' : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
               }`}
             >
               Giriş Yap
@@ -386,7 +386,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                 onChangeMode('register');
               }}
               className={`py-2 rounded-md transition-colors cursor-pointer ${
-                mode === 'register' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                mode === 'register' ? 'bg-[#3D5A80] text-[#E0FBFC]' : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
               }`}
             >
               Hesap Aç
@@ -399,7 +399,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                 onChangeMode('reset');
               }}
               className={`py-2 rounded-md transition-colors cursor-pointer ${
-                mode === 'reset' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                mode === 'reset' ? 'bg-[#3D5A80] text-[#E0FBFC]' : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
               }`}
             >
               Şifre Sıfırla
@@ -407,7 +407,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
           </div>
 
           {noticeMessage && (
-            <div className="p-3.5 rounded-lg bg-amber-950/50 border border-amber-800/80 text-amber-200 text-xs flex items-start gap-2.5">
+            <div className="p-3.5 rounded-lg bg-amber-950/40 border border-amber-800/70 text-amber-200 text-xs flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <span>{noticeMessage}</span>
             </div>
@@ -422,11 +422,11 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
               />
 
               <div className="relative flex items-center justify-center">
-                <div className="border-t border-slate-800 w-full" />
-                <span className="bg-[#0F172A] px-3 text-[11px] font-mono text-slate-500 uppercase whitespace-nowrap">
+                <div className="border-t border-[#253042] w-full" />
+                <span className="bg-[#1D2432] px-3 text-[11px] font-mono text-[#7C90AA] whitespace-nowrap">
                   veya e-posta ile
                 </span>
-                <div className="border-t border-slate-800 w-full" />
+                <div className="border-t border-[#253042] w-full" />
               </div>
             </>
           )}
@@ -434,42 +434,42 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
           {mode === 'login' && (
             <form onSubmit={handleEmailLogin} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-[#A7B7CC] mb-1.5">
                   E-posta Adresi
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Mail className="w-4 h-4 text-[#7C90AA] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="adiniz@firma.com"
-                    className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none"
+                    className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg pl-10 pr-4 py-2.5 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-semibold text-slate-300">Parola</label>
+                  <label className="text-xs font-semibold text-[#A7B7CC]">Parola</label>
                   <button
                     type="button"
                     onClick={() => onChangeMode('reset')}
-                    className="text-xs text-sky-400 hover:text-sky-300 cursor-pointer"
+                    className="text-xs text-[#98C1D9] hover:text-[#E0FBFC] cursor-pointer"
                   >
                     Şifremi Unuttum
                   </button>
                 </div>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 text-[#7C90AA] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="password"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none"
+                    className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg pl-10 pr-4 py-2.5 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                   />
                 </div>
               </div>
@@ -477,7 +477,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full py-2.5 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 {busy && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>E-posta ile Giriş Yap</span>
@@ -489,33 +489,33 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
             <form onSubmit={handleRegister} className="space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-[#A7B7CC] mb-1">
                     Ad Soyad *
                   </label>
                   <div className="relative">
-                    <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <User className="w-4 h-4 text-[#7C90AA] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       required
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder="Ad Soyad"
-                      className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg pl-9 pr-3 py-2 text-sm text-white focus:outline-none"
+                      className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg pl-9 pr-3 py-2 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-[#A7B7CC] mb-1">
                     Firma / Atölye
                   </label>
                   <div className="relative">
-                    <Building2 className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Building2 className="w-4 h-4 text-[#7C90AA] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={company}
                       onChange={(e) => setCompany(e.target.value)}
                       placeholder="Firma adı"
-                      className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg pl-9 pr-3 py-2 text-sm text-white focus:outline-none"
+                      className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg pl-9 pr-3 py-2 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -523,33 +523,33 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-[#A7B7CC] mb-1">
                     E-posta Adresi *
                   </label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Mail className="w-4 h-4 text-[#7C90AA] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="email"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="adiniz@firma.com"
-                      className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg pl-9 pr-3 py-2 text-sm text-white focus:outline-none"
+                      className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg pl-9 pr-3 py-2 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-[#A7B7CC] mb-1">
                     Telefon
                   </label>
                   <div className="relative">
-                    <Phone className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Phone className="w-4 h-4 text-[#7C90AA] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="05XX XXX XX XX"
-                      className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg pl-9 pr-3 py-2 text-sm text-white focus:outline-none"
+                      className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg pl-9 pr-3 py-2 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -557,7 +557,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-[#A7B7CC] mb-1">
                     Parola (en az 8 karakter) *
                   </label>
                   <input
@@ -567,24 +567,24 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="En az 8 karakter"
-                    className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg px-3 py-2 text-sm text-white focus:outline-none"
+                    className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3 py-2 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                   />
                   {password.length > 0 && (
                     <div className="mt-1.5 flex items-center gap-2">
-                      <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                      <div className="flex-1 h-1.5 bg-[#293241] rounded-full overflow-hidden">
                         <div
                           className={`h-full transition-all ${pwdStrength.color}`}
                           style={{ width: `${Math.max(25, pwdStrength.score * 25)}%` }}
                         />
                       </div>
-                      <span className="text-[11px] font-mono text-slate-400">
+                      <span className="text-[11px] font-mono text-[#A7B7CC]">
                         {pwdStrength.label}
                       </span>
                     </div>
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-[#A7B7CC] mb-1">
                     Parola Tekrar *
                   </label>
                   <input
@@ -594,7 +594,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Parolayı tekrarlayın"
-                    className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg px-3 py-2 text-sm text-white focus:outline-none"
+                    className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3 py-2 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                   />
                 </div>
               </div>
@@ -602,7 +602,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full py-2.5 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 {busy && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>Hesabı Oluştur ve Doğrulama Maili Gönder</span>
@@ -612,29 +612,29 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
 
           {mode === 'reset' && (
             <form onSubmit={handlePasswordReset} className="space-y-4">
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-[#A7B7CC] leading-relaxed">
                 Kayıtlı e-posta adresinizi girin; güvenli parola yenileme bağlantısını adresinize iletelim.
               </p>
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-[#A7B7CC] mb-1.5">
                   E-posta Adresi
                 </label>
                 <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <KeyRound className="w-4 h-4 text-[#7C90AA] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="adiniz@firma.com"
-                    className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none"
+                    className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg pl-10 pr-4 py-2.5 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                   />
                 </div>
               </div>
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full py-2.5 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] disabled:opacity-60 text-[#F1F5F9] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 {busy && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>Parola Sıfırlama Bağlantısı Gönder</span>
@@ -643,14 +643,14 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
           )}
 
           {errorMsg && (
-            <div className="p-3.5 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-200 text-xs flex items-start gap-2.5">
+            <div className="p-3.5 rounded-lg bg-rose-950/50 border border-rose-800/80 text-rose-200 text-xs flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {successMsg && (
-            <div className="p-3.5 rounded-lg bg-emerald-950/60 border border-emerald-800 text-emerald-200 text-xs flex items-start gap-2.5">
+            <div className="p-3.5 rounded-lg bg-emerald-950/50 border border-emerald-800/80 text-emerald-200 text-xs flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>{successMsg}</span>
             </div>
@@ -659,36 +659,32 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
 
         {/* Right Info / Demo / Security Panel */}
         <div className="lg:col-span-5 flex flex-col justify-between gap-5">
-          <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-6 space-y-4">
-            <div className="text-xs font-mono uppercase tracking-[0.16em] text-emerald-400 font-semibold">
-              GÜVENLİ ROL TABANLI ERİŞİM
+          <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-6 space-y-4">
+            <div className="text-xs font-mono tracking-[0.12em] text-[#98C1D9] font-semibold">
+              Güvenli Rol Tabanlı Erişim
             </div>
-            <h2 className="text-lg font-bold text-white">
+            <h2 className="text-lg font-bold text-[#F1F5F9]">
               Paylaşımlı Şifre Yerine Bireysel Yetkilendirme
             </h2>
-            <ul className="space-y-2.5 text-xs text-slate-300 leading-relaxed">
+            <ul className="space-y-2.5 text-xs text-[#A7B7CC] leading-relaxed">
               <li>• Yönetici ve ekip üyeleri kendi doğrulanmış Google veya E-posta hesaplarıyla giriş yapar.</li>
               <li>• Yönetici tarafından davet edilen e-postalar kayıt anında tanımlı rol ve paketle otomatik açılır.</li>
               <li>• Tüm desenler, makine profilleri ve denetim kayıtları veritabanı rol kurallarıyla korunur.</li>
             </ul>
           </div>
 
-          <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-6 space-y-4">
-            <div className="text-xs font-mono uppercase tracking-[0.16em] text-amber-400 font-semibold">
-              HESAP OLUŞTURMADAN İNCELE
+          <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-6 space-y-4">
+            <div className="text-xs font-mono tracking-[0.12em] text-[#EE6C4D] font-semibold">
+              E-posta Doğrulamalı 15 Dk Demo
             </div>
-            <h2 className="text-lg font-bold text-white">15 Dakikalık Canlı CAD Demosu</h2>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              GPU destekli 2D simülasyon, 3D kumaş görünümü ve 3D GB1–GB6 tarak kinematiğini hemen tarayıcınızda test edin.
+            <h2 className="text-lg font-bold text-[#F1F5F9]">15 Dakikalık Canlı CAD Demosu</h2>
+            <p className="text-xs text-[#A7B7CC] leading-relaxed">
+              15 dakikalık demo erişimi yalnızca e-posta veya Google hesabıyla giriş yapan kullanıcılara açıktır. Giriş yaptığınızda kaydettiğiniz ayarlar hesabınızda saklanır ve sunucu saatiyle güvenli demo süreniz başlar.
             </p>
-            <button
-              type="button"
-              onClick={onStartDemo}
-              className="w-full py-2.5 px-4 rounded-lg bg-[#0B1120] hover:bg-slate-800 border border-slate-700 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Play className="w-3.5 h-3.5 fill-current text-sky-400" />
-              <span>15 Dk Demoyu Başlat</span>
-            </button>
+            <div className="flex items-center gap-2 text-[11px] text-[#E0FBFC] bg-[#151B26] border border-[#3D5A80]/70 rounded-lg px-3 py-2.5">
+              <ShieldCheck className="w-4 h-4 text-[#98C1D9] shrink-0" />
+              <span>Misafir erişimi kapalıdır — demo için soldan giriş yapın veya ücretsiz hesap açın.</span>
+            </div>
           </div>
         </div>
       </div>

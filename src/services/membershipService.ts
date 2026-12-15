@@ -24,8 +24,7 @@ import {
 import { getDefaultPermissionsForRole, normalizeInviteId } from './authService';
 
 export const DEMO_DURATION_MS = 15 * 60 * 1000;
-const DEMO_LOCAL_KEY = 'warpknitt_demo_session_v1';
-const DEMO_CLIENT_KEY = 'warpknitt_demo_client_id';
+const DEMO_LOCAL_KEY = 'warpknitt_demo_session_v2';
 
 export const DEFAULT_PRICING_CATALOG: PricingCatalog = {
   tiers: [
@@ -104,19 +103,29 @@ export const DEFAULT_PRICING_CATALOG: PricingCatalog = {
   updatedAt: new Date().toISOString(),
 };
 
-export function getOrCreateDemoClientId(): string {
-  try {
-    const existing = localStorage.getItem(DEMO_CLIENT_KEY) || localStorage.getItem('warpknitt_client_id');
-    if (existing && /^[a-zA-Z0-9_-]{6,120}$/.test(existing)) {
-      localStorage.setItem(DEMO_CLIENT_KEY, existing);
-      return existing;
-    }
-    const created = `demo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-    localStorage.setItem(DEMO_CLIENT_KEY, created);
-    return created;
-  } catch {
-    return `demo_mem_${Date.now().toString(36)}`;
-  }
+export interface DemoAuthUser {
+  uid: string;
+  email: string;
+}
+
+interface ServerDemoResponse {
+  session: {
+    uid: string;
+    email: string;
+    clientId: string;
+    startedAtMs: number;
+    expiresAtMs: number;
+    serverSignature?: string;
+  } | null;
+  serverNowMs: number;
+  remainingMs: number;
+  isExpired: boolean;
+  requiresAuth?: boolean;
+  error?: string;
+}
+
+function getDemoLocalStorageKey(uid: string): string {
+  return `${DEMO_LOCAL_KEY}_${uid}`;
 }
 
 async function fetchAuthoritativeNowMs(): Promise<number> {
@@ -134,87 +143,170 @@ async function fetchAuthoritativeNowMs(): Promise<number> {
   return Date.now();
 }
 
-export async function getExistingDemoSession(): Promise<{ session: DemoSession | null; serverNowMs: number }> {
-  const clientId = getOrCreateDemoClientId();
+async function callServerDemoEndpoint(params: {
+  uid: string;
+  email: string;
+  mode: 'check' | 'start';
+  existing?: DemoSession | null;
+}): Promise<ServerDemoResponse | null> {
+  try {
+    const res = await fetch('/api/demo/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        uid: params.uid,
+        email: params.email,
+        mode: params.mode,
+        existingStartedAtMs: params.existing?.startedAtMs,
+        existingExpiresAtMs: params.existing?.expiresAtMs,
+        existingSignature: params.existing?.serverSignature,
+      }),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as ServerDemoResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function getExistingDemoSession(
+  authUser: DemoAuthUser | null
+): Promise<{ session: DemoSession | null; serverNowMs: number; requiresAuth: boolean }> {
   const serverNowMs = await fetchAuthoritativeNowMs();
+
+  if (!authUser || !authUser.uid || !authUser.email) {
+    return { session: null, serverNowMs, requiresAuth: true };
+  }
+
+  const uid = authUser.uid;
+  const email = authUser.email.trim().toLowerCase();
+
+  let cloudSession: DemoSession | null = null;
+  try {
+    const snap = await getDoc(doc(db, 'demo_sessions', uid));
+    if (snap.exists()) {
+      cloudSession = snap.data() as DemoSession;
+    }
+  } catch {
+    // Ignore read error when offline
+  }
 
   let localSession: DemoSession | null = null;
   try {
-    const raw = localStorage.getItem(DEMO_LOCAL_KEY);
+    const raw = localStorage.getItem(getDemoLocalStorageKey(uid));
     if (raw) {
-      localSession = JSON.parse(raw) as DemoSession;
+      const parsed = JSON.parse(raw) as DemoSession;
+      if (parsed && parsed.uid === uid) {
+        localSession = parsed;
+      }
     }
   } catch {
     localSession = null;
   }
 
-  try {
-    const snap = await getDoc(doc(db, 'demo_sessions', clientId));
-    if (snap.exists()) {
-      const cloudSession = snap.data() as DemoSession;
+  const candidate = cloudSession || localSession;
+  const serverResp = await callServerDemoEndpoint({
+    uid,
+    email,
+    mode: 'check',
+    existing: candidate,
+  });
+
+  if (serverResp) {
+    if (serverResp.session) {
+      const merged: DemoSession = {
+        uid,
+        email,
+        clientId: uid,
+        startedAtMs: serverResp.session.startedAtMs,
+        expiresAtMs: serverResp.session.expiresAtMs,
+        lastSeenAt: candidate?.lastSeenAt || new Date(serverResp.serverNowMs).toISOString(),
+        userAgent: candidate?.userAgent || '',
+        gpuRenderer: candidate?.gpuRenderer || '',
+        serverSignature: serverResp.session.serverSignature,
+      };
       try {
-        localStorage.setItem(DEMO_LOCAL_KEY, JSON.stringify(cloudSession));
+        localStorage.setItem(getDemoLocalStorageKey(uid), JSON.stringify(merged));
       } catch {
-        // Ignore storage quota
+        // Ignore quota errors
       }
-      return { session: cloudSession, serverNowMs };
+      return { session: merged, serverNowMs: serverResp.serverNowMs, requiresAuth: false };
     }
-  } catch {
-    // Fallback to local cache
+    return { session: null, serverNowMs: serverResp.serverNowMs, requiresAuth: false };
   }
 
-  return { session: localSession, serverNowMs };
+  return { session: candidate, serverNowMs, requiresAuth: false };
 }
 
-export async function startOrResumeDemoSession(gpuRenderer?: string): Promise<{
-  session: DemoSession;
+export async function startOrResumeDemoSession(
+  authUser: DemoAuthUser | null,
+  gpuRenderer?: string
+): Promise<{
+  session: DemoSession | null;
   serverNowMs: number;
   isExpired: boolean;
+  requiresAuth: boolean;
 }> {
-  const clientId = getOrCreateDemoClientId();
-  const { session: existing, serverNowMs } = await getExistingDemoSession();
-
-  if (existing) {
-    const updated: DemoSession = {
-      ...existing,
-      lastSeenAt: new Date(serverNowMs).toISOString(),
-    };
-    try {
-      await updateDoc(doc(db, 'demo_sessions', clientId), {
-        lastSeenAt: updated.lastSeenAt,
-      });
-    } catch {
-      // Ignore if offline
-    }
-    return {
-      session: updated,
-      serverNowMs,
-      isExpired: serverNowMs >= existing.expiresAtMs,
-    };
+  if (!authUser || !authUser.uid || !authUser.email) {
+    const serverNowMs = await fetchAuthoritativeNowMs();
+    return { session: null, serverNowMs, isExpired: false, requiresAuth: true };
   }
 
-  const created: DemoSession = {
-    clientId,
-    startedAtMs: serverNowMs,
-    expiresAtMs: serverNowMs + DEMO_DURATION_MS,
+  const uid = authUser.uid;
+  const email = authUser.email.trim().toLowerCase();
+  const { session: existing } = await getExistingDemoSession(authUser);
+
+  const serverResp = await callServerDemoEndpoint({
+    uid,
+    email,
+    mode: 'start',
+    existing,
+  });
+
+  const serverNowMs = serverResp?.serverNowMs ?? (await fetchAuthoritativeNowMs());
+
+  const authoritativeStart =
+    serverResp?.session?.startedAtMs ?? existing?.startedAtMs ?? serverNowMs;
+  const authoritativeExpiry =
+    serverResp?.session?.expiresAtMs ??
+    existing?.expiresAtMs ??
+    authoritativeStart + DEMO_DURATION_MS;
+  const signature = serverResp?.session?.serverSignature ?? existing?.serverSignature ?? '';
+
+  const sessionObj: DemoSession = {
+    uid,
+    email,
+    clientId: uid,
+    startedAtMs: authoritativeStart,
+    expiresAtMs: Math.min(authoritativeExpiry, authoritativeStart + DEMO_DURATION_MS),
     lastSeenAt: new Date(serverNowMs).toISOString(),
     userAgent: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 180) : '',
-    gpuRenderer: gpuRenderer?.slice(0, 120) || '',
+    gpuRenderer: (gpuRenderer || existing?.gpuRenderer || '').slice(0, 120),
+    serverSignature: signature,
   };
 
   try {
-    localStorage.setItem(DEMO_LOCAL_KEY, JSON.stringify(created));
+    localStorage.setItem(getDemoLocalStorageKey(uid), JSON.stringify(sessionObj));
   } catch {
-    // Ignore storage errors
+    // Ignore storage quota
   }
 
   try {
-    await setDoc(doc(db, 'demo_sessions', clientId), created);
+    const existingSnap = await getDoc(doc(db, 'demo_sessions', uid));
+    if (existingSnap.exists()) {
+      await updateDoc(doc(db, 'demo_sessions', uid), {
+        lastSeenAt: sessionObj.lastSeenAt,
+        gpuRenderer: sessionObj.gpuRenderer || '',
+      });
+    } else {
+      await setDoc(doc(db, 'demo_sessions', uid), sessionObj);
+    }
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `demo_sessions/${clientId}`);
+    handleFirestoreError(err, OperationType.WRITE, `demo_sessions/${uid}`);
   }
 
-  return { session: created, serverNowMs, isExpired: false };
+  const isExpired = serverNowMs >= sessionObj.expiresAtMs;
+  return { session: sessionObj, serverNowMs, isExpired, requiresAuth: false };
 }
 
 export function subscribeToPricingCatalog(callback: (catalog: PricingCatalog) => void): () => void {

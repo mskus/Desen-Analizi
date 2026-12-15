@@ -19,7 +19,10 @@ import {
   ArrowDownUp,
   Edit3,
   StickyNote,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
+import { StudioPageHeader } from './ui/StudioPrimitives';
 import {
   ALL_GB_IDS,
   ALL_DOUBLE_MODES,
@@ -156,6 +159,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
     selectedCourse: number | null;
   };
 
+  const [showStitchConfig, setShowStitchConfig] = useState<boolean>(true);
   const [undoStack, setUndoStack] = useState<TableUndoSnapshot[]>([]);
   const preEditSnapshotRef = useRef<TableUndoSnapshot | null>(null);
   const lastLoadedPatternIdRef = useRef<string>(pattern.id);
@@ -900,373 +904,397 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
   }, [rows, selectedCourse, activeSelectedRow]);
 
   return (
-    <div className="w-full max-w-[1600px] mx-auto px-1.5 sm:px-3 py-2 sm:py-3 space-y-2.5 sm:space-y-3 font-sans">
-      {/* Compact Header */}
-      <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-0.5">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <h1 className="text-base sm:text-lg font-bold text-white tracking-tight">
-              Desen Tablosu
-            </h1>
-            <span className="text-xs text-slate-400 font-mono tabular-nums">
-              {displayCourseCount}K · {finalExpandedRows.length} Adım · Maks {maxTelCount.toLocaleString('tr-TR')} Tel · {difficultyInfo.shortLabel}
-              {totalSkipCount > 0 ? ` · ${totalSkipCount} Atlama` : ''}
-            </span>
+    <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-5 py-4 space-y-3.5 font-sans">
+      <StudioPageHeader
+        title="Desen Tablosu & Rack Tansiyon"
+        subtitle="4 adımlı makine zinciri, ilmek yapısı, may sıklığı ve rapor notları."
+        meta={
+          <span className="text-xs text-[#A7B7CC] font-mono tabular-nums">
+            {displayCourseCount}K · {finalExpandedRows.length} Adım · Maks {maxTelCount.toLocaleString('tr-TR')} Tel · {difficultyInfo.shortLabel}
+            {totalSkipCount > 0 ? ` · ${totalSkipCount} Atlama` : ''}
+          </span>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowAllBars((prev) => !prev)}
+              className="h-9 sm:h-8 px-2.5 bg-[#293241] hover:bg-[#323E52] text-[#F1F5F9] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5 text-[#98C1D9]" />
+              <span>{showAllBars ? 'Tüm Taraklar' : 'Aktif Taraklar'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyTable}
+              className="h-9 sm:h-8 px-2.5 bg-[#293241] hover:bg-[#323E52] text-[#F1F5F9] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5 text-[#98C1D9]" />
+              <span>Kopyala</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="h-9 sm:h-8 px-3 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>CSV İndir</span>
+            </button>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setShowAllBars((prev) => !prev)}
-            className="h-9 sm:h-8 px-2.5 bg-[#111827] hover:bg-slate-800 text-slate-200 border border-slate-700 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
-          >
-            <Layers className="w-3.5 h-3.5 text-blue-400" />
-            <span>{showAllBars ? 'Tüm Taraklar' : 'Aktif Taraklar'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCopyTable}
-            className="h-9 sm:h-8 px-2.5 bg-[#111827] hover:bg-slate-800 text-slate-200 border border-slate-700 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
-          >
-            <Copy className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Kopyala</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="h-9 sm:h-8 px-3 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>CSV</span>
-          </button>
-        </div>
-      </section>
+        }
+      />
 
       {copyStatus && (
-        <div className="bg-emerald-950/90 border border-emerald-700 text-emerald-100 px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2">
-          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2">
+          <Check className="w-4 h-4 text-[#98C1D9] shrink-0" />
           <span>{copyStatus}</span>
         </div>
       )}
 
-      {/* Stitch Structure Configuration Strip (Without mutating pattern) */}
-      <section className="bg-[#111827] border border-slate-800 rounded-xl p-2.5 sm:p-3 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800 text-xs">
+      {/* Stitch Structure Configuration Strip (Collapsible without mutating pattern) */}
+      <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-3 space-y-2.5">
+        <div className={`flex flex-wrap items-center justify-between gap-2 text-xs ${showStitchConfig ? 'pb-2.5 border-b border-[#253042]' : ''}`}>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-bold text-slate-200">Tarak İlmek Yapısı Seçimi:</span>
             <button
               type="button"
-              onClick={() => setBarModes({ ...DEFAULT_HRD6_MODES })}
-              className="px-2 py-1 bg-blue-950/70 hover:bg-blue-900/70 text-blue-200 border border-blue-800 rounded text-[11px] font-semibold cursor-pointer transition-colors"
+              onClick={() => setShowStitchConfig((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 font-bold text-[#F1F5F9] hover:text-[#E0FBFC] cursor-pointer"
             >
-              HRD6-EL Karma (Ön/Arka/Çift)
+              {showStitchConfig ? (
+                <ChevronUp className="w-4 h-4 text-[#98C1D9]" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-[#98C1D9]" />
+              )}
+              <span>Tarak İlmek Yapısı &amp; Atlama Ayarları</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setBarModes({ ...ALL_DOUBLE_MODES })}
-              className="px-2 py-1 bg-[#0B0F17] hover:bg-slate-800 text-slate-300 border border-slate-700 rounded text-[11px] font-semibold cursor-pointer transition-colors"
-            >
-              Tümü Çift Ray İlmek
-            </button>
+            {showStitchConfig && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setBarModes({ ...DEFAULT_HRD6_MODES })}
+                  className="px-2.5 py-1 bg-[#3D5A80]/30 hover:bg-[#3D5A80]/50 text-[#E0FBFC] border border-[#3D5A80] rounded-md text-[11px] font-semibold cursor-pointer transition-colors"
+                >
+                  HRD6-EL Karma (Ön/Arka/Çift)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBarModes({ ...ALL_DOUBLE_MODES })}
+                  className="px-2.5 py-1 bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-white border border-[#324056] rounded-md text-[11px] font-semibold cursor-pointer transition-colors"
+                >
+                  Tümü Çift Ray İlmek
+                </button>
+              </>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Shared Tarak Selector for Atlama (Skip) & Düşüş */}
-            <div className="flex flex-wrap items-center gap-1 bg-[#0B0F17] px-1.5 py-0.5 rounded border border-slate-800">
-              <span className="text-[10px] text-slate-400 font-semibold mr-0.5">Tarak:</span>
-              <button
-                type="button"
-                onClick={() => setSelectedDescendingTarget('ALL')}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition-colors ${
-                  selectedDescendingTarget === 'ALL'
-                    ? 'bg-sky-700 text-white border-sky-500'
-                    : 'bg-[#111827] text-slate-400 border-slate-700 hover:text-white'
-                }`}
-              >
-                Tümü
-              </button>
-              {displayBars.map((gbId) => {
-                const isSelectedTarget = selectedDescendingTarget === gbId;
-                const gbColor = pattern.guideBars[gbId]?.color || '#38bdf8';
-                return (
-                  <button
-                    key={gbId}
-                    type="button"
-                    onClick={() => setSelectedDescendingTarget(gbId)}
-                    title={`Atlama (Skip) ve Düşüş yönü değişimi için ${gbId} tarağını seç`}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
-                      isSelectedTarget
-                        ? 'bg-cyan-800 text-white border-cyan-400'
-                        : 'bg-[#111827] text-slate-400 border-slate-700 hover:text-white'
-                    }`}
-                    style={
-                      !isSelectedTarget
-                        ? { borderBottomColor: gbColor, borderBottomWidth: '2px' }
-                        : undefined
-                    }
-                  >
-                    {gbId}
-                  </button>
-                );
-              })}
-            </div>
-
-            {(() => {
-              const targetBars =
-                selectedDescendingTarget === 'ALL' ? displayBars : [selectedDescendingTarget];
-              const firstSkip = skipBehaviors[targetBars[0]];
-              const allSameSkip = targetBars.every((id) => skipBehaviors[id] === firstSkip);
-              const targetLabel =
-                selectedDescendingTarget === 'ALL' ? 'Tümü' : selectedDescendingTarget;
-
-              return (
-                <div className="flex flex-wrap items-center gap-1 bg-[#0B0F17] px-2 py-1 rounded border border-slate-800">
-                  <span className="text-[11px] text-amber-300 font-semibold mr-1">
-                    Atlama (Skip){selectedDescendingTarget !== 'ALL' ? ` · ${targetLabel}` : ''}:
-                  </span>
-                  {[
-                    { id: 'front_skip' as const, label: 'Ön Atla (a·a·a·b)', title: `${targetLabel} için ön iğne rayını atlar, arka rayda ilmek bağlar (0,0,0,1 / 1,1,1,0)` },
-                    { id: 'back_skip' as const, label: 'Arka Atla (a·b·b·b)', title: `${targetLabel} için ön rayda ilmek yapar, arka rayı atlar` },
-                    { id: 'full_skip' as const, label: 'Tam Atla (N·N·N·N)', title: `${targetLabel} için her iki rayda da ilmek yapmadan düz geçer` },
-                  ].map((opt) => {
-                    const isActiveSkip = allSameSkip && firstSkip === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setSkipBehaviors((prev) => {
-                            const updated = { ...prev };
-                            if (selectedDescendingTarget === 'ALL') {
-                              ALL_GB_IDS.forEach((id) => {
-                                updated[id] = opt.id;
-                              });
-                            } else {
-                              updated[selectedDescendingTarget] = opt.id;
-                            }
-                            return updated;
-                          });
-                        }}
-                        title={opt.title}
-                        className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
-                          isActiveSkip
-                            ? 'bg-amber-600 text-white border-amber-500'
-                            : 'bg-[#111827] text-slate-400 border-slate-700 hover:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                  {!allSameSkip && (
-                    <span className="text-[10px] font-semibold text-amber-400/90 px-1">
-                      (Karma)
-                    </span>
-                  )}
-                </div>
-              );
-            })()}
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-slate-400 font-semibold">İlmek Adımı:</span>
-              {[1, 2].map((w) => (
+          {!showStitchConfig ? (
+            <button
+              type="button"
+              onClick={() => setShowStitchConfig(true)}
+              className="text-xs text-[#98C1D9] hover:text-[#E0FBFC] font-medium cursor-pointer"
+            >
+              Ayarları Aç
+            </button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Shared Tarak Selector for Atlama (Skip) & Düşüş */}
+              <div className="flex flex-wrap items-center gap-1 bg-[#151B26] px-2 py-0.5 rounded-md border border-[#324056]">
+                <span className="text-[11px] text-[#A7B7CC] font-medium mr-0.5">Tarak:</span>
                 <button
-                  key={w}
                   type="button"
-                  onClick={() => setLoopWidth(w)}
-                  className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
-                    loopWidth === w
-                      ? 'bg-blue-600 text-white border-blue-500'
-                      : 'bg-[#0B0F17] text-slate-400 border-slate-700 hover:text-white'
+                  onClick={() => setSelectedDescendingTarget('ALL')}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition-colors ${
+                    selectedDescendingTarget === 'ALL'
+                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+                      : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056] hover:text-white'
                   }`}
                 >
-                  +{w} İğne
+                  Tümü
                 </button>
-              ))}
+                {displayBars.map((gbId) => {
+                  const isSelectedTarget = selectedDescendingTarget === gbId;
+                  const gbColor = pattern.guideBars[gbId]?.color || '#98C1D9';
+                  return (
+                    <button
+                      key={gbId}
+                      type="button"
+                      onClick={() => setSelectedDescendingTarget(gbId)}
+                      title={`Atlama (Skip) ve Düşüş yönü değişimi için ${gbId} tarağını seç`}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
+                        isSelectedTarget
+                          ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]'
+                          : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056] hover:text-white'
+                      }`}
+                      style={
+                        !isSelectedTarget
+                          ? { borderBottomColor: gbColor, borderBottomWidth: '2px' }
+                          : undefined
+                      }
+                    >
+                      {gbId}
+                    </button>
+                  );
+                })}
+              </div>
 
               {(() => {
                 const targetBars =
                   selectedDescendingTarget === 'ALL' ? displayBars : [selectedDescendingTarget];
-                const firstMode = descendingStartModes[targetBars[0]];
-                const allSame = targetBars.every((id) => descendingStartModes[id] === firstMode);
-                const nextMode: DescendingStartMode = allSame
-                  ? getNextDescendingMode(firstMode)
-                  : 'smooth_chain';
+                const firstSkip = skipBehaviors[targetBars[0]];
+                const allSameSkip = targetBars.every((id) => skipBehaviors[id] === firstSkip);
                 const targetLabel =
                   selectedDescendingTarget === 'ALL' ? 'Tümü' : selectedDescendingTarget;
-                const modeLabel = allSame ? DESC_MODE_LABELS[firstMode] : 'Düşüş: Karma';
-
-                const btnColors = !allSame
-                  ? 'bg-amber-950/80 text-amber-200 border-amber-700 hover:bg-amber-900/80'
-                  : firstMode === 'smooth_chain'
-                  ? 'bg-emerald-950/80 text-emerald-200 border-emerald-700 hover:bg-emerald-900/80'
-                  : firstMode === 'low_first'
-                  ? 'bg-cyan-950/80 text-cyan-200 border-cyan-700 hover:bg-cyan-900/80'
-                  : 'bg-indigo-950/80 text-indigo-200 border-indigo-700 hover:bg-indigo-900/80';
 
                 return (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDescendingStartModes((prev) => {
-                        const updated = { ...prev };
-                        if (selectedDescendingTarget === 'ALL') {
-                          ALL_GB_IDS.forEach((id) => {
-                            updated[id] = nextMode;
-                          });
-                        } else {
-                          updated[selectedDescendingTarget] = nextMode;
-                        }
-                        return updated;
-                      });
-                    }}
-                    title={`${targetLabel} için tüm kurslarda geçiş/düşüş yönünü değiştir (Zincir ±1 / Düşükten / Yüksekten)`}
-                    className={`px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer transition-colors flex items-center gap-1 ${btnColors}`}
-                  >
-                    <ArrowDownUp className="w-3 h-3 shrink-0" />
-                    <span>
-                      {selectedDescendingTarget !== 'ALL' ? `${selectedDescendingTarget} ` : ''}
-                      {modeLabel}
+                  <div className="flex flex-wrap items-center gap-1 bg-[#151B26] px-2 py-1 rounded-md border border-[#324056]">
+                    <span className="text-[11px] text-amber-300 font-semibold mr-1">
+                      Atlama (Skip){selectedDescendingTarget !== 'ALL' ? ` · ${targetLabel}` : ''}:
                     </span>
-                  </button>
+                    {[
+                      { id: 'front_skip' as const, label: 'Ön Atla (a·a·a·b)', title: `${targetLabel} için ön iğne rayını atlar, arka rayda ilmek bağlar (0,0,0,1 / 1,1,1,0)` },
+                      { id: 'back_skip' as const, label: 'Arka Atla (a·b·b·b)', title: `${targetLabel} için ön rayda ilmek yapar, arka rayı atlar` },
+                      { id: 'full_skip' as const, label: 'Tam Atla (N·N·N·N)', title: `${targetLabel} için her iki rayda da ilmek yapmadan düz geçer` },
+                    ].map((opt) => {
+                      const isActiveSkip = allSameSkip && firstSkip === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setSkipBehaviors((prev) => {
+                              const updated = { ...prev };
+                              if (selectedDescendingTarget === 'ALL') {
+                                ALL_GB_IDS.forEach((id) => {
+                                  updated[id] = opt.id;
+                                });
+                              } else {
+                                updated[selectedDescendingTarget] = opt.id;
+                              }
+                              return updated;
+                            });
+                          }}
+                          title={opt.title}
+                          className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
+                            isActiveSkip
+                              ? 'bg-[#EE6C4D] text-white border-[#EE6C4D]'
+                              : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056] hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                    {!allSameSkip && (
+                      <span className="text-[10px] font-semibold text-amber-300 px-1">
+                        (Karma)
+                      </span>
+                    )}
+                  </div>
                 );
               })()}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setBarModes({ ...DEFAULT_HRD6_MODES });
-                  setSkipBehaviors({ ...DEFAULT_SKIP_BEHAVIORS });
-                  setLoopWidth(1);
-                  setDescendingStartModes({ ...DEFAULT_DESCENDING_MODES });
-                  setSelectedDescendingTarget('ALL');
-                }}
-                className="p-1 bg-[#0B0F17] hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-700 rounded cursor-pointer"
-                title="Varsayılana Sıfırla"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-[#A7B7CC] font-medium">İlmek Adımı:</span>
+                {[1, 2].map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => setLoopWidth(w)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
+                      loopWidth === w
+                        ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+                        : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
+                    }`}
+                  >
+                    +{w} İğne
+                  </button>
+                ))}
+
+                {(() => {
+                  const targetBars =
+                    selectedDescendingTarget === 'ALL' ? displayBars : [selectedDescendingTarget];
+                  const firstMode = descendingStartModes[targetBars[0]];
+                  const allSame = targetBars.every((id) => descendingStartModes[id] === firstMode);
+                  const nextMode: DescendingStartMode = allSame
+                    ? getNextDescendingMode(firstMode)
+                    : 'smooth_chain';
+                  const targetLabel =
+                    selectedDescendingTarget === 'ALL' ? 'Tümü' : selectedDescendingTarget;
+                  const modeLabel = allSame ? DESC_MODE_LABELS[firstMode] : 'Düşüş: Karma';
+
+                  const btnColors = !allSame
+                    ? 'bg-amber-950/80 text-amber-200 border-amber-700 hover:bg-amber-900/80'
+                    : firstMode === 'smooth_chain'
+                    ? 'bg-emerald-950/80 text-emerald-200 border-emerald-700 hover:bg-emerald-900/80'
+                    : firstMode === 'low_first'
+                    ? 'bg-[#3D5A80]/40 text-[#E0FBFC] border-[#98C1D9]/60 hover:bg-[#3D5A80]/60'
+                    : 'bg-[#293241] text-[#E0FBFC] border-[#324056] hover:bg-[#323E52]';
+
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDescendingStartModes((prev) => {
+                          const updated = { ...prev };
+                          if (selectedDescendingTarget === 'ALL') {
+                            ALL_GB_IDS.forEach((id) => {
+                              updated[id] = nextMode;
+                            });
+                          } else {
+                            updated[selectedDescendingTarget] = nextMode;
+                          }
+                          return updated;
+                        });
+                      }}
+                      title={`${targetLabel} için tüm kurslarda geçiş/düşüş yönünü değiştir (Zincir ±1 / Düşükten / Yüksekten)`}
+                      className={`px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer transition-colors flex items-center gap-1 ${btnColors}`}
+                    >
+                      <ArrowDownUp className="w-3 h-3 shrink-0" />
+                      <span>
+                        {selectedDescendingTarget !== 'ALL' ? `${selectedDescendingTarget} ` : ''}
+                        {modeLabel}
+                      </span>
+                    </button>
+                  );
+                })()}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBarModes({ ...DEFAULT_HRD6_MODES });
+                    setSkipBehaviors({ ...DEFAULT_SKIP_BEHAVIORS });
+                    setLoopWidth(1);
+                    setDescendingStartModes({ ...DEFAULT_DESCENDING_MODES });
+                    setSelectedDescendingTarget('ALL');
+                  }}
+                  className="p-1 bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-white border border-[#324056] rounded cursor-pointer"
+                  title="Varsayılana Sıfırla"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Per-Bar Mode Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-          {displayBars.map((gbId) => {
-            const gb = pattern.guideBars[gbId];
-            const gbColor = gb?.color || '#3b82f6';
-            const currentMode = barModes[gbId];
-            const currentDescMode = descendingStartModes[gbId];
-            const currentSkipMode = skipBehaviors[gbId];
-            const isActive = gb?.active ?? true;
+        {showStitchConfig && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            {displayBars.map((gbId) => {
+              const gb = pattern.guideBars[gbId];
+              const gbColor = gb?.color || '#3D5A80';
+              const currentMode = barModes[gbId];
+              const currentDescMode = descendingStartModes[gbId];
+              const currentSkipMode = skipBehaviors[gbId];
+              const isActive = gb?.active ?? true;
 
-            return (
-              <div
-                key={gbId}
-                className={`bg-[#0B0F17] border rounded-lg p-2 space-y-1.5 ${
-                  selectedDescendingTarget === gbId
-                    ? 'border-cyan-500/80 ring-1 ring-cyan-500/30'
-                    : isActive
-                    ? 'border-slate-700'
-                    : 'border-slate-800/70 opacity-60'
-                }`}
-              >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold font-mono flex items-center gap-1.5" style={{ color: gbColor }}>
-                    <span className="w-2 h-2 rounded-xs shrink-0" style={{ backgroundColor: gbColor }} />
-                    <span>{gbId}</span>
-                  </span>
-                  <span className="text-[10px] text-slate-500 font-mono">
-                    {isActive ? 'Aktif' : 'Pasif'}
-                  </span>
-                </div>
-
-                <select
-                  value={currentMode}
-                  onChange={(e) =>
-                    setBarModes((prev) => ({
-                      ...prev,
-                      [gbId]: e.target.value as StitchLoopMode,
-                    }))
-                  }
-                  className="w-full bg-[#111827] border border-slate-700 rounded px-1.5 py-1 text-[11px] font-semibold text-slate-200 focus:outline-none focus:border-blue-500 cursor-pointer"
-                >
-                  <option value="double_bed">{MODE_LABELS.double_bed}</option>
-                  <option value="front_bed">{MODE_LABELS.front_bed}</option>
-                  <option value="back_bed">{MODE_LABELS.back_bed}</option>
-                  <option value="inlay">{MODE_LABELS.inlay}</option>
-                </select>
-
-                <div className="text-[10px] font-mono text-slate-400 text-center bg-[#111827]/70 rounded py-0.5">
-                  {MODE_SHORT_FORMULAS[currentMode]}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDescendingStartModes((prev) => ({
-                      ...prev,
-                      [gbId]: getNextDescendingMode(prev[gbId]),
-                    }))
-                  }
-                  title={`${gbId} için tüm kurslarda geçiş/düşüş yönünü değiştir (Zincir ±1 / Düşükten / Yüksekten)`}
-                  className={`w-full px-1.5 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors flex items-center justify-center gap-1 ${
-                    currentDescMode === 'smooth_chain'
-                      ? 'bg-emerald-950/70 text-emerald-200 border-emerald-800 hover:bg-emerald-900/70'
-                      : currentDescMode === 'low_first'
-                      ? 'bg-cyan-950/70 text-cyan-200 border-cyan-800 hover:bg-cyan-900/70'
-                      : 'bg-indigo-950/70 text-indigo-200 border-indigo-800 hover:bg-indigo-900/70'
+              return (
+                <div
+                  key={gbId}
+                  className={`bg-[#151B26] border rounded-lg p-2.5 space-y-1.5 ${
+                    selectedDescendingTarget === gbId
+                      ? 'border-[#98C1D9] ring-1 ring-[#98C1D9]/30'
+                      : isActive
+                      ? 'border-[#324056]'
+                      : 'border-[#253042] opacity-60'
                   }`}
                 >
-                  <ArrowDownUp className="w-2.5 h-2.5 shrink-0" />
-                  <span>{DESC_MODE_LABELS[currentDescMode]}</span>
-                </button>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold font-mono flex items-center gap-1.5" style={{ color: gbColor }}>
+                      <span className="w-2 h-2 rounded-xs shrink-0" style={{ backgroundColor: gbColor }} />
+                      <span>{gbId}</span>
+                    </span>
+                    <span className="text-[10px] text-[#7C90AA] font-mono">
+                      {isActive ? 'Aktif' : 'Pasif'}
+                    </span>
+                  </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSkipBehaviors((prev) => ({
-                      ...prev,
-                      [gbId]: getNextSkipBehavior(prev[gbId]),
-                    }))
-                  }
-                  title={`${gbId} için atlama (skip) modunu değiştir (Ön Atla / Arka Atla / Tam Atla)`}
-                  className="w-full px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border cursor-pointer transition-colors bg-amber-950/70 text-amber-200 border-amber-800 hover:bg-amber-900/70 truncate"
-                >
-                  {SKIP_SHORT_LABELS[currentSkipMode]}
-                </button>
-              </div>
-            );
-          })}
-        </div>
+                  <select
+                    value={currentMode}
+                    onChange={(e) =>
+                      setBarModes((prev) => ({
+                        ...prev,
+                        [gbId]: e.target.value as StitchLoopMode,
+                      }))
+                    }
+                    className="w-full bg-[#10151F] border border-[#324056] rounded px-1.5 py-1 text-[11px] font-semibold text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9] cursor-pointer"
+                  >
+                    <option value="double_bed">{MODE_LABELS.double_bed}</option>
+                    <option value="front_bed">{MODE_LABELS.front_bed}</option>
+                    <option value="back_bed">{MODE_LABELS.back_bed}</option>
+                    <option value="inlay">{MODE_LABELS.inlay}</option>
+                  </select>
+
+                  <div className="text-[10px] font-mono text-[#A7B7CC] text-center bg-[#1D2432] rounded py-0.5">
+                    {MODE_SHORT_FORMULAS[currentMode]}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDescendingStartModes((prev) => ({
+                        ...prev,
+                        [gbId]: getNextDescendingMode(prev[gbId]),
+                      }))
+                    }
+                    title={`${gbId} için tüm kurslarda geçiş/düşüş yönünü değiştir (Zincir ±1 / Düşükten / Yüksekten)`}
+                    className={`w-full px-1.5 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors flex items-center justify-center gap-1 ${
+                      currentDescMode === 'smooth_chain'
+                        ? 'bg-emerald-950/70 text-emerald-200 border-emerald-800 hover:bg-emerald-900/70'
+                        : currentDescMode === 'low_first'
+                        ? 'bg-[#3D5A80]/30 text-[#E0FBFC] border-[#98C1D9]/50 hover:bg-[#3D5A80]/50'
+                        : 'bg-[#293241] text-[#F1F5F9] border-[#324056] hover:bg-[#323E52]'
+                    }`}
+                  >
+                    <ArrowDownUp className="w-2.5 h-2.5 shrink-0" />
+                    <span>{DESC_MODE_LABELS[currentDescMode]}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSkipBehaviors((prev) => ({
+                        ...prev,
+                        [gbId]: getNextSkipBehavior(prev[gbId]),
+                      }))
+                    }
+                    title={`${gbId} için atlama (skip) modunu değiştir (Ön Atla / Arka Atla / Tam Atla)`}
+                    className="w-full px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border cursor-pointer transition-colors bg-amber-950/60 text-amber-200 border-amber-700/70 hover:bg-amber-900/70 truncate"
+                  >
+                    {SKIP_SHORT_LABELS[currentSkipMode]}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Main Content Grid: Left = 4-Step Table | Right = Kumaş Sıklığı (May) + Rack Tansiyon Tablosu */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
         {/* Main 4-Step Machine Pattern Table */}
-        <section className="xl:col-span-7 rounded-xl border overflow-hidden shadow-2xl bg-[#0B0F17] border-slate-800">
+        <section className="xl:col-span-7 rounded-xl border overflow-hidden bg-[#10151F] border-[#324056]">
           {/* Table Status Bar */}
-          <div className="px-3 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs bg-[#0F172A] border-slate-800 text-slate-200">
+          <div className="px-3.5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs bg-[#1D2432] border-[#324056] text-[#F1F5F9]">
             <div className="flex flex-wrap items-center gap-2 font-semibold">
-              <span className="text-sky-400 font-bold">
-                Çalışma Düzeni: 4 Adımlı Makine Desen Zinciri
+              <span className="text-[#E0FBFC] font-bold">
+                4 Adımlı Makine Desen Zinciri
               </span>
-              <span className="opacity-50">|</span>
-              <span className="font-mono text-[11px]">
+              <span className="text-[#4F617B]">·</span>
+              <span className="font-mono text-[11px] text-[#A7B7CC]">
                 {pattern.title} ({displayCourseCount} Kurs)
               </span>
               {isTableManualOverride ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-950/90 border border-amber-700 text-amber-300">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950/90 border border-amber-700 text-amber-300">
                   <Lock className="w-2.5 h-2.5" />
-                  <span>Elle Girildi (Sabit — Otomatik Değişmez)</span>
+                  <span>Elle Girildi (Sabit)</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800/80 text-slate-300 border border-slate-700">
-                  <Edit3 className="w-2.5 h-2.5 text-cyan-400" />
-                  <span>Tablo düzenlemeleri ana deseni değiştirmez</span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-normal text-[#A7B7CC]">
+                  <Edit3 className="w-3 h-3 text-[#98C1D9]" />
+                  <span>Ana deseni değiştirmez</span>
                 </span>
               )}
               {(isTableManualOverride || tableEditCount > 0) && (
@@ -1284,7 +1312,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
 
             {selectedCourseSource && (
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
-                <span className="text-slate-400 font-sans font-semibold">
+                <span className="text-[#A7B7CC] font-sans font-medium">
                   Kurs {selectedCourseSource.courseIndex || activeSelectedRow?.sourceCourseIndex || activeSelectedRow?.courseIndex} Ham:
                 </span>
                 {displayBars.map((gbId) => {
@@ -1295,7 +1323,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                       className={`px-1.5 py-0.5 rounded border font-bold ${
                         isBarSkipped
                           ? 'bg-amber-950/80 border-amber-600 text-amber-300'
-                          : 'bg-[#111827] border-slate-700 text-slate-100'
+                          : 'bg-[#151B26] border-[#324056] text-[#F1F5F9]'
                       }`}
                     >
                       {gbId}:{selectedCourseSource[gbId] ?? 0}
@@ -1308,13 +1336,13 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
           </div>
 
           {/* Table-Only Step Editing Bar (Ekstra Kurs Ekle / Çıkar + Geri Al + Tablo Atlama) */}
-          <div className="px-3 py-2 border-b bg-[#0B1220] border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="px-3.5 py-2 border-b bg-[#151B26] border-[#253042] flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-bold text-slate-300 mr-0.5">
+              <span className="text-[11px] font-semibold text-[#A7B7CC] mr-0.5">
                 {activeSelectedRow ? (
                   <span>
                     Seçili:{' '}
-                    <strong className="text-sky-400 font-mono">
+                    <strong className="text-[#E0FBFC] font-mono">
                       K{activeSelectedRow.courseIndex}·{activeSelectedRow.stepInCourse}
                     </strong>
                   </span>
@@ -1327,9 +1355,9 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 type="button"
                 onClick={handleInsertExtraCourse}
                 title="Seçili kursun altına yeni bir kurs (4 adım) ekleyerek kurs sayısını artır (ana deseni etkilemez)"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-cyan-900/70 hover:bg-cyan-800 text-cyan-100 border border-cyan-700/80 cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] cursor-pointer transition-colors"
               >
-                <Plus className="w-3.5 h-3.5 text-cyan-300" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>Ekstra Kurs Ekle</span>
               </button>
 
@@ -1338,7 +1366,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 onClick={handleDeleteSelectedStep}
                 disabled={!activeSelectedRow}
                 title="Seçili adımı yalnızca 4 adımlı tablodan çıkar (ana deseni etkilemez)"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-rose-950/80 hover:bg-rose-900/80 disabled:opacity-40 text-rose-200 border border-rose-800/80 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-rose-950/70 hover:bg-rose-900/80 disabled:opacity-40 text-rose-200 border border-rose-700/70 cursor-pointer disabled:cursor-not-allowed transition-colors"
               >
                 <MinusCircle className="w-3.5 h-3.5 text-rose-400" />
                 <span>Adımı Çıkar</span>
@@ -1349,16 +1377,16 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 onClick={handleUndoTableEdit}
                 disabled={undoStack.length === 0}
                 title="Tabloda yapılan son değişikliği geri al"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-slate-800/90 hover:bg-slate-700 disabled:opacity-40 text-slate-100 border border-slate-600/80 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#293241] hover:bg-[#323E52] disabled:opacity-40 text-[#F1F5F9] border border-[#324056] cursor-pointer disabled:cursor-not-allowed transition-colors"
               >
-                <Undo2 className="w-3.5 h-3.5 text-amber-300" />
+                <Undo2 className="w-3.5 h-3.5 text-[#98C1D9]" />
                 <span>Geri Al{undoStack.length > 0 ? ` (${undoStack.length})` : ''}</span>
               </button>
             </div>
 
             {activeSelectedRow && (
               <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[10px] font-bold text-slate-400 mr-1">
+                <span className="text-[11px] font-medium text-[#A7B7CC] mr-1">
                   Tablo Atlama:
                 </span>
                 {displayBars.map((gbId) => {
@@ -1378,9 +1406,9 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                       }`}
                       className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
                         isSkipped
-                          ? 'bg-amber-600/90 hover:bg-amber-500 text-white border-amber-400'
-                          : 'bg-[#111827] hover:bg-slate-800 text-slate-300 border-slate-700'
-                      } ${hasOverride ? 'ring-1 ring-cyan-400/70' : ''}`}
+                          ? 'bg-[#EE6C4D] hover:bg-[#E05A3B] text-white border-[#EE6C4D]'
+                          : 'bg-[#1D2432] hover:bg-[#293241] text-[#A7B7CC] border-[#324056]'
+                      } ${hasOverride ? 'ring-1 ring-[#98C1D9]' : ''}`}
                     >
                       {gbId}: {isSkipped ? 'Atlama Yap' : 'Yapma'}
                     </button>
@@ -1393,18 +1421,18 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
           {/* Scrollable High-Density 4-Step Table */}
           <div className="overflow-x-auto max-h-[620px] overflow-y-auto">
             <table className="w-full text-center font-mono text-xs sm:text-sm border-collapse tabular-nums">
-              <thead className="sticky top-0 z-10 bg-[#111827] text-slate-100 border-b border-slate-700">
+              <thead className="sticky top-0 z-10 bg-[#1D2432] text-[#F1F5F9] border-b border-[#324056]">
                 <tr>
-                  <th className="py-2 px-2 sm:px-3 w-16 sm:w-20 border-r font-bold text-xs border-slate-800 text-slate-300">
+                  <th className="py-2 px-2 sm:px-3 w-16 sm:w-20 border-r font-bold text-xs border-[#253042] text-[#A7B7CC]">
                     Kurs
                   </th>
                   {displayBars.map((gbId) => {
                     const gb = pattern.guideBars[gbId];
-                    const gbColor = gb?.color || '#3b82f6';
+                    const gbColor = gb?.color || '#3D5A80';
                     return (
                       <th
                         key={gbId}
-                        className="py-2 px-2 sm:px-4 border-r font-bold border-slate-800"
+                        className="py-2 px-2 sm:px-4 border-r font-bold border-[#253042]"
                         style={{
                           color: gbColor,
                           borderBottom: `2px solid ${gbColor}`,
@@ -1435,21 +1463,21 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                   let rowTextClass = '';
 
                   if (isSelectedStep) {
-                    rowBgClass = 'bg-blue-600/40';
+                    rowBgClass = 'bg-[#3D5A80]/45';
                     rowTextClass = 'text-white font-extrabold';
                   } else if (isSelectedCourse) {
-                    rowBgClass = isEvenStep ? 'bg-blue-950/35' : 'bg-blue-950/20';
-                    rowTextClass = 'text-slate-100 font-semibold';
+                    rowBgClass = isEvenStep ? 'bg-[#3D5A80]/22' : 'bg-[#3D5A80]/12';
+                    rowTextClass = 'text-[#F1F5F9] font-semibold';
                   } else {
-                    rowBgClass = isEvenStep ? 'bg-[#111827]/90' : 'bg-[#0B0F17]';
-                    rowTextClass = 'text-slate-200 font-medium';
+                    rowBgClass = isEvenStep ? 'bg-[#151B26]' : 'bg-[#10151F]';
+                    rowTextClass = 'text-[#F1F5F9] font-medium';
                   }
 
                   const borderBottomClass = isCourseEnd
-                    ? 'border-b-2 border-slate-700'
-                    : 'border-b border-slate-800/70';
+                    ? 'border-b-2 border-[#324056]'
+                    : 'border-b border-[#253042]';
 
-                  const cellBorderRight = 'border-r border-slate-800/70';
+                  const cellBorderRight = 'border-r border-[#253042]';
 
                   return (
                     <tr
@@ -1462,11 +1490,11 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                     >
                       <td className={`py-1 px-2 sm:px-3 ${cellBorderRight}`}>
                         {isCourseStart ? (
-                          <span className="inline-block font-bold text-sky-400">
+                          <span className="inline-block font-bold text-[#98C1D9]">
                             {item.courseIndex}
                           </span>
                         ) : (
-                          <span className="text-[10px] select-none text-slate-600">
+                          <span className="text-[10px] select-none text-[#7C90AA]">
                             ·{item.stepInCourse}
                           </span>
                         )}
@@ -1481,10 +1509,10 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                           (!item.isInserted && typeof manualTableOverrides[legacyKey] === 'number');
                         const isEditingThis = editingCell?.key === cellKey;
                         const isSkipped = Boolean(item.skippedBars[gbId]);
-                        const gbColor = pattern.guideBars[gbId]?.color || '#3b82f6';
+                        const gbColor = pattern.guideBars[gbId]?.color || '#3D5A80';
 
                         const cellStateClass = isManuallyEdited
-                          ? 'bg-cyan-950/55 text-cyan-200 font-bold'
+                          ? 'bg-[#3D5A80]/35 text-[#E0FBFC] font-bold'
                           : isSkipped
                           ? 'bg-amber-950/45 text-amber-300 font-bold'
                           : '';
@@ -1543,10 +1571,10 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                                 aria-label={`Kurs ${item.courseIndex} Adım ${item.stepInCourse} ${gbId}`}
                                 className={`w-12 sm:w-14 text-center font-mono text-xs sm:text-sm py-1 px-1 rounded transition-colors focus:outline-none tabular-nums ${
                                   isEditingThis
-                                    ? 'bg-[#070B12] border border-cyan-400 text-white ring-1 ring-cyan-500/40'
+                                    ? 'bg-[#10151F] border border-[#98C1D9] text-white ring-1 ring-[#98C1D9]/40'
                                     : isManuallyEdited
-                                    ? 'bg-cyan-900/35 border border-cyan-600/70 text-cyan-200 hover:border-cyan-400'
-                                    : 'bg-transparent border border-transparent hover:bg-[#070B12]/70 hover:border-slate-700'
+                                    ? 'bg-[#3D5A80]/35 border border-[#98C1D9]/60 text-[#E0FBFC] hover:border-[#98C1D9]'
+                                    : 'bg-transparent border border-transparent hover:bg-[#10151F]/70 hover:border-[#324056]'
                                 }`}
                                 style={
                                   !isEditingThis && !isManuallyEdited && !isSkipped && isCourseStart
@@ -1555,7 +1583,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                                 }
                               />
                               {isSkipped && isCourseStart && (
-                                <span className="text-[9px] px-1 rounded font-sans font-bold bg-amber-600/85 text-white shrink-0">
+                                <span className="text-[9px] px-1 rounded font-sans font-bold bg-[#EE6C4D] text-white shrink-0">
                                   ATLA
                                 </span>
                               )}
@@ -1571,39 +1599,39 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
           </div>
 
           {/* Footer Info Note */}
-          <div className="px-3 py-2 border-t text-[11px] flex flex-wrap items-center justify-between gap-2 bg-[#0F172A] border-slate-800 text-slate-400">
+          <div className="px-3.5 py-2 border-t text-[11px] flex flex-wrap items-center justify-between gap-2 bg-[#1D2432] border-[#324056] text-[#A7B7CC]">
             <div className="flex items-center gap-1.5">
-              <Info className="w-3.5 h-3.5 shrink-0 text-blue-400" />
+              <Info className="w-3.5 h-3.5 shrink-0 text-[#98C1D9]" />
               <span>
                 Her kurs numarası altında 4 makine adımı listelenir. Desen verisi korunur.
               </span>
             </div>
-            <span className="font-mono font-semibold">
+            <span className="font-mono font-semibold text-[#E0FBFC]">
               1 Kurs = 4 Adım
             </span>
           </div>
         </section>
 
         {/* Right Column: Manual Kumaş Sıklığı (May) + Auto/Manual Rack Tansiyon Tablosu */}
-        <div className="xl:col-span-5 space-y-3">
+        <div className="xl:col-span-5 space-y-3.5">
           {/* Kumaş Sıklığı (May) Card */}
-          <section className="bg-[#111827] border border-slate-800 rounded-xl p-3 sm:p-4 shadow-xl space-y-2.5">
+          <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="p-1.5 bg-cyan-950/80 border border-cyan-800 rounded-lg text-cyan-400">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-[#293241] border border-[#324056] rounded-lg text-[#98C1D9]">
                   <Gauge className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-xs sm:text-sm font-extrabold text-white">
+                  <h2 className="text-xs sm:text-sm font-bold text-[#F1F5F9]">
                     Kumaş Sıklığı (May)
                   </h2>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-[#A7B7CC]">
                     PNG dosya adına (Örn: 6,54M) ve rapor görseline eklenir.
                   </p>
                 </div>
               </div>
               {mayDensity.trim() !== '' && (
-                <span className="px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-700 text-cyan-300 font-mono text-xs font-bold">
+                <span className="font-mono text-xs font-bold text-[#E0FBFC] tabular-nums">
                   {mayDensity.replace('.', ',')} May
                 </span>
               )}
@@ -1612,7 +1640,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
             <div className="flex items-center gap-2">
               <label
                 htmlFor="may-density-input"
-                className="text-xs font-semibold text-slate-300 whitespace-nowrap"
+                className="text-xs font-medium text-[#A7B7CC] whitespace-nowrap"
               >
                 May Değeri:
               </label>
@@ -1623,19 +1651,19 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 value={mayDensity}
                 onChange={(e) => handleMayChange(e.target.value)}
                 placeholder="Örn: 6,54"
-                className="flex-1 bg-[#0B0F17] border border-slate-700 focus:border-cyan-500 rounded-lg px-3 py-2 text-sm font-mono font-bold text-white placeholder:text-slate-500 focus:outline-none"
+                className="flex-1 bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3 py-2 text-sm font-mono font-bold text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
               />
             </div>
           </section>
 
           {/* Rack Tansiyon Tablosu */}
-          <section className="bg-[#0B0F17] border border-slate-800 rounded-xl overflow-hidden shadow-2xl">
-            <div className="px-3 py-2.5 bg-[#0F172A] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <section className="bg-[#10151F] border border-[#324056] rounded-xl overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-[#1D2432] border-b border-[#324056] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <SlidersHorizontal className="w-4 h-4 text-emerald-400 shrink-0" />
+                <SlidersHorizontal className="w-4 h-4 text-[#98C1D9] shrink-0" />
                 <div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <h2 className="text-xs sm:text-sm font-extrabold text-white">
+                    <h2 className="text-xs sm:text-sm font-bold text-[#F1F5F9]">
                       Rack Tansiyon Tablosu
                     </h2>
                     {isRackManualOverride ? (
@@ -1644,14 +1672,14 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                         Elle Girildi (Sabit)
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-950/90 border border-emerald-700 text-emerald-300">
-                        <Sparkles className="w-2.5 h-2.5" />
-                        Otomatik (Atlama)
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#98C1D9]">
+                        <Sparkles className="w-3 h-3" />
+                        Otomatik
                       </span>
                     )}
                   </div>
-                  <p className="text-[10px] text-slate-400">
-                    Elle müdahale edilebilir; değişiklik desene yansımaz ve otomatik sıfırlanmaz.
+                  <p className="text-[11px] text-[#A7B7CC]">
+                    Elle müdahale edilebilir; değişiklik desene yansımaz.
                   </p>
                 </div>
               </div>
@@ -1660,7 +1688,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 <button
                   type="button"
                   onClick={handleAddRackRow}
-                  className="px-2 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Satır Ekle</span>
@@ -1669,9 +1697,9 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                   type="button"
                   onClick={handleRecalculateRackFromSkips}
                   title="Atlamalara göre otomatik yeniden hesapla"
-                  className="px-2 py-1 bg-[#111827] hover:bg-slate-800 text-sky-300 hover:text-white border border-slate-700 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 bg-[#293241] hover:bg-[#323E52] text-[#F1F5F9] border border-[#324056] rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                 >
-                  <RotateCcw className="w-3 h-3" />
+                  <RotateCcw className="w-3 h-3 text-[#98C1D9]" />
                   <span>Otomatik</span>
                 </button>
               </div>
@@ -1679,20 +1707,20 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
 
             <div className="overflow-x-auto">
               <table className="w-full text-center font-mono text-xs border-collapse tabular-nums">
-                <thead className="bg-[#111827] text-slate-100 border-b border-slate-700">
+                <thead className="bg-[#151B26] text-[#F1F5F9] border-b border-[#324056]">
                   <tr>
-                    <th className="py-2 px-2 w-12 border-r border-slate-800 font-bold text-[11px] text-slate-300">
+                    <th className="py-2 px-2 w-12 border-r border-[#253042] font-bold text-[11px] text-[#A7B7CC]">
                       Sayı
                     </th>
-                    <th className="py-2 px-2 w-24 border-r border-slate-800 font-bold text-[11px] text-sky-300">
-                      Kurs numarası
+                    <th className="py-2 px-2 w-24 border-r border-[#253042] font-bold text-[11px] text-[#98C1D9]">
+                      Kurs No
                     </th>
                     {displayBars.map((gbId) => {
-                      const gbColor = pattern.guideBars[gbId]?.color || '#3b82f6';
+                      const gbColor = pattern.guideBars[gbId]?.color || '#3D5A80';
                       return (
                         <th
                           key={gbId}
-                          className="py-2 px-2 border-r border-slate-800 font-bold text-xs min-w-[78px]"
+                          className="py-2 px-2 border-r border-[#253042] font-bold text-xs min-w-[78px]"
                           style={{
                             color: gbColor,
                             borderBottom: `2px solid ${gbColor}`,
@@ -1702,7 +1730,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                         </th>
                       );
                     })}
-                    <th className="py-2 px-1.5 w-9 text-[11px] text-slate-400">Sil</th>
+                    <th className="py-2 px-1.5 w-9 text-[11px] text-[#A7B7CC]">Sil</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1712,21 +1740,21 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                       <tr
                         key={rRow.id}
                         className={`${
-                          isEven ? 'bg-[#111827]/90' : 'bg-[#0B0F17]'
-                        } border-b border-slate-800/80`}
+                          isEven ? 'bg-[#151B26]' : 'bg-[#10151F]'
+                        } border-b border-[#253042]`}
                       >
-                        <td className="py-1.5 px-2 border-r border-slate-800/80 font-bold text-sky-400">
+                        <td className="py-1.5 px-2 border-r border-[#253042] font-bold text-[#98C1D9]">
                           {rIdx}
                         </td>
 
-                        <td className="p-1 border-r border-slate-800/80">
+                        <td className="p-1 border-r border-[#253042]">
                           <input
                             type="text"
                             inputMode="numeric"
                             value={rRow.courseCount}
                             onChange={(e) => handleRackCourseChange(rIdx, e.target.value)}
                             placeholder="29"
-                            className="w-full bg-[#070B12] border border-slate-700/80 focus:border-sky-500 rounded px-1.5 py-1 text-center text-xs font-mono font-bold text-white placeholder:text-slate-600 focus:outline-none"
+                            className="w-full bg-[#1D2432] border border-[#324056] focus:border-[#98C1D9] rounded px-1.5 py-1 text-center text-xs font-mono font-bold text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                           />
                         </td>
 
@@ -1735,7 +1763,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                           const numVal = parseFloat(cellVal);
                           const isSkipTension = !isNaN(numVal) && numVal > 0 && numVal <= 5000;
                           return (
-                            <td key={gbId} className="p-1 border-r border-slate-800/80">
+                            <td key={gbId} className="p-1 border-r border-[#253042]">
                               <input
                                 type="text"
                                 inputMode="numeric"
@@ -1744,10 +1772,10 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                                   handleRackBarValueChange(rIdx, gbId, e.target.value)
                                 }
                                 placeholder="17500"
-                                className={`w-full rounded px-1.5 py-1 text-center text-xs font-mono font-bold placeholder:text-slate-600 focus:outline-none border ${
+                                className={`w-full rounded px-1.5 py-1 text-center text-xs font-mono font-bold placeholder:text-[#7C90AA] focus:outline-none border ${
                                   isSkipTension
                                     ? 'bg-amber-950/50 border-amber-600/80 text-amber-300 focus:border-amber-400'
-                                    : 'bg-[#070B12] border-slate-700/80 text-emerald-300 focus:border-emerald-500'
+                                    : 'bg-[#1D2432] border-[#324056] text-emerald-300 focus:border-[#98C1D9]'
                                 }`}
                               />
                             </td>
@@ -1759,7 +1787,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                             type="button"
                             onClick={() => handleDeleteRackRow(rIdx)}
                             title="Satırı Sil"
-                            className="p-1 text-slate-500 hover:text-rose-400 transition-colors cursor-pointer"
+                            className="p-1 text-[#7C90AA] hover:text-rose-400 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5 mx-auto" />
                           </button>
@@ -1771,34 +1799,34 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
               </table>
             </div>
 
-            <div className="px-3 py-2 bg-[#0F172A] border-t border-slate-800 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
+            <div className="px-3.5 py-2 bg-[#1D2432] border-t border-[#324056] text-[11px] text-[#A7B7CC] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <Info className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <Info className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
                 <span>
                   Normal: <strong className="text-emerald-300">17500</strong> · Atlama:{' '}
                   <strong className="text-amber-300">3000</strong>
                 </span>
               </div>
-              <span className="text-[10px] text-slate-400">
+              <span className="text-[11px] text-[#7C90AA]">
                 Desen değiştirilmeden hesaplanır
               </span>
             </div>
 
             {/* Rack Tansiyon Altı Not Alanı (PNG / PDF Raporunda Görünür) */}
-            <div className="p-3 bg-[#0B0F17] border-t border-slate-800 space-y-1.5">
+            <div className="p-3.5 bg-[#151B26] border-t border-[#324056] space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="rack-note-input"
-                  className="text-xs font-bold text-amber-300 flex items-center gap-1.5"
+                  className="text-xs font-semibold text-[#E0FBFC] flex items-center gap-1.5"
                 >
-                  <StickyNote className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>Not (PNG ve PDF Raporunda Görünür)</span>
+                  <StickyNote className="w-3.5 h-3.5 text-[#EE6C4D] shrink-0" />
+                  <span>Operatör &amp; Rapor Notu (PNG / PDF)</span>
                 </label>
                 {rackNote.trim() !== '' && (
                   <button
                     type="button"
                     onClick={() => handleRackNoteChange('')}
-                    className="text-[10px] text-slate-400 hover:text-rose-300 cursor-pointer"
+                    className="text-[11px] text-[#A7B7CC] hover:text-rose-300 cursor-pointer"
                   >
                     Temizle
                   </button>
@@ -1810,7 +1838,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 value={rackNote}
                 onChange={(e) => handleRackNoteChange(e.target.value)}
                 placeholder="Makine operatörü, iplik gerginliği, kalite veya numune notu ekleyin (PNG ve PDF çıktılarına otomatik eklenir)..."
-                className="w-full bg-[#070B12] border border-slate-700 focus:border-amber-500 rounded-lg px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none resize-y"
+                className="w-full bg-[#10151F] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3 py-2 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none resize-y"
               />
             </div>
           </section>

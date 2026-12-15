@@ -107,16 +107,23 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3">
-      <div className="bg-[#111827] border border-slate-700 rounded-lg w-full max-w-md p-4 shadow-2xl space-y-3">
-        <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-          <h3 className="text-sm font-bold text-white">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1018]/80 backdrop-blur-xs p-3 wk-animate-fade"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-[#1D2432] border border-[#3D5A80]/70 rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4 wk-animate-sheet"
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-[#324056]">
+          <h3 className="font-display text-base font-bold text-white">
             {mode === 'export' ? 'Dosya İndir' : 'Dosya Yükle (JSON)'}
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-slate-400 hover:text-white rounded bg-[#0B0F17] border border-slate-800 cursor-pointer"
+            aria-label="Kapat"
+            className="w-8 h-8 flex items-center justify-center text-[#A7B7CC] hover:text-white rounded-lg bg-[#293241] border border-[#3B4C66] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -124,64 +131,64 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
 
         {statusMessage && (
           <div
-            className={`p-2 rounded text-xs font-semibold flex items-center gap-1.5 border ${
+            className={`p-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 border ${
               statusMessage.type === 'success'
-                ? 'bg-emerald-950/80 border-emerald-700 text-emerald-200'
-                : 'bg-rose-950/80 border-rose-700 text-rose-200'
+                ? 'bg-emerald-950/70 border-emerald-700/80 text-emerald-200'
+                : 'bg-rose-950/70 border-rose-700/80 text-rose-200'
             }`}
           >
             {statusMessage.type === 'success' ? (
-              <Check className="w-3.5 h-3.5 shrink-0" />
+              <Check className="w-4 h-4 shrink-0" />
             ) : (
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <AlertCircle className="w-4 h-4 shrink-0" />
             )}
             <span>{statusMessage.text}</span>
           </div>
         )}
 
         {mode === 'export' ? (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
               onClick={exportJson}
-              className="flex items-center justify-center gap-1.5 p-3 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 rounded-lg text-blue-400 font-semibold text-xs transition-colors cursor-pointer"
+              className="flex flex-col items-center justify-center gap-2 p-4 bg-[#293241] hover:bg-[#323E52] border border-[#3B4C66] rounded-xl text-[#E0FBFC] font-semibold text-xs transition-colors cursor-pointer"
             >
-              <FileJson className="w-4 h-4" />
-              <span>JSON İndir</span>
+              <FileJson className="w-5 h-5 text-[#98C1D9]" />
+              <span>JSON Profili İndir</span>
             </button>
 
             <button
               type="button"
               onClick={exportCsv}
-              className="flex items-center justify-center gap-1.5 p-3 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 rounded-lg text-emerald-400 font-semibold text-xs transition-colors cursor-pointer"
+              className="flex flex-col items-center justify-center gap-2 p-4 bg-[#293241] hover:bg-[#323E52] border border-[#3B4C66] rounded-xl text-emerald-200 font-semibold text-xs transition-colors cursor-pointer"
             >
-              <FileSpreadsheet className="w-4 h-4" />
-              <span>CSV İndir</span>
+              <FileSpreadsheet className="w-5 h-5 text-emerald-400" />
+              <span>CSV Tablosu İndir</span>
             </button>
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <textarea
               value={importJsonText}
               onChange={(e) => setImportJsonText(e.target.value)}
               placeholder="JSON verisini yapıştırın..."
-              className="w-full h-32 bg-[#0B0F17] border border-slate-700 rounded p-2 text-xs font-mono text-white focus:outline-none focus:border-blue-500"
+              className="w-full h-36 bg-[#151B26] border border-[#3B4C66] rounded-xl p-3 text-xs font-mono text-white placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
             />
 
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-1.5 bg-[#0B0F17] border border-slate-700 text-slate-300 rounded text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
+                className="h-9 px-3.5 bg-[#293241] border border-[#3B4C66] text-[#E2ECF5] rounded-lg text-xs font-semibold hover:bg-[#323E52] transition-colors cursor-pointer"
               >
                 İptal
               </button>
               <button
                 type="button"
                 onClick={handleImportJson}
-                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded text-xs font-semibold transition-colors cursor-pointer"
+                className="h-9 px-4 bg-[#EE6C4D] hover:bg-[#F27D60] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
               >
-                Yükle
+                Deseni Yükle
               </button>
             </div>
           </div>

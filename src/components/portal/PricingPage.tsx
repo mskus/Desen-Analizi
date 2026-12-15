@@ -183,30 +183,30 @@ export const PricingPage: React.FC<PricingPageProps> = ({
   };
 
   return (
-    <div className="bg-[#070A12] text-slate-100 py-12 lg:py-16">
+    <div className="bg-[#151B26] text-[#F1F5F9] py-12 lg:py-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
         {/* Header & Billing Toggle */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-slate-800 pb-8">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#253042] pb-8">
           <div className="max-w-2xl">
-            <div className="text-xs font-mono uppercase tracking-[0.18em] text-sky-400 font-semibold mb-2">
-              ÜYELİK PAKETLERİ VE LİSANSLAMA
+            <div className="text-xs font-mono tracking-[0.14em] text-[#98C1D9] font-semibold mb-2">
+              Üyelik Paketleri ve Lisanslama
             </div>
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#F1F5F9]">
               Üretim Ölçeğinize Uygun WARPKNITT CAD Lisansı
             </h1>
-            <p className="text-sm sm:text-base text-slate-400 mt-3">
+            <p className="text-sm sm:text-base text-[#A7B7CC] mt-3">
               iyzico güvenli 3D Secure kart ödemesi (taksit destekli) veya kurumsal Havale / EFT ile lisansınızı aktif edin.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 bg-[#0F172A] border border-slate-800 p-1 rounded-lg self-start md:self-auto shrink-0">
+          <div className="flex items-center gap-1 bg-[#1D2432] border border-[#324056] p-1 rounded-lg self-start md:self-auto shrink-0">
             <button
               type="button"
               onClick={() => setBillingCycle('monthly')}
               className={`px-4 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                 billingCycle === 'monthly'
-                  ? 'bg-sky-600 text-white'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                  : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
               }`}
             >
               Aylık Ödeme
@@ -216,8 +216,8 @@ export const PricingPage: React.FC<PricingPageProps> = ({
               onClick={() => setBillingCycle('yearly')}
               className={`px-4 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                 billingCycle === 'yearly'
-                  ? 'bg-sky-600 text-white'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                  : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
               }`}
             >
               Yıllık (2 Ay Avantajlı)
@@ -235,42 +235,42 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                 key={tier.id}
                 className={`rounded-xl p-6 flex flex-col justify-between gap-6 border transition-colors ${
                   tier.highlighted
-                    ? 'bg-[#0F172A] border-sky-500/70'
-                    : 'bg-[#0F172A] border-slate-800 hover:border-slate-700'
+                    ? 'bg-[#1D2432] border-[#98C1D9]/60'
+                    : 'bg-[#1D2432] border-[#324056] hover:border-[#3D5A80]'
                 }`}
               >
                 <div className="space-y-4">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <h2 className="text-xl font-bold text-white">{tier.name}</h2>
-                      <p className="text-xs text-slate-400 mt-1">{tier.audience}</p>
+                      <h2 className="text-xl font-bold text-[#F1F5F9]">{tier.name}</h2>
+                      <p className="text-xs text-[#A7B7CC] mt-1">{tier.audience}</p>
                     </div>
                     {tier.highlighted && (
-                      <span className="text-[11px] font-mono font-semibold text-sky-400 bg-sky-950/80 border border-sky-800/80 px-2 py-0.5 rounded">
-                        ÖNERİLEN
+                      <span className="text-[11px] font-mono font-semibold text-[#E0FBFC] bg-[#3D5A80]/60 border border-[#98C1D9]/40 px-2 py-0.5 rounded">
+                        Önerilen
                       </span>
                     )}
                   </div>
 
-                  <div className="pt-2 border-t border-slate-800/90">
-                    <div className="text-3xl font-mono font-bold text-white tabular-nums">
+                  <div className="pt-3 border-t border-[#253042]">
+                    <div className="text-3xl font-mono font-bold text-[#F1F5F9] tabular-nums">
                       {price.toLocaleString('tr-TR')} ₺
-                      <span className="text-xs font-sans font-normal text-slate-400">
+                      <span className="text-xs font-sans font-normal text-[#A7B7CC]">
                         {' '}
                         / {billingCycle === 'yearly' ? 'yıl' : 'ay'} + KDV
                       </span>
                     </div>
                     {billingCycle === 'yearly' && (
-                      <div className="text-xs text-emerald-400 font-mono mt-1 tabular-nums">
+                      <div className="text-xs text-[#98C1D9] font-mono mt-1 tabular-nums">
                         Aylık ortalama {Math.round(tier.yearlyPriceTry / 12).toLocaleString('tr-TR')} ₺
                       </div>
                     )}
                   </div>
 
-                  <ul className="space-y-2.5 text-sm text-slate-300">
+                  <ul className="space-y-2.5 text-sm text-[#A7B7CC]">
                     {tier.features.map((feat, idx) => (
                       <li key={idx} className="flex items-start gap-2.5">
-                        <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        <Check className="w-4 h-4 text-[#98C1D9] shrink-0 mt-0.5" />
                         <span>{feat}</span>
                       </li>
                     ))}
@@ -285,8 +285,8 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                   }}
                   className={`w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer flex items-center justify-center gap-2 ${
                     isSelected
-                      ? 'bg-sky-600 hover:bg-sky-500 text-white'
-                      : 'bg-[#0B1120] hover:bg-slate-800 border border-slate-700 text-slate-200'
+                      ? 'bg-[#EE6C4D] hover:bg-[#E05A3B] text-white'
+                      : 'bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#E0FBFC]'
                   }`}
                 >
                   <span>{isSelected ? 'Seçili Paket — Aşağıda Öde' : `${tier.name} Paketini Seç`}</span>
@@ -298,31 +298,31 @@ export const PricingPage: React.FC<PricingPageProps> = ({
         </div>
 
         {/* Concrete Comparison Matrix */}
-        <div className="bg-[#0F172A] border border-slate-800 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between gap-4">
-            <h2 className="text-base font-bold text-white">Teknik Özellik ve Limit Karşılaştırması</h2>
+        <div className="bg-[#1D2432] border border-[#324056] rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#253042] flex flex-wrap items-center justify-between gap-4">
+            <h2 className="text-base font-bold text-[#F1F5F9]">Teknik Özellik ve Limit Karşılaştırması</h2>
             <button
               type="button"
               onClick={onStartDemo}
-              className="text-xs font-semibold text-sky-400 hover:text-sky-300 flex items-center gap-1.5 cursor-pointer"
+              className="text-xs font-semibold text-[#98C1D9] hover:text-[#E0FBFC] flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
+              <Play className="w-3.5 h-3.5 fill-current text-[#EE6C4D]" />
               <span>Önce 15 Dk Demo ile Dene</span>
             </button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead>
-                <tr className="border-b border-slate-800 bg-[#0B1120] text-slate-400">
+                <tr className="border-b border-[#324056] bg-[#151B26] text-[#A7B7CC]">
                   <th className="py-3 px-6 font-semibold">Modül / Limit</th>
                   {catalog.tiers.map((t) => (
-                    <th key={t.id} className="py-3 px-4 font-semibold text-white">
+                    <th key={t.id} className="py-3 px-4 font-semibold text-[#F1F5F9]">
                       {t.name}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/80 text-slate-300">
+              <tbody className="divide-y divide-[#253042] text-[#A7B7CC]">
                 {[
                   { key: 'gpu2D', label: '2D Simülasyon Motoru' },
                   { key: 'threeDViewer', label: '3D Kumaş & İlmek Görünümü' },
@@ -332,10 +332,10 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                   { key: 'exports', label: 'Dışa Aktarım Formatları' },
                   { key: 'teamSeats', label: 'Kullanıcı & Yetki Matrisi' },
                 ].map((row) => (
-                  <tr key={row.key} className="hover:bg-slate-800/30">
-                    <td className="py-3 px-6 font-medium text-slate-200">{row.label}</td>
+                  <tr key={row.key} className="hover:bg-[#293241]/50 transition-colors">
+                    <td className="py-3 px-6 font-medium text-[#F1F5F9]">{row.label}</td>
                     {catalog.tiers.map((t) => (
-                      <td key={t.id} className="py-3 px-4 font-mono text-xs text-slate-300">
+                      <td key={t.id} className="py-3 px-4 font-mono text-xs text-[#A7B7CC] tabular-nums">
                         {t.limits[row.key as keyof typeof t.limits]}
                       </td>
                     ))}
@@ -347,29 +347,29 @@ export const PricingPage: React.FC<PricingPageProps> = ({
         </div>
 
         {/* Hybrid Payment & Activation Panel (iyzico + Havale/EFT) */}
-        <div id="checkout-panel" className="bg-[#0F172A] border border-slate-800 rounded-xl p-6 sm:p-8">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-slate-800">
+        <div id="checkout-panel" className="bg-[#1D2432] border border-[#324056] rounded-xl p-6 sm:p-8">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-[#253042]">
             <div>
-              <div className="text-xs font-mono uppercase tracking-[0.16em] text-sky-400 font-semibold">
-                PAKET ÖDEME VE AKTİVASYON
+              <div className="text-xs font-mono tracking-[0.12em] text-[#98C1D9] font-semibold">
+                Paket Ödeme ve Aktivasyon
               </div>
-              <h2 className="text-2xl font-bold text-white mt-1 font-mono tabular-nums">
+              <h2 className="text-2xl font-bold text-[#F1F5F9] mt-1 font-mono tabular-nums">
                 {activeTier.name} — {activeAmount.toLocaleString('tr-TR')} ₺ /{' '}
                 {billingCycle === 'yearly' ? 'Yıl' : 'Ay'}
               </h2>
             </div>
 
-            <div className="flex items-center gap-2 bg-[#0B1120] border border-slate-800 p-1 rounded-lg self-start">
+            <div className="flex items-center gap-1 bg-[#151B26] border border-[#324056] p-1 rounded-lg self-start">
               <button
                 type="button"
                 onClick={() => {
                   setPaymentTab('iyzico');
                   setSubmitError(null);
                 }}
-                className={`px-3.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
                   paymentTab === 'iyzico'
-                    ? 'bg-sky-600 text-white'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                    : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
                 }`}
               >
                 <CreditCard className="w-3.5 h-3.5" />
@@ -381,10 +381,10 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                   setPaymentTab('bank_transfer');
                   setSubmitError(null);
                 }}
-                className={`px-3.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
                   paymentTab === 'bank_transfer'
-                    ? 'bg-sky-600 text-white'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                    : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
                 }`}
               >
                 <Building2 className="w-3.5 h-3.5" />
@@ -397,32 +397,24 @@ export const PricingPage: React.FC<PricingPageProps> = ({
             {/* Left info box */}
             <div className="lg:col-span-5 space-y-4">
               {paymentTab === 'iyzico' ? (
-                <div className="bg-[#0B1120] border border-slate-800 rounded-xl p-5 space-y-3.5">
+                <div className="bg-[#151B26] border border-[#324056] rounded-xl p-5 space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-sm font-bold text-white">
+                    <div className="text-sm font-bold text-[#F1F5F9]">
                       iyzico ile Güvenli Ödeme (3D Secure)
                     </div>
-                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <ShieldCheck className="w-4 h-4 text-[#98C1D9] shrink-0" />
                   </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">
+                  <p className="text-xs text-[#A7B7CC] leading-relaxed">
                     Türkiye&apos;deki tüm Visa, Mastercard ve Troy kredi/banka kartlarıyla tek çekim veya 12 aya varan taksit seçenekleriyle ödeme yapabilirsiniz. Kart bilgileriniz PCI-DSS uyumlu iyzico altyapısında işlenir.
                   </p>
-                  <div className="flex flex-wrap gap-2 text-[11px] font-mono text-slate-300">
-                    <span className="px-2 py-1 rounded bg-[#070A12] border border-slate-800">
-                      3D Secure
-                    </span>
-                    <span className="px-2 py-1 rounded bg-[#070A12] border border-slate-800">
-                      Visa · Mastercard · Troy
-                    </span>
-                    <span className="px-2 py-1 rounded bg-[#070A12] border border-slate-800">
-                      1–12 Taksit
-                    </span>
+                  <div className="text-[11px] font-mono text-[#98C1D9] pt-1 border-t border-[#253042]">
+                    3D Secure · Visa · Mastercard · Troy · 1–12 Taksit
                   </div>
                   <div
                     className={`text-xs rounded-lg p-3 border ${
                       iyzicoConfigured
-                        ? 'bg-emerald-950/40 border-emerald-800 text-emerald-300'
-                        : 'bg-amber-950/40 border-amber-800/80 text-amber-200'
+                        ? 'bg-emerald-950/35 border-emerald-800/70 text-emerald-200'
+                        : 'bg-amber-950/35 border-amber-800/70 text-amber-200'
                     }`}
                   >
                     {iyzicoConfigured
@@ -431,27 +423,27 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="bg-[#0B1120] border border-slate-800 rounded-xl p-5 space-y-4">
-                  <div className="text-sm font-bold text-white">Kurumsal Havale / EFT Hesap Bilgileri</div>
+                <div className="bg-[#151B26] border border-[#324056] rounded-xl p-5 space-y-4">
+                  <div className="text-sm font-bold text-[#F1F5F9]">Kurumsal Havale / EFT Hesap Bilgileri</div>
                   <div className="space-y-2.5 text-xs">
                     <div>
-                      <div className="text-slate-400">Banka</div>
-                      <div className="text-slate-100 font-medium mt-0.5">{catalog.bankName}</div>
+                      <div className="text-[#7C90AA]">Banka</div>
+                      <div className="text-[#F1F5F9] font-medium mt-0.5">{catalog.bankName}</div>
                     </div>
                     <div>
-                      <div className="text-slate-400">Hesap Sahibi</div>
-                      <div className="text-slate-100 font-medium mt-0.5">{catalog.accountHolder}</div>
+                      <div className="text-[#7C90AA]">Hesap Sahibi</div>
+                      <div className="text-[#F1F5F9] font-medium mt-0.5">{catalog.accountHolder}</div>
                     </div>
                     <div>
-                      <div className="text-slate-400">IBAN</div>
-                      <div className="mt-1 flex items-center justify-between gap-2 bg-[#070A12] border border-slate-800 rounded-lg px-3 py-2">
-                        <span className="font-mono text-sky-400 font-semibold break-all">
+                      <div className="text-[#7C90AA]">IBAN</div>
+                      <div className="mt-1 flex items-center justify-between gap-2 bg-[#10151F] border border-[#324056] rounded-lg px-3 py-2">
+                        <span className="font-mono text-[#E0FBFC] font-semibold break-all">
                           {catalog.iban}
                         </span>
                         <button
                           type="button"
                           onClick={handleCopyIban}
-                          className="text-slate-400 hover:text-white shrink-0 cursor-pointer"
+                          className="text-[#A7B7CC] hover:text-[#F1F5F9] shrink-0 cursor-pointer"
                           title="IBAN Kopyala"
                         >
                           {copiedIban ? (
@@ -462,7 +454,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                         </button>
                       </div>
                     </div>
-                    <div className="pt-2 border-t border-slate-800 text-slate-400 leading-relaxed">
+                    <div className="pt-2 border-t border-[#253042] text-[#A7B7CC] leading-relaxed">
                       Açıklama kısmına e-posta adresinizi yazın. Talebiniz Yönetici Konsoluna anında düşer ve onaylandığında e-posta bildirimi alırsınız.
                     </div>
                   </div>
@@ -470,12 +462,12 @@ export const PricingPage: React.FC<PricingPageProps> = ({
               )}
 
               {!userProfile && (
-                <div className="bg-[#0B1120] border border-slate-800 rounded-xl p-4 flex items-center justify-between gap-3 text-xs">
-                  <span className="text-slate-300">Henüz hesabınız yok mu?</span>
+                <div className="bg-[#151B26] border border-[#324056] rounded-xl p-4 flex items-center justify-between gap-3 text-xs">
+                  <span className="text-[#A7B7CC]">Henüz hesabınız yok mu?</span>
                   <button
                     type="button"
                     onClick={() => onNavigate('register')}
-                    className="text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
+                    className="text-[#98C1D9] hover:text-[#E0FBFC] font-semibold cursor-pointer"
                   >
                     Ücretsiz Hesap Aç →
                   </button>
@@ -490,7 +482,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-[#A7B7CC] mb-1.5">
                     Ad Soyad *
                   </label>
                   <input
@@ -499,11 +491,11 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Örn. Ahmet Yılmaz"
-                    className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none"
+                    className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3.5 py-2.5 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-[#A7B7CC] mb-1.5">
                     Kurumsal / Hesap E-postası *
                   </label>
                   <input
@@ -512,11 +504,11 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="ornek@firma.com"
-                    className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none"
+                    className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3.5 py-2.5 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-[#A7B7CC] mb-1.5">
                     Firma / Atölye Adı
                   </label>
                   <input
@@ -524,11 +516,11 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                     value={company}
                     onChange={(e) => setCompany(e.target.value)}
                     placeholder="Örn. TMK Tekstil San. Tic."
-                    className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none"
+                    className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3.5 py-2.5 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-[#A7B7CC] mb-1.5">
                     Telefon
                   </label>
                   <input
@@ -536,14 +528,14 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="05XX XXX XX XX"
-                    className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none"
+                    className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3.5 py-2.5 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
                   />
                 </div>
               </div>
 
               {paymentTab === 'bank_transfer' && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-[#A7B7CC] mb-1.5">
                     Dekont Referans No / Fatura Notu
                   </label>
                   <textarea
@@ -551,20 +543,20 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                     value={referenceNote}
                     onChange={(e) => setReferenceNote(e.target.value)}
                     placeholder="Havale gönderen adı, dekont numarası veya kurumsal fatura vergi bilgisi..."
-                    className="w-full bg-[#0B1120] border border-slate-700 focus:border-sky-500 rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none resize-none"
+                    className="w-full bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3.5 py-2.5 text-sm text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none resize-none"
                   />
                 </div>
               )}
 
               {submitError && (
-                <div className="p-3.5 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-200 text-xs flex items-start gap-2.5">
+                <div className="p-3.5 rounded-lg bg-rose-950/50 border border-rose-800/80 text-rose-200 text-xs flex items-start gap-2.5">
                   <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                   <span>{submitError}</span>
                 </div>
               )}
 
               {submitSuccess && (
-                <div className="p-3.5 rounded-lg bg-emerald-950/60 border border-emerald-800 text-emerald-200 text-xs flex items-start gap-2.5">
+                <div className="p-3.5 rounded-lg bg-emerald-950/50 border border-emerald-800/80 text-emerald-200 text-xs flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <span>{submitSuccess}</span>
                 </div>
@@ -573,7 +565,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 px-5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3 px-5 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] disabled:opacity-60 text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>

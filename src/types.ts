@@ -238,6 +238,8 @@ export interface PricingCatalog {
 }
 
 export interface DemoSession {
+  uid: string;
+  email: string;
   clientId: string;
   startedAtMs: number;
   expiresAtMs: number;
@@ -245,6 +247,97 @@ export interface DemoSession {
   userAgent?: string;
   gpuRenderer?: string;
   convertedUserId?: string;
+  serverSignature?: string;
+}
+
+export type SimulationEngineMode = 'standard_2d' | 'gpu_2d' | 'fabric_3d' | 'kinematics_3d';
+
+export type SimulationDisplayMode = 'fabric' | 'technical' | 'dual';
+
+export type SaveSyncStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
+
+export type Fabric3DRenderStyle = 'realistic' | 'topology' | 'wireframe';
+export type Fabric3DCameraPreset = 'front' | 'back' | 'iso' | 'side' | 'macro';
+export type Kinematics3DCameraPreset = 'front' | 'knitting' | 'section' | 'macro' | 'top';
+
+export interface SimulationWorkspacePrefs {
+  engineMode: SimulationEngineMode;
+  displayMode: SimulationDisplayMode;
+  repeatX: number;
+  repeatY: number;
+  playbackSpeed: number;
+  visibleBars: Record<GuideBarId, boolean>;
+  isolatedBar: GuideBarId | null;
+  activeThreadingBar: GuideBarId;
+  showPores: boolean;
+  showNeedles: boolean;
+  showThreadingDots: boolean;
+  showStepNumbers: boolean;
+  isolateActiveBar: boolean;
+  isAutoZoom: boolean;
+  showAdvancedTools: boolean;
+  showSoftColorPicker: boolean;
+  softColors: boolean;
+  useWebGpu: boolean;
+  zoom: number;
+  activeNeedleCount: number;
+  manualInCount: number;
+  manualOutCount: number;
+  binaryStartState: '1' | '0';
+  binaryInvert: boolean;
+  binaryPatternText: string;
+  showPerformanceHud: boolean;
+  // GPU 2D viewport state
+  gpu2dLightBackdrop: boolean;
+  gpu2dZoomFactor: number;
+  // 3D Fabric viewer state (including Topoloji!)
+  fabric3dRenderStyle: Fabric3DRenderStyle;
+  fabric3dThickness: number;
+  fabric3dZDepth: number;
+  fabric3dLightAngle: number;
+  fabric3dLightBackdrop: boolean;
+  fabric3dAutoRotate: boolean;
+  fabric3dCameraPreset: Fabric3DCameraPreset;
+  fabric3dDockCollapsed: boolean;
+  // 3D Kinematics viewer state
+  kinematics3dPlaying: boolean;
+  kinematics3dCameraPreset: Kinematics3DCameraPreset;
+  kinematics3dLightBackdrop: boolean;
+  kinematics3dDockCollapsed: boolean;
+  // Interactive Editor state
+  editorActiveGbId: GuideBarId;
+  editorNeedles: number;
+  editorIsLivePreviewOpen: boolean;
+  editorShowLiveFabricCard: boolean;
+  editorSelectedGbForQuick: GuideBarId;
+  editorIsAutoZoom: boolean;
+  editorZoom: number;
+  editorPreviewRepeatX: number;
+  editorPreviewRepeatY: number;
+}
+
+export interface MachineWorkspacePrefs {
+  subTab: 'machine' | 'planner' | 'bars';
+  targetYarnInput: number;
+  selectedPlannerGbs: GuideBarId[];
+  plannerMode: 'proportional' | 'preserve' | 'alternate' | 'width';
+  plannerAdaptMode: 'grouped' | 'trim_ends';
+  plannerMaxRepeat: number;
+  isMaxRepeatManual: boolean;
+  preventCourseOverlap: boolean;
+  overlapMargin: 0 | 1 | 2;
+  saveMachineName: string;
+}
+
+export interface UserWorkspaceState {
+  uid: string;
+  activeTab: ActiveTab;
+  fabricWidthCm: number;
+  activePatternId: string;
+  currentPatternSnapshot?: PatternData;
+  simulation: SimulationWorkspacePrefs;
+  machinePrefs: MachineWorkspacePrefs;
+  updatedAt: string;
 }
 
 export interface MailLogRecord {
@@ -268,5 +361,3 @@ export interface GmailMessageSummary {
   snippet: string;
   labelIds?: string[];
 }
-
-

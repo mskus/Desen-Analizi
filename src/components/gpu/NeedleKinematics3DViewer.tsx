@@ -2,7 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { GuideBarId, PatternData } from '../../types';
+import {
+  GuideBarId,
+  Kinematics3DCameraPreset,
+  PatternData,
+  SimulationWorkspacePrefs,
+} from '../../types';
 import {
   buildTexMindFabricGeometries,
   computeFitCameraDistance,
@@ -31,9 +36,16 @@ interface NeedleKinematics3DViewerProps {
   pattern: PatternData;
   visibleBars: Record<GuideBarId, boolean>;
   onToggleBar?: (gbId: GuideBarId) => void;
+  playbackSpeed?: number;
+  onChangePlaybackSpeed?: (val: number) => void;
+  repeatX?: number;
+  repeatY?: number;
+  simPrefs?: SimulationWorkspacePrefs;
+  onChangeSimPrefs?: (partial: Partial<SimulationWorkspacePrefs>) => void;
+  onRegisterCanvasCapture?: (getter: (() => HTMLCanvasElement | null) | null) => void;
 }
 
-type KinematicsCameraPreset = 'front' | 'knitting' | 'section' | 'macro' | 'top';
+type KinematicsCameraPreset = Kinematics3DCameraPreset;
 
 function getKnittingPhaseLabel(frac: number): string {
   if (frac < 0.25) return '1. İğne Yükselişi & Eski İlmek Açılması';
@@ -45,29 +57,78 @@ function getKnittingPhaseLabel(frac: number): string {
 export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> = ({
   pattern,
   visibleBars,
+  playbackSpeed = 1,
+  onChangePlaybackSpeed,
+  repeatX = 1,
+  repeatY = 2,
+  simPrefs,
+  onChangeSimPrefs,
+  onRegisterCanvasCapture,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const captureCbRef = useRef(onRegisterCanvasCapture);
+  captureCbRef.current = onRegisterCanvasCapture;
   const [gpuInfo] = useState(() => detectGpuCapability());
   const [contextLost, setContextLost] = useState(false);
 
   const rows = pattern.rows && pattern.rows.length > 0 ? pattern.rows : [];
   const totalCourses = Math.max(1, rows.length);
-  // Show 100% of the full pattern needle width (NO 20-needle truncation!)
-  const needleSpan = getPatternNeedleSpan(pattern);
+  // Show 100% of pattern width scaled by repeatX (1x–4x pattern width)
+  const baseNeedleSpan = getPatternNeedleSpan(pattern);
+  const safeRx = Math.max(1, Math.min(4, Math.round(repeatX)));
+  const needleSpan = baseNeedleSpan * safeRx;
 
-  // Scale visible emerging fabric window height so a complete pattern motif is clearly visible below the needles
+  // Scale visible emerging fabric window height proportionally with repeatY (1x–4x) without truncating 2x–4x!
   const fabricPitchY = 0.88;
-  const visibleFabricCourses = Math.max(12, Math.min(36, Math.max(rows.length, 14)));
+  const safeRy = Math.max(1, Math.min(4, Math.round(repeatY)));
+  const baseFabricCourses = Math.max(8, rows.length);
+  const visibleFabricCourses = Math.min(240, baseFabricCourses * safeRy);
   const fabricWindowHeight = visibleFabricCourses * fabricPitchY;
   const rollerY = -(fabricWindowHeight + 0.65);
 
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [speed, setSpeed] = useState(0.85);
+  const [internalPlaying, setInternalPlaying] = useState(simPrefs?.kinematics3dPlaying ?? true);
+  const isPlaying = simPrefs?.kinematics3dPlaying ?? internalPlaying;
+  const setIsPlaying = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(isPlaying) : updater;
+    setInternalPlaying(next);
+    onChangeSimPrefs?.({ kinematics3dPlaying: next });
+  };
+
+  const [internalSpeed, setInternalSpeed] = useState(playbackSpeed);
+  const speed = onChangePlaybackSpeed ? playbackSpeed : internalSpeed;
+  const setSpeed = (v: number) =>
+    onChangePlaybackSpeed ? onChangePlaybackSpeed(v) : setInternalSpeed(v);
   const [currentCourse, setCurrentCourse] = useState(0);
   const [phaseLabel, setPhaseLabel] = useState('1. İğne Yükselişi & Eski İlmek Açılması');
-  const [camPreset, setCamPreset] = useState<KinematicsCameraPreset>('front');
-  const [lightBackdrop, setLightBackdrop] = useState(false);
-  const [dockCollapsed, setDockCollapsed] = useState(false);
+
+  const [internalCamPreset, setInternalCamPreset] = useState<KinematicsCameraPreset>(
+    simPrefs?.kinematics3dCameraPreset ?? 'front'
+  );
+  const camPreset: KinematicsCameraPreset = simPrefs?.kinematics3dCameraPreset ?? internalCamPreset;
+  const setCamPreset = (val: KinematicsCameraPreset) => {
+    setInternalCamPreset(val);
+    onChangeSimPrefs?.({ kinematics3dCameraPreset: val });
+  };
+
+  const [internalLightBackdrop, setInternalLightBackdrop] = useState(
+    simPrefs?.kinematics3dLightBackdrop ?? false
+  );
+  const lightBackdrop = simPrefs?.kinematics3dLightBackdrop ?? internalLightBackdrop;
+  const setLightBackdrop = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(lightBackdrop) : updater;
+    setInternalLightBackdrop(next);
+    onChangeSimPrefs?.({ kinematics3dLightBackdrop: next });
+  };
+
+  const [internalDockCollapsed, setInternalDockCollapsed] = useState(
+    simPrefs?.kinematics3dDockCollapsed ?? false
+  );
+  const dockCollapsed = simPrefs?.kinematics3dDockCollapsed ?? internalDockCollapsed;
+  const setDockCollapsed = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(dockCollapsed) : updater;
+    setInternalDockCollapsed(next);
+    onChangeSimPrefs?.({ kinematics3dDockCollapsed: next });
+  };
 
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
@@ -152,6 +213,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       antialias: !gpuInfo.isSoftwareRenderer,
       powerPreference: 'high-performance',
       alpha: false,
+      preserveDrawingBuffer: true,
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -324,7 +386,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     scene.add(liveFabricRoot);
 
     const fabricData = buildTexMindFabricGeometries(pattern, {
-      repeatX: 1,
+      repeatX: safeRx,
       repeatY: Math.max(2, Math.ceil(totalScrollCourses / Math.max(1, rows.length))),
       visibleBars: { GB1: true, GB2: true, GB3: true, GB4: true, GB5: true, GB6: true },
       thicknessMultiplier: 1.08,
@@ -401,7 +463,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
 
       const threadedCols: number[] = [];
       for (let n = 0; n < needleSpan; n++) {
-        if (isNeedleThreaded(cfg, n, needleSpan)) threadedCols.push(n);
+        if (isNeedleThreaded(cfg, n, baseNeedleSpan)) threadedCols.push(n);
       }
 
       if (threadedCols.length > 0) {
@@ -607,7 +669,14 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     });
     resizeObserver.observe(container);
 
+    captureCbRef.current?.(() => {
+      controls.update();
+      renderer.render(scene, camera);
+      return renderer.domElement;
+    });
+
     return () => {
+      captureCbRef.current?.(null);
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       controls.dispose();
@@ -623,7 +692,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       disposeObject3D(scene);
       renderer.dispose();
     };
-  }, [pattern, needleSpan, visibleFabricCourses, rollerY, lightBackdrop, gpuInfo]);
+  }, [pattern, baseNeedleSpan, safeRx, safeRy, needleSpan, visibleFabricCourses, rollerY, lightBackdrop, gpuInfo]);
 
   const jumpToCourse = (nextCourse: number) => {
     const safe = ((nextCourse % totalCourses) + totalCourses) % totalCourses;
@@ -637,41 +706,41 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
 
   if (!gpuInfo.supported || contextLost) {
     return (
-      <div className="w-full h-[560px] bg-[#0B1120] border border-slate-800 rounded-xl flex flex-col items-center justify-center p-6 text-center space-y-3">
+      <div className="w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-64px)] min-h-[440px] bg-[#1D2432] border border-[#324056] rounded-xl flex flex-col items-center justify-center p-6 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-amber-400" />
-        <div className="text-sm font-bold text-white">3D Canlı Örme Motoru Başlatılamadı</div>
-        <p className="text-xs text-slate-400">Tarayıcınızda WebGL2 donanım desteği gereklidir.</p>
+        <div className="text-sm font-bold text-[#F1F5F9]">3D Canlı Örme Motoru Başlatılamadı</div>
+        <p className="text-xs text-[#A7B7CC]">Tarayıcınızda WebGL2 donanım desteği gereklidir.</p>
       </div>
     );
   }
 
   return (
-    <div className="relative w-full h-[620px] sm:h-[700px] bg-[#070B13] border border-slate-800 rounded-xl overflow-hidden select-none">
+    <div className="relative w-full h-[calc(100vh-140px)] lg:h-[calc(100vh-64px)] min-h-[440px] bg-[#10151F] border border-[#324056] rounded-xl overflow-hidden select-none">
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* Minimal Top-Left Live Course & Phase Spec Badge */}
       <div className="absolute top-3 left-3 z-10 space-y-1.5 max-w-xl">
-        <div className="flex flex-wrap items-center gap-2 bg-[#0B1120]/92 border border-slate-700/80 rounded-lg px-3 py-1.5 text-xs">
-          <span className="flex items-center gap-1.5 font-semibold text-sky-400">
+        <div className="flex flex-wrap items-center gap-2 bg-[#1D2432]/92 border border-[#324056] rounded-lg px-3 py-1.5 text-xs">
+          <span className="flex items-center gap-1.5 font-semibold text-[#98C1D9]">
             <Cog className="w-3.5 h-3.5" />
             <span>3D Tarak &amp; Canlı Kumaş</span>
           </span>
-          <span className="text-slate-600">|</span>
-          <span className="font-mono text-white font-bold tabular-nums">
+          <span className="text-[#4F617B]">·</span>
+          <span className="font-mono text-[#F1F5F9] font-bold tabular-nums">
             Kurs {currentCourse + 1}/{totalCourses}
           </span>
-          <span className="text-slate-600">|</span>
-          <span className="font-mono text-[11px] text-slate-300 tabular-nums">
-            {needleSpan} iğne tam en
+          <span className="text-[#4F617B]">·</span>
+          <span className="font-mono text-[11px] text-[#A7B7CC] tabular-nums">
+            {needleSpan}İ ({safeRx}x) · {visibleFabricCourses}K ({safeRy}x)
           </span>
         </div>
 
-        <div className="bg-[#0B1120]/90 border border-sky-500/35 rounded-lg px-2.5 py-1 text-[11px] font-medium text-sky-200 inline-block">
+        <div className="bg-[#1D2432]/90 border border-[#98C1D9]/35 rounded-lg px-2.5 py-1 text-[11px] font-medium text-[#E0FBFC] inline-block">
           {phaseLabel}
         </div>
 
         {activeRow && (
-          <div className="flex flex-wrap items-center gap-1 bg-[#0B1120]/90 border border-slate-700/80 rounded-lg px-2 py-1 text-[11px] font-mono">
+          <div className="flex flex-wrap items-center gap-1 bg-[#1D2432]/90 border border-[#324056] rounded-lg px-2 py-1 text-[11px] font-mono">
             {activeBarIds.map((gbId) => {
               const cfg = pattern.guideBars[gbId];
               const isClash = clashInfo.collidingBars.includes(gbId);
@@ -681,10 +750,10 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
                   key={gbId}
                   className={`px-1.5 py-0.5 rounded flex items-center gap-1 tabular-nums ${
                     !isVisible
-                      ? 'bg-slate-950 text-slate-600 border border-slate-800'
+                      ? 'bg-[#10151F] text-[#7C90AA] border border-[#253042]'
                       : isClash
                       ? 'bg-rose-950 text-rose-200 border border-rose-500/70'
-                      : 'bg-slate-900 text-slate-200 border border-slate-700/70'
+                      : 'bg-[#151B26] text-[#F1F5F9] border border-[#324056]'
                   }`}
                 >
                   <span
@@ -720,21 +789,21 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
         <button
           type="button"
           onClick={() => setDockCollapsed((v) => !v)}
-          className="mb-1 px-3 py-0.5 rounded-t-lg bg-[#0B1120]/95 border border-b-0 border-slate-700/90 text-[10px] font-semibold text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
+          className="mb-1 px-3 py-0.5 rounded-t-lg bg-[#1D2432]/95 border border-b-0 border-[#324056] text-[10px] font-semibold text-[#A7B7CC] hover:text-[#E0FBFC] flex items-center gap-1 cursor-pointer"
         >
           {dockCollapsed ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           <span>{dockCollapsed ? 'Kontrolleri Göster' : 'Kontrolleri Gizle'}</span>
         </button>
 
         {!dockCollapsed && (
-          <div className="flex flex-wrap items-center justify-center gap-2 bg-[#0B1120]/95 border border-slate-700/90 rounded-xl px-3 py-2 text-xs shadow-2xl">
+          <div className="flex flex-wrap items-center justify-center gap-2 bg-[#1D2432]/95 border border-[#324056] rounded-xl px-3 py-2 text-xs shadow-2xl">
             <button
               type="button"
               onClick={() => {
                 setIsPlaying(false);
                 jumpToCourse(currentCourse - 1);
               }}
-              className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-white cursor-pointer"
+              className="p-1.5 rounded bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] cursor-pointer"
               title="Önceki Kurs"
             >
               <SkipBack className="w-3.5 h-3.5" />
@@ -743,7 +812,11 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
             <button
               type="button"
               onClick={() => setIsPlaying((p) => !p)}
-              className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+              className={`px-3 py-1.5 rounded font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                isPlaying
+                  ? 'bg-[#EE6C4D] hover:bg-[#E05A3B] text-white'
+                  : 'bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC]'
+              }`}
             >
               {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
               <span>{isPlaying ? 'Duraklat' : 'Oynat'}</span>
@@ -755,7 +828,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
                 setIsPlaying(false);
                 jumpToCourse(currentCourse + 1);
               }}
-              className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-white cursor-pointer"
+              className="p-1.5 rounded bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] cursor-pointer"
               title="Sonraki Kurs"
             >
               <SkipForward className="w-3.5 h-3.5" />
@@ -770,23 +843,29 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
                 setIsPlaying(false);
                 jumpToCourse(parseInt(e.target.value, 10));
               }}
-              className="w-24 sm:w-36 accent-sky-500"
+              className="w-24 sm:w-36 accent-[#98C1D9]"
               aria-label="Kurs Konumu"
             />
 
-            <select
-              value={speed}
-              onChange={(e) => setSpeed(parseFloat(e.target.value))}
-              className="bg-[#0F172A] border border-slate-700 rounded px-1.5 py-1 text-[11px] font-mono text-white"
-            >
-              <option value={0.2}>0.2x</option>
-              <option value={0.5}>0.5x</option>
-              <option value={0.85}>1.0x</option>
-              <option value={1.6}>1.8x</option>
-              <option value={2.5}>2.5x</option>
-            </select>
+            <div className="flex items-center gap-1">
+              <span className="text-[11px] text-[#7C90AA]">Hız:</span>
+              {[0.5, 1, 2, 3, 4].map((sp) => (
+                <button
+                  key={sp}
+                  type="button"
+                  onClick={() => setSpeed(sp)}
+                  className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-semibold cursor-pointer ${
+                    Math.abs(speed - sp) < 0.05
+                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                      : 'bg-[#151B26] text-[#A7B7CC] hover:text-white'
+                  }`}
+                >
+                  {sp}x
+                </button>
+              ))}
+            </div>
 
-            <span className="text-slate-700">|</span>
+            <span className="text-[#324056]">|</span>
 
             <div className="flex flex-wrap items-center gap-1 text-[11px]">
               {(
@@ -804,8 +883,8 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
                   onClick={() => applyCameraPreset(id)}
                   className={`px-2 py-1 rounded font-semibold cursor-pointer ${
                     camPreset === id
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white'
+                      ? 'bg-[#3D5A80] text-[#E0FBFC] ring-1 ring-[#98C1D9]/50'
+                      : 'bg-[#151B26] text-[#A7B7CC] hover:bg-[#293241] hover:text-white'
                   }`}
                 >
                   {label}
@@ -817,7 +896,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
               type="button"
               onClick={() => setLightBackdrop((v) => !v)}
               title={lightBackdrop ? 'Koyu Zemin' : 'Açık Teknik Zemin'}
-              className="p-1.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer"
+              className="p-1.5 rounded bg-[#293241] text-[#A7B7CC] hover:bg-[#323E52] hover:text-[#E0FBFC] cursor-pointer"
             >
               {lightBackdrop ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
             </button>

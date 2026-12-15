@@ -1,5 +1,30 @@
 @import "tailwindcss";
 
+:root {
+  /* Core WARPKNITT Brand Palette */
+  --wk-primary: #3D5A80;
+  --wk-primary-hover: #4A6C96;
+  --wk-secondary: #98C1D9;
+  --wk-cyan: #E0FBFC;
+  --wk-accent: #EE6C4D;
+  --wk-accent-hover: #F27D60;
+  --wk-navy: #293241;
+
+  /* Studio Structural Surfaces (derived from #293241 & #3D5A80) */
+  --wk-canvas: #151B26;
+  --wk-viewport: #10151F;
+  --wk-surface: #1D2432;
+  --wk-surface-elevated: #293241;
+  --wk-surface-hover: #323E52;
+  --wk-border: #324056;
+  --wk-border-subtle: #253042;
+
+  /* Typography */
+  --wk-text: #F1F5F9;
+  --wk-text-muted: #A7B7CC;
+  --wk-text-subtle: #7C90AA;
+}
+
 @layer base {
   html, body {
     overscroll-behavior-y: contain;
@@ -8,8 +33,13 @@
 
   body {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: #0B0F17;
-    color: #F1F5F9;
+    background-color: var(--wk-canvas);
+    color: var(--wk-text);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+    letter-spacing: -0.015em;
   }
 
   button,
@@ -20,10 +50,23 @@
     touch-action: manipulation;
   }
 
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--wk-secondary);
+    outline-offset: 1px;
+  }
+
   code, pre, .font-mono, input[type="number"] {
     font-family: 'JetBrains Mono', monospace;
     font-variant-numeric: tabular-nums;
   }
+}
+
+.font-display {
+  font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -42,6 +85,38 @@
   font-variant-numeric: tabular-nums;
 }
 
+.text-balance {
+  text-wrap: balance;
+}
+
+@keyframes wkSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes wkFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.wk-animate-sheet {
+  animation: wkSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wk-animate-fade {
+  animation: wkFadeIn 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -54,13 +129,13 @@
 :-webkit-full-screen {
   overflow-y: auto !important;
   height: 100vh !important;
-  background-color: #0B0F17 !important;
+  background-color: var(--wk-canvas) !important;
 }
 
-/* Custom Sleek Dark Theme Scrollbars */
+/* Custom Sleek Studio Scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #334155 #0B0F17;
+  scrollbar-color: #3D5A80 #151B26;
 }
 
 ::-webkit-scrollbar {
@@ -69,21 +144,20 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #0B0F17;
+  background: #151B26;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #324056;
   border-radius: 4px;
-  border: 1px solid #1e293b;
+  border: 1px solid #253042;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #3D5A80;
 }
 
 ::-webkit-scrollbar-corner {
-  background: #0B0F17;
+  background: #151B26;
 }
-

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { NumericInput } from '../common/NumericInput';
 import {
   AccountInvite,
   DemoSession,
@@ -408,27 +409,29 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
   return (
     <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-5 space-y-5">
       {/* Top Admin Header */}
-      <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.16em] text-emerald-400 font-semibold">
+          <div className="flex items-center gap-2 text-xs font-mono tracking-[0.12em] text-[#98C1D9] font-semibold">
             <ShieldCheck className="w-4 h-4" />
-            <span>YÖNETİCİ KONSOLU · YETKİLENDİRME &amp; GMAIL ALTYAPISI</span>
+            <span>Yönetici Konsolu · Yetkilendirme &amp; Gmail Altyapısı</span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold text-white mt-1">
+          <h1 className="text-xl sm:text-2xl font-bold text-[#F1F5F9] mt-1">
             Hesap Yönetimi, Üyelik Onayları ve Kurumsal Mail Merkezi
           </h1>
-          <p className="text-xs text-slate-400 mt-1 font-mono">
+          <p className="text-xs text-[#A7B7CC] mt-1 font-mono tabular-nums">
             Aktif Yönetici: {currentProfile.email} · {users.length} kayıtlı hesap · {pendingReqCount} bekleyen ödeme talebi
           </p>
         </div>
 
         {/* Section Switcher */}
-        <div className="flex flex-wrap items-center gap-1.5 bg-[#0B1120] border border-slate-800 p-1 rounded-lg">
+        <div className="flex flex-wrap items-center gap-1 bg-[#151B26] border border-[#324056] p-1 rounded-lg">
           <button
             type="button"
             onClick={() => setSection('users')}
-            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-              section === 'users' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              section === 'users'
+                ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
@@ -437,8 +440,10 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
           <button
             type="button"
             onClick={() => setSection('gmail')}
-            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-              section === 'gmail' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              section === 'gmail'
+                ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
             }`}
           >
             <Mail className="w-3.5 h-3.5" />
@@ -447,8 +452,10 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
           <button
             type="button"
             onClick={() => setSection('billing')}
-            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-              section === 'billing' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              section === 'billing'
+                ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
             }`}
           >
             <CreditCard className="w-3.5 h-3.5" />
@@ -457,8 +464,10 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
           <button
             type="button"
             onClick={() => setSection('logs')}
-            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-              section === 'logs' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+            className={`px-3 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              section === 'logs'
+                ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                : 'text-[#A7B7CC] hover:text-[#F1F5F9]'
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
@@ -468,7 +477,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
       </div>
 
       {toastMsg && (
-        <div className="bg-emerald-950/80 border border-emerald-700 text-emerald-100 px-4 py-2.5 rounded-lg text-xs font-semibold flex items-center gap-2">
+        <div className="bg-emerald-950/70 border border-emerald-700/80 text-emerald-100 px-4 py-2.5 rounded-lg text-xs font-semibold flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMsg}</span>
         </div>
@@ -478,17 +487,17 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
       {section === 'users' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* Left 8 cols: Registered Users Table */}
-          <div className="xl:col-span-8 bg-[#0F172A] border border-slate-800 rounded-xl overflow-hidden">
-            <div className="p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h2 className="text-sm font-bold text-white">Kayıtlı Kullanıcılar ve Yetki Matrisi</h2>
+          <div className="xl:col-span-8 bg-[#1D2432] border border-[#324056] rounded-xl overflow-hidden">
+            <div className="p-4 border-b border-[#253042] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="text-sm font-bold text-[#F1F5F9]">Kayıtlı Kullanıcılar ve Yetki Matrisi</h2>
               <div className="relative w-full sm:w-64">
-                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-[#7C90AA] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
                   placeholder="E-posta, ad veya firma ara..."
-                  className="w-full bg-[#0B1120] border border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500"
+                  className="w-full bg-[#151B26] border border-[#324056] rounded-lg pl-8 pr-3 py-1.5 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
                 />
               </div>
             </div>
@@ -496,7 +505,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="bg-[#0B1120] border-b border-slate-800 text-slate-400">
+                  <tr className="bg-[#151B26] border-b border-[#324056] text-[#A7B7CC]">
                     <th className="py-2.5 px-4 font-semibold">Kullanıcı</th>
                     <th className="py-2.5 px-3 font-semibold">Rol</th>
                     <th className="py-2.5 px-3 font-semibold">Paket</th>
@@ -505,34 +514,34 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                     <th className="py-2.5 px-4 font-semibold text-right">İşlem</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/80">
+                <tbody className="divide-y divide-[#253042]">
                   {filteredUsers.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                      <td colSpan={6} className="py-8 text-center text-[#A7B7CC]">
                         Henüz eşleşen kullanıcı bulunmuyor.
                       </td>
                     </tr>
                   ) : (
                     filteredUsers.map((u) => (
-                      <tr key={u.uid} className="hover:bg-slate-800/35">
+                      <tr key={u.uid} className="hover:bg-[#293241]/50 transition-colors">
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-white">{u.displayName}</div>
-                          <div className="font-mono text-[11px] text-slate-400">{u.email}</div>
+                          <div className="font-semibold text-[#F1F5F9]">{u.displayName}</div>
+                          <div className="font-mono text-[11px] text-[#A7B7CC]">{u.email}</div>
                           {u.company && (
-                            <div className="text-[11px] text-slate-500">{u.company}</div>
+                            <div className="text-[11px] text-[#7C90AA]">{u.company}</div>
                           )}
                         </td>
-                        <td className="py-3 px-3 font-medium text-slate-200">
+                        <td className="py-3 px-3 font-medium text-[#F1F5F9]">
                           {ROLE_LABELS[u.role]}
                         </td>
-                        <td className="py-3 px-3 font-mono text-sky-400">
+                        <td className="py-3 px-3 font-mono text-[#98C1D9]">
                           {PLAN_LABELS[u.plan]}
                         </td>
                         <td className="py-3 px-3">
                           <span
                             className={`inline-block px-2 py-0.5 rounded font-mono text-[11px] font-semibold ${
                               u.status === 'active'
-                                ? 'bg-emerald-950/70 text-emerald-400 border border-emerald-800/70'
+                                ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/70'
                                 : u.status === 'pending'
                                 ? 'bg-amber-950/70 text-amber-300 border border-amber-800/70'
                                 : 'bg-rose-950/70 text-rose-300 border border-rose-800/70'
@@ -547,7 +556,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                               : 'Askıda'}
                           </span>
                         </td>
-                        <td className="py-3 px-3 font-mono text-slate-400 tabular-nums">
+                        <td className="py-3 px-3 font-mono text-[#A7B7CC] tabular-nums">
                           {u.expiresAt
                             ? new Date(u.expiresAt).toLocaleDateString('tr-TR')
                             : 'Sınırsız'}
@@ -556,7 +565,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                           <button
                             type="button"
                             onClick={() => setEditingUser({ ...u })}
-                            className="px-2.5 py-1 rounded bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 font-semibold cursor-pointer"
+                            className="px-2.5 py-1 rounded bg-[#3D5A80]/30 hover:bg-[#3D5A80]/55 border border-[#98C1D9]/35 text-[#E0FBFC] font-semibold cursor-pointer transition-colors"
                           >
                             Yetkilendir
                           </button>
@@ -574,7 +583,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                               setMailBody(tpl.bodyText);
                               setSection('gmail');
                             }}
-                            className="px-2 py-1 rounded bg-[#0B1120] hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
+                            className="px-2 py-1 rounded bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#A7B7CC] hover:text-[#F1F5F9] cursor-pointer transition-colors"
                             title="Gmail ile E-posta Gönder"
                           >
                             <Mail className="w-3.5 h-3.5 inline" />
@@ -589,20 +598,20 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
 
             {/* Inline User Permission Editor Drawer */}
             {editingUser && (
-              <div className="p-5 border-t border-sky-500/40 bg-[#0B1120] space-y-4">
+              <div className="p-5 border-t border-[#98C1D9]/40 bg-[#151B26] space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs font-mono text-sky-400 font-semibold">
-                      YETKİ VE LİSANS DÜZENLEYİCİ
+                    <div className="text-xs font-mono text-[#98C1D9] font-semibold">
+                      Yetki ve Lisans Düzenleyici
                     </div>
-                    <div className="text-sm font-bold text-white">
+                    <div className="text-sm font-bold text-[#F1F5F9]">
                       {editingUser.displayName} ({editingUser.email})
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setEditingUser(null)}
-                    className="p-1.5 rounded bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                    className="p-1.5 rounded bg-[#293241] text-[#A7B7CC] hover:text-[#F1F5F9] cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -610,7 +619,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
                   <div>
-                    <label className="block text-slate-400 mb-1">Rol</label>
+                    <label className="block text-[#A7B7CC] mb-1">Rol</label>
                     <select
                       value={editingUser.role}
                       onChange={(e) => {
@@ -621,7 +630,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                           permissions: getDefaultPermissionsForRole(nextRole),
                         });
                       }}
-                      className="w-full bg-[#0F172A] border border-slate-700 rounded-lg px-2.5 py-2 text-white"
+                      className="w-full bg-[#1D2432] border border-[#324056] rounded-lg px-2.5 py-2 text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
                     >
                       {Object.entries(ROLE_LABELS).map(([k, v]) => (
                         <option key={k} value={k}>
@@ -631,13 +640,13 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-slate-400 mb-1">Paket</label>
+                    <label className="block text-[#A7B7CC] mb-1">Paket</label>
                     <select
                       value={editingUser.plan}
                       onChange={(e) =>
                         setEditingUser({ ...editingUser, plan: e.target.value as PlanTier })
                       }
-                      className="w-full bg-[#0F172A] border border-slate-700 rounded-lg px-2.5 py-2 text-white"
+                      className="w-full bg-[#1D2432] border border-[#324056] rounded-lg px-2.5 py-2 text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
                     >
                       {Object.entries(PLAN_LABELS).map(([k, v]) => (
                         <option key={k} value={k}>
@@ -647,7 +656,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-slate-400 mb-1">Durum</label>
+                    <label className="block text-[#A7B7CC] mb-1">Durum</label>
                     <select
                       value={editingUser.status}
                       onChange={(e) =>
@@ -656,7 +665,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                           status: e.target.value as UserProfile['status'],
                         })
                       }
-                      className="w-full bg-[#0F172A] border border-slate-700 rounded-lg px-2.5 py-2 text-white"
+                      className="w-full bg-[#1D2432] border border-[#324056] rounded-lg px-2.5 py-2 text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
                     >
                       <option value="active">Aktif</option>
                       <option value="pending">Onay Bekliyor</option>
@@ -665,7 +674,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-slate-400 mb-1">Hızlı Süre Ata</label>
+                    <label className="block text-[#A7B7CC] mb-1">Hızlı Süre Ata</label>
                     <div className="flex gap-1">
                       <button
                         type="button"
@@ -676,7 +685,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                             expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
                           })
                         }
-                        className="flex-1 py-2 rounded bg-[#0F172A] hover:bg-slate-800 border border-slate-700 text-slate-200 font-mono cursor-pointer"
+                        className="flex-1 py-2 rounded bg-[#1D2432] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] font-mono cursor-pointer transition-colors"
                       >
                         +30g
                       </button>
@@ -689,7 +698,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                             expiresAt: new Date(Date.now() + 365 * 86400000).toISOString(),
                           })
                         }
-                        className="flex-1 py-2 rounded bg-[#0F172A] hover:bg-slate-800 border border-slate-700 text-slate-200 font-mono cursor-pointer"
+                        className="flex-1 py-2 rounded bg-[#1D2432] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] font-mono cursor-pointer transition-colors"
                       >
                         +1Y
                       </button>
@@ -698,7 +707,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                         onClick={() =>
                           setEditingUser({ ...editingUser, status: 'active', expiresAt: null })
                         }
-                        className="flex-1 py-2 rounded bg-[#0F172A] hover:bg-slate-800 border border-slate-700 text-emerald-300 font-mono cursor-pointer"
+                        className="flex-1 py-2 rounded bg-[#1D2432] hover:bg-[#293241] border border-[#324056] text-[#E0FBFC] font-mono cursor-pointer transition-colors"
                       >
                         ∞
                       </button>
@@ -707,17 +716,17 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                 </div>
 
                 <div>
-                  <div className="text-xs text-slate-400 mb-2">Modül İzin Anahtarları</div>
+                  <div className="text-xs text-[#A7B7CC] mb-2">Modül İzin Anahtarları</div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {PERMISSION_LABELS.map((perm) => {
                       const enabled = Boolean(editingUser.permissions?.[perm.key]);
                       return (
                         <label
                           key={perm.key}
-                          className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer ${
+                          className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${
                             enabled
-                              ? 'bg-sky-950/40 border-sky-700/70 text-sky-100'
-                              : 'bg-[#0F172A] border-slate-800 text-slate-400'
+                              ? 'bg-[#3D5A80]/35 border-[#98C1D9]/50 text-[#E0FBFC]'
+                              : 'bg-[#1D2432] border-[#324056] text-[#A7B7CC]'
                           }`}
                         >
                           <input
@@ -732,7 +741,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                                 },
                               })
                             }
-                            className="accent-sky-500"
+                            className="accent-[#98C1D9]"
                           />
                           <span>{perm.label}</span>
                         </label>
@@ -745,7 +754,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setEditingUser(null)}
-                    className="px-3.5 py-2 rounded-lg bg-[#0F172A] border border-slate-700 text-xs text-slate-300 cursor-pointer"
+                    className="px-3.5 py-2 rounded-lg bg-[#1D2432] hover:bg-[#293241] border border-[#324056] text-xs text-[#A7B7CC] hover:text-[#F1F5F9] cursor-pointer"
                   >
                     Vazgeç
                   </button>
@@ -753,7 +762,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                     type="button"
                     disabled={savingUser}
                     onClick={handleSaveUserEdits}
-                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     {savingUser ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -771,13 +780,13 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
           <div className="xl:col-span-4 space-y-5">
             <form
               onSubmit={handleCreateInvite}
-              className="bg-[#0F172A] border border-slate-800 rounded-xl p-5 space-y-3.5"
+              className="bg-[#1D2432] border border-[#324056] rounded-xl p-5 space-y-3.5"
             >
-              <div className="flex items-center gap-2 text-sm font-bold text-white">
-                <UserPlus className="w-4 h-4 text-sky-400" />
+              <div className="flex items-center gap-2 text-sm font-bold text-[#F1F5F9]">
+                <UserPlus className="w-4 h-4 text-[#98C1D9]" />
                 <span>Yeni Hesap Davet &amp; Ön Yetkilendirme</span>
               </div>
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-[#A7B7CC] leading-relaxed">
                 Önceden yetkilendirdiğiniz e-posta adresiyle kayıt olan kullanıcı otomatik olarak seçtiğiniz rol ve paketle aktif olur.
               </p>
 
@@ -788,27 +797,27 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
                   placeholder="Davet edilecek e-posta *"
-                  className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                  className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-3 py-2 text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
                 />
                 <input
                   type="text"
                   value={inviteName}
                   onChange={(e) => setInviteName(e.target.value)}
                   placeholder="Ad Soyad"
-                  className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                  className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-3 py-2 text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
                 />
                 <input
                   type="text"
                   value={inviteCompany}
                   onChange={(e) => setInviteCompany(e.target.value)}
                   placeholder="Firma / Departman"
-                  className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                  className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-3 py-2 text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <select
                     value={inviteRole}
                     onChange={(e) => setInviteRole(e.target.value as UserRole)}
-                    className="bg-[#0B1120] border border-slate-700 rounded-lg px-2.5 py-2 text-white"
+                    className="bg-[#151B26] border border-[#324056] rounded-lg px-2.5 py-2 text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
                   >
                     <option value="pro">Pro Tasarımcı</option>
                     <option value="starter">Atölye Üyesi</option>
@@ -817,7 +826,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                   <select
                     value={invitePlan}
                     onChange={(e) => setInvitePlan(e.target.value as PlanTier)}
-                    className="bg-[#0B1120] border border-slate-700 rounded-lg px-2.5 py-2 text-white"
+                    className="bg-[#151B26] border border-[#324056] rounded-lg px-2.5 py-2 text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
                   >
                     <option value="pro">Profesyonel 3D</option>
                     <option value="atolye">Atölye</option>
@@ -827,7 +836,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                 <select
                   value={inviteDays}
                   onChange={(e) => setInviteDays(Number(e.target.value))}
-                  className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-2.5 py-2 text-white"
+                  className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-2.5 py-2 text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
                 >
                   <option value={30}>30 Günlük Lisans</option>
                   <option value={90}>90 Günlük Lisans</option>
@@ -839,7 +848,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
               <button
                 type="submit"
                 disabled={creatingInvite}
-                className="w-full py-2.5 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#F1F5F9] text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 {creatingInvite && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Ön Yetkilendirme Kaydet</span>
@@ -847,22 +856,22 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
             </form>
 
             {/* Active Invites List */}
-            <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-4 space-y-3">
-              <div className="text-xs font-bold text-white">
+            <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 space-y-3">
+              <div className="text-xs font-bold text-[#F1F5F9]">
                 Tanımlı Hesap Davetleri ({invites.length})
               </div>
               {invites.length === 0 ? (
-                <div className="text-xs text-slate-500">Henüz tanımlı davet yok.</div>
+                <div className="text-xs text-[#7C90AA]">Henüz tanımlı davet yok.</div>
               ) : (
                 <div className="space-y-2 max-h-60 overflow-y-auto">
                   {invites.map((inv) => (
                     <div
                       key={inv.id}
-                      className="p-2.5 rounded-lg bg-[#0B1120] border border-slate-800 flex items-center justify-between gap-2 text-xs"
+                      className="p-2.5 rounded-lg bg-[#151B26] border border-[#324056] flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="font-mono text-white truncate">{inv.email}</div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="font-mono text-[#F1F5F9] truncate">{inv.email}</div>
+                        <div className="text-[11px] text-[#A7B7CC]">
                           {ROLE_LABELS[inv.role]} · {PLAN_LABELS[inv.plan]}
                         </div>
                       </div>
@@ -881,7 +890,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                             setMailBody(tpl.bodyText);
                             setSection('gmail');
                           }}
-                          className="p-1.5 rounded bg-sky-600/20 text-sky-300 hover:bg-sky-600/30 cursor-pointer"
+                          className="p-1.5 rounded bg-[#3D5A80]/30 text-[#E0FBFC] hover:bg-[#3D5A80]/55 cursor-pointer transition-colors"
                           title="Gmail ile Davet Gönder"
                         >
                           <Mail className="w-3.5 h-3.5" />
@@ -889,7 +898,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                         <button
                           type="button"
                           onClick={() => adminDeleteAccountInvite(inv.id)}
-                          className="p-1.5 rounded bg-rose-950/60 text-rose-400 hover:text-rose-300 cursor-pointer"
+                          className="p-1.5 rounded bg-rose-950/60 text-rose-300 hover:text-rose-200 cursor-pointer transition-colors"
                           title="Daveti Sil"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -908,23 +917,23 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
       {section === 'gmail' && (
         <div className="space-y-5">
           {!gmailToken ? (
-            <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-8 max-w-2xl mx-auto text-center space-y-5">
-              <div className="w-12 h-12 rounded-xl bg-sky-600/20 border border-sky-500/40 flex items-center justify-center mx-auto text-sky-400">
+            <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-8 max-w-2xl mx-auto text-center space-y-5">
+              <div className="w-12 h-12 rounded-xl bg-[#3D5A80]/40 border border-[#98C1D9]/40 flex items-center justify-center mx-auto text-[#E0FBFC]">
                 <Mail className="w-6 h-6" />
               </div>
               <div className="space-y-2">
-                <h2 className="text-xl font-bold text-white">
+                <h2 className="text-xl font-bold text-[#F1F5F9]">
                   Yönetici Gmail Mail Altyapısını Bağlayın
                 </h2>
-                <p className="text-sm text-slate-300 leading-relaxed">
+                <p className="text-sm text-[#A7B7CC] leading-relaxed">
                   Google hesabınızla Gmail bağlantısını kurduğunuzda; yeni hesap davetlerini, üyelik/havale aktivasyon onaylarını ve güvenlik uyarılarını doğrudan kurumsal Gmail adresinizden gönderebilir ve gelen destek/ödeme mesajlarını buradan görüntüleyebilirsiniz.
                 </p>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-[#7C90AA]">
                   Güvenlik: Erişim belirteci tarayıcı diski veya çerezlere asla yazılmaz, yalnızca bu oturumun belleğinde tutulur ve her gönderim öncesi sizden açık onay istenir.
                 </p>
               </div>
               {gmailError && (
-                <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-200 text-xs text-left">
+                <div className="p-3 rounded-lg bg-rose-950/50 border border-rose-800/80 text-rose-200 text-xs text-left">
                   {gmailError}
                 </div>
               )}
@@ -932,10 +941,10 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                 type="button"
                 disabled={connectingGmail}
                 onClick={handleConnectGmail}
-                className="mx-auto h-11 px-6 rounded-lg bg-white hover:bg-slate-100 text-[#1f1f1f] font-semibold text-sm flex items-center justify-center gap-3 cursor-pointer"
+                className="mx-auto h-11 px-6 rounded-lg bg-white hover:bg-slate-100 text-[#1f1f1f] font-semibold text-sm flex items-center justify-center gap-3 cursor-pointer transition-colors"
               >
                 {connectingGmail ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-sky-600" />
+                  <Loader2 className="w-4 h-4 animate-spin text-[#3D5A80]" />
                 ) : (
                   <svg viewBox="0 0 48 48" className="w-5 h-5 block" aria-hidden="true">
                     <path
@@ -952,7 +961,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                     />
                     <path
                       fill="#34A853"
-                      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l7.98-6.19C6.51 42.62 14.62 48 24 48z"
+                      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l7.98 6.19C6.51 42.62 14.62 48 24 48z"
                     />
                   </svg>
                 )}
@@ -962,20 +971,20 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
           ) : (
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
               {/* Composer */}
-              <div className="xl:col-span-6 bg-[#0F172A] border border-slate-800 rounded-xl p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+              <div className="xl:col-span-6 bg-[#1D2432] border border-[#324056] rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#253042]">
                   <div>
-                    <div className="text-xs font-mono text-emerald-400 font-semibold">
-                      BAĞLI GMAIL: {gmailEmail || currentProfile.email}
+                    <div className="text-xs font-mono text-emerald-300 font-semibold">
+                      Bağlı Gmail: {gmailEmail || currentProfile.email}
                     </div>
-                    <h2 className="text-sm font-bold text-white mt-0.5">
+                    <h2 className="text-sm font-bold text-[#F1F5F9] mt-0.5">
                       Güvenli Yönetici E-postası Gönder
                     </h2>
                   </div>
                   <button
                     type="button"
                     onClick={handleConnectGmail}
-                    className="text-xs text-slate-400 hover:text-white cursor-pointer"
+                    className="text-xs text-[#A7B7CC] hover:text-[#F1F5F9] cursor-pointer"
                   >
                     Hesabı Yenile
                   </button>
@@ -996,10 +1005,10 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                       key={tId}
                       type="button"
                       onClick={() => applyTemplate(tId)}
-                      className={`px-2.5 py-1 rounded-md border font-medium cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-md border font-medium cursor-pointer transition-colors ${
                         mailTemplateType === tId
-                          ? 'bg-sky-600 border-sky-500 text-white'
-                          : 'bg-[#0B1120] border-slate-800 text-slate-300 hover:border-slate-700'
+                          ? 'bg-[#3D5A80] border-[#98C1D9]/40 text-[#E0FBFC]'
+                          : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-[#F1F5F9]'
                       }`}
                     >
                       {label}
@@ -1009,14 +1018,14 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
 
                 <div className="space-y-3 text-xs">
                   <div>
-                    <label className="block text-slate-400 mb-1">Alıcı E-posta *</label>
+                    <label className="block text-[#A7B7CC] mb-1">Alıcı E-posta *</label>
                     <input
                       type="email"
                       value={mailTo}
                       onChange={(e) => setMailTo(e.target.value)}
                       list="admin-user-emails"
                       placeholder="ornek@firma.com"
-                      className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                      className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-3 py-2 text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
                     />
                     <datalist id="admin-user-emails">
                       {users.map((u) => (
@@ -1028,35 +1037,35 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-slate-400 mb-1">Konu *</label>
+                    <label className="block text-[#A7B7CC] mb-1">Konu *</label>
                     <input
                       type="text"
                       value={mailSubject}
                       onChange={(e) => setMailSubject(e.target.value)}
                       placeholder="E-posta konusu"
-                      className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                      className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-3 py-2 text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-slate-400 mb-1">Mesaj İçeriği *</label>
+                    <label className="block text-[#A7B7CC] mb-1">Mesaj İçeriği *</label>
                     <textarea
                       rows={8}
                       value={mailBody}
                       onChange={(e) => setMailBody(e.target.value)}
                       placeholder="E-posta metni..."
-                      className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                      className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-3 py-2 text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
                     />
                   </div>
                 </div>
 
                 {gmailError && (
-                  <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-200 text-xs">
+                  <div className="p-3 rounded-lg bg-rose-950/50 border border-rose-800/80 text-rose-200 text-xs">
                     {gmailError}
                   </div>
                 )}
                 {gmailNotice && (
-                  <div className="p-3 rounded-lg bg-emerald-950/60 border border-emerald-800 text-emerald-200 text-xs">
+                  <div className="p-3 rounded-lg bg-emerald-950/50 border border-emerald-800/80 text-emerald-200 text-xs">
                     {gmailNotice}
                   </div>
                 )}
@@ -1071,7 +1080,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                     setGmailError(null);
                     setConfirmSendOpen(true);
                   }}
-                  className="w-full py-2.5 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-2.5 px-4 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>Önizle ve Gmail ile Gönder</span>
@@ -1080,9 +1089,9 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
 
               {/* Right: Live Gmail Inbox + Audit Mail Logs */}
               <div className="xl:col-span-6 space-y-5">
-                <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-5 space-y-3">
+                <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-white">Canlı Gmail Mesajları</h3>
+                    <h3 className="text-sm font-bold text-[#F1F5F9]">Canlı Gmail Mesajları</h3>
                     <div className="flex items-center gap-1.5">
                       <input
                         type="text"
@@ -1092,13 +1101,13 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                           if (e.key === 'Enter') loadGmailMessages(gmailToken, gmailSearch);
                         }}
                         placeholder="Gmail'de ara..."
-                        className="bg-[#0B1120] border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white w-44 focus:outline-none focus:border-sky-500"
+                        className="bg-[#151B26] border border-[#324056] rounded-lg px-2.5 py-1 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] w-44 focus:outline-none focus:border-[#98C1D9]"
                       />
                       <button
                         type="button"
                         onClick={() => loadGmailMessages(gmailToken, gmailSearch)}
                         disabled={loadingGmailInbox}
-                        className="p-1.5 rounded-lg bg-[#0B1120] border border-slate-700 text-slate-300 hover:text-white cursor-pointer"
+                        className="p-1.5 rounded-lg bg-[#151B26] border border-[#324056] text-[#A7B7CC] hover:text-[#F1F5F9] cursor-pointer"
                       >
                         <RefreshCw
                           className={`w-3.5 h-3.5 ${loadingGmailInbox ? 'animate-spin' : ''}`}
@@ -1112,12 +1121,12 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                       {[1, 2, 3].map((n) => (
                         <div
                           key={n}
-                          className="h-14 rounded-lg bg-slate-800/60 animate-pulse"
+                          className="h-14 rounded-lg bg-[#293241]/70 animate-pulse"
                         />
                       ))}
                     </div>
                   ) : gmailMessages.length === 0 ? (
-                    <div className="py-6 text-center text-xs text-slate-400">
+                    <div className="py-6 text-center text-xs text-[#A7B7CC]">
                       Henüz listelenen Gmail mesajı yok. Yenile düğmesiyle son iletileri getirebilirsiniz.
                     </div>
                   ) : (
@@ -1125,16 +1134,16 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                       {gmailMessages.map((msg) => (
                         <div
                           key={msg.id}
-                          className="p-3 rounded-lg bg-[#0B1120] border border-slate-800 text-xs space-y-1"
+                          className="p-3 rounded-lg bg-[#151B26] border border-[#324056] text-xs space-y-1"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-white truncate">{msg.subject}</span>
-                            <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                            <span className="font-semibold text-[#F1F5F9] truncate">{msg.subject}</span>
+                            <span className="text-[10px] font-mono text-[#7C90AA] shrink-0">
                               {msg.date.slice(0, 22)}
                             </span>
                           </div>
-                          <div className="text-[11px] text-sky-400 truncate">{msg.from}</div>
-                          <div className="text-[11px] text-slate-400 line-clamp-2">{msg.snippet}</div>
+                          <div className="text-[11px] text-[#98C1D9] truncate">{msg.from}</div>
+                          <div className="text-[11px] text-[#A7B7CC] line-clamp-2">{msg.snippet}</div>
                         </div>
                       ))}
                     </div>
@@ -1142,26 +1151,26 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                 </div>
 
                 {/* Sent Mail Audit Log */}
-                <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-5 space-y-3">
-                  <h3 className="text-sm font-bold text-white">
+                <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-[#F1F5F9]">
                     Sistemden Gönderilen E-posta Günlüğü ({mailLogs.length})
                   </h3>
                   {mailLogs.length === 0 ? (
-                    <div className="text-xs text-slate-500">Henüz gönderim kaydı bulunmuyor.</div>
+                    <div className="text-xs text-[#7C90AA]">Henüz gönderim kaydı bulunmuyor.</div>
                   ) : (
                     <div className="space-y-2 max-h-60 overflow-y-auto">
                       {mailLogs.map((ml) => (
                         <div
                           key={ml.id}
-                          className="p-2.5 rounded-lg bg-[#0B1120] border border-slate-800 text-xs flex items-start justify-between gap-3"
+                          className="p-2.5 rounded-lg bg-[#151B26] border border-[#324056] text-xs flex items-start justify-between gap-3"
                         >
                           <div className="min-w-0">
-                            <div className="font-semibold text-white truncate">{ml.subject}</div>
-                            <div className="font-mono text-[11px] text-sky-400 truncate">
+                            <div className="font-semibold text-[#F1F5F9] truncate">{ml.subject}</div>
+                            <div className="font-mono text-[11px] text-[#98C1D9] truncate">
                               Alıcı: {ml.to}
                             </div>
                           </div>
-                          <span className="text-[10px] font-mono text-slate-500 shrink-0 tabular-nums">
+                          <span className="text-[10px] font-mono text-[#7C90AA] shrink-0 tabular-nums">
                             {new Date(ml.sentAt).toLocaleString('tr-TR')}
                           </span>
                         </div>
@@ -1175,30 +1184,30 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
 
           {/* Mandatory Confirmation Modal before calling Gmail API send */}
           {confirmSendOpen && (
-            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-              <div className="w-full max-w-lg bg-[#0F172A] border border-slate-700 rounded-xl p-6 space-y-4 shadow-2xl">
+            <div className="fixed inset-0 z-50 bg-[#10151F]/80 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="w-full max-w-lg bg-[#1D2432] border border-[#324056] rounded-xl p-6 space-y-4 shadow-2xl">
                 <div className="flex items-start gap-3">
                   <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                   <div>
-                    <h3 className="text-base font-bold text-white">
+                    <h3 className="text-base font-bold text-[#F1F5F9]">
                       Gmail Gönderimini Onaylayın
                     </h3>
-                    <p className="text-xs text-slate-300 mt-1">
-                      Aşağıdaki e-posta <span className="font-mono text-sky-400">{gmailEmail}</span> hesabınız üzerinden alıcıya doğrudan gönderilecektir.
+                    <p className="text-xs text-[#A7B7CC] mt-1">
+                      Aşağıdaki e-posta <span className="font-mono text-[#E0FBFC]">{gmailEmail}</span> hesabınız üzerinden alıcıya doğrudan gönderilecektir.
                     </p>
                   </div>
                 </div>
 
-                <div className="bg-[#0B1120] border border-slate-800 rounded-lg p-3.5 text-xs space-y-1.5">
+                <div className="bg-[#151B26] border border-[#324056] rounded-lg p-3.5 text-xs space-y-1.5">
                   <div>
-                    <span className="text-slate-400">Alıcı: </span>
-                    <span className="font-mono text-white">{mailTo}</span>
+                    <span className="text-[#7C90AA]">Alıcı: </span>
+                    <span className="font-mono text-[#F1F5F9]">{mailTo}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400">Konu: </span>
-                    <span className="font-semibold text-white">{mailSubject}</span>
+                    <span className="text-[#7C90AA]">Konu: </span>
+                    <span className="font-semibold text-[#F1F5F9]">{mailSubject}</span>
                   </div>
-                  <div className="pt-2 border-t border-slate-800 text-slate-300 whitespace-pre-wrap max-h-40 overflow-y-auto">
+                  <div className="pt-2 border-t border-[#253042] text-[#A7B7CC] whitespace-pre-wrap max-h-40 overflow-y-auto">
                     {mailBody}
                   </div>
                 </div>
@@ -1208,7 +1217,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                     type="button"
                     onClick={() => setConfirmSendOpen(false)}
                     disabled={sendingMail}
-                    className="px-4 py-2 rounded-lg bg-[#0B1120] border border-slate-700 text-xs text-slate-300 cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-[#151B26] border border-[#324056] text-xs text-[#A7B7CC] hover:text-[#F1F5F9] cursor-pointer"
                   >
                     İptal
                   </button>
@@ -1216,7 +1225,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                     type="button"
                     onClick={handleConfirmAndSendGmail}
                     disabled={sendingMail}
-                    className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors"
                   >
                     {sendingMail ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1236,15 +1245,15 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
       {section === 'billing' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* Requests Queue */}
-          <div className="xl:col-span-7 bg-[#0F172A] border border-slate-800 rounded-xl overflow-hidden">
-            <div className="p-4 border-b border-slate-800">
-              <h2 className="text-sm font-bold text-white">
+          <div className="xl:col-span-7 bg-[#1D2432] border border-[#324056] rounded-xl overflow-hidden">
+            <div className="p-4 border-b border-[#253042]">
+              <h2 className="text-sm font-bold text-[#F1F5F9]">
                 Havale / EFT ve Üyelik Aktivasyon Talepleri ({requests.length})
               </h2>
             </div>
-            <div className="divide-y divide-slate-800">
+            <div className="divide-y divide-[#253042]">
               {requests.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-400">
+                <div className="p-8 text-center text-xs text-[#A7B7CC]">
                   Henüz ödeme / aktivasyon talebi bulunmuyor.
                 </div>
               ) : (
@@ -1252,19 +1261,19 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                   <div key={req.id} className="p-4 space-y-2.5 text-xs">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <div className="font-bold text-white">
+                        <div className="font-bold text-[#F1F5F9]">
                           {req.fullName}{' '}
-                          <span className="font-mono font-normal text-sky-400">({req.email})</span>
+                          <span className="font-mono font-normal text-[#98C1D9]">({req.email})</span>
                         </div>
-                        <div className="text-slate-400 mt-0.5">
+                        <div className="text-[#A7B7CC] mt-0.5">
                           {req.company || 'Bireysel'} · {req.phone || 'Telefon yok'}
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="font-mono font-bold text-white tabular-nums">
+                        <div className="font-mono font-bold text-[#F1F5F9] tabular-nums">
                           {PLAN_LABELS[req.plan]} · {req.amountTry.toLocaleString('tr-TR')} ₺
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-[11px] text-[#A7B7CC] tabular-nums">
                           {req.billingCycle === 'yearly' ? 'Yıllık' : 'Aylık'} ·{' '}
                           {new Date(req.createdAt).toLocaleString('tr-TR')}
                         </div>
@@ -1272,7 +1281,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                     </div>
 
                     {req.referenceNote && (
-                      <div className="p-2.5 rounded bg-[#0B1120] border border-slate-800 text-slate-300">
+                      <div className="p-2.5 rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
                         Not / Dekont: {req.referenceNote}
                       </div>
                     )}
@@ -1281,7 +1290,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                       <span
                         className={`px-2 py-0.5 rounded font-mono text-[11px] font-semibold ${
                           req.status === 'approved'
-                            ? 'bg-emerald-950/70 text-emerald-400 border border-emerald-800'
+                            ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800'
                             : req.status === 'rejected'
                             ? 'bg-rose-950/70 text-rose-300 border border-rose-800'
                             : 'bg-amber-950/70 text-amber-300 border border-amber-800'
@@ -1299,7 +1308,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                           <button
                             type="button"
                             onClick={() => handleProcessRequest(req, 'approved')}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                           >
                             <Check className="w-3.5 h-3.5" />
                             <span>Onayla ve Aktifleştir</span>
@@ -1307,7 +1316,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                           <button
                             type="button"
                             onClick={() => handleProcessRequest(req, 'rejected')}
-                            className="px-3 py-1.5 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-200 font-semibold flex items-center gap-1 cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-200 font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                           >
                             <X className="w-3.5 h-3.5" />
                             <span>Reddet</span>
@@ -1322,8 +1331,8 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
           </div>
 
           {/* Pricing & Bank Settings Editor */}
-          <div className="xl:col-span-5 bg-[#0F172A] border border-slate-800 rounded-xl p-5 space-y-4">
-            <h2 className="text-sm font-bold text-white">
+          <div className="xl:col-span-5 bg-[#1D2432] border border-[#324056] rounded-xl p-5 space-y-4">
+            <h2 className="text-sm font-bold text-[#F1F5F9]">
               Paket Fiyatları ve Banka / IBAN Ayarları
             </h2>
 
@@ -1331,70 +1340,78 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
               {catalogDraft.tiers.map((tier, idx) => (
                 <div
                   key={tier.id}
-                  className="p-3 rounded-lg bg-[#0B1120] border border-slate-800 space-y-2"
+                  className="p-3 rounded-lg bg-[#151B26] border border-[#324056] space-y-2"
                 >
-                  <div className="font-bold text-white">{tier.name}</div>
+                  <div className="font-bold text-[#F1F5F9]">{tier.name}</div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Aylık (₺)</label>
-                      <input
-                        type="number"
+                      <label className="block text-[11px] text-[#A7B7CC] mb-1">Aylık (₺)</label>
+                      <NumericInput
                         value={tier.monthlyPriceTry}
-                        onChange={(e) => {
+                        min={0}
+                        max={1000000}
+                        integer
+                        fallbackValue={0}
+                        onChange={(val) => {
                           const next = [...catalogDraft.tiers];
-                          next[idx] = { ...tier, monthlyPriceTry: Number(e.target.value) || 0 };
+                          next[idx] = { ...tier, monthlyPriceTry: val };
                           setCatalogDraft({ ...catalogDraft, tiers: next });
                         }}
-                        className="w-full bg-[#0F172A] border border-slate-700 rounded px-2.5 py-1.5 text-white font-mono"
+                        ariaLabel={`${tier.name} Aylık Fiyat`}
+                        className="w-full bg-[#1D2432] border border-[#324056] rounded px-2.5 py-1.5 text-[#F1F5F9] font-mono tabular-nums"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Yıllık (₺)</label>
-                      <input
-                        type="number"
+                      <label className="block text-[11px] text-[#A7B7CC] mb-1">Yıllık (₺)</label>
+                      <NumericInput
                         value={tier.yearlyPriceTry}
-                        onChange={(e) => {
+                        min={0}
+                        max={10000000}
+                        integer
+                        fallbackValue={0}
+                        onChange={(val) => {
                           const next = [...catalogDraft.tiers];
-                          next[idx] = { ...tier, yearlyPriceTry: Number(e.target.value) || 0 };
+                          next[idx] = { ...tier, yearlyPriceTry: val };
                           setCatalogDraft({ ...catalogDraft, tiers: next });
                         }}
-                        className="w-full bg-[#0F172A] border border-slate-700 rounded px-2.5 py-1.5 text-white font-mono"
+                        ariaLabel={`${tier.name} Yıllık Fiyat`}
+                        className="w-full bg-[#1D2432] border border-[#324056] rounded px-2.5 py-1.5 text-[#F1F5F9] font-mono tabular-nums"
                       />
                     </div>
                   </div>
                 </div>
               ))}
 
-              <div className="pt-2 border-t border-slate-800 space-y-2">
+              <div className="pt-2 border-t border-[#253042] space-y-2">
                 <div>
-                  <label className="block text-slate-400 mb-1">Banka Adı</label>
+                  <label className="block text-[#A7B7CC] mb-1">Banka Adı</label>
                   <input
                     type="text"
                     value={catalogDraft.bankName}
                     onChange={(e) =>
                       setCatalogDraft({ ...catalogDraft, bankName: e.target.value })
                     }
-                    className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white"
+                    className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-3 py-2 text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-400 mb-1">Hesap Sahibi</label>
+                  <label className="block text-[#A7B7CC] mb-1">Hesap Sahibi</label>
                   <input
                     type="text"
                     value={catalogDraft.accountHolder}
                     onChange={(e) =>
                       setCatalogDraft({ ...catalogDraft, accountHolder: e.target.value })
                     }
-                    className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-white"
+                    className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-3 py-2 text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-400 mb-1">IBAN</label>
+                  <label className="block text-[#A7B7CC] mb-1">IBAN</label>
                   <input
                     type="text"
                     value={catalogDraft.iban}
                     onChange={(e) => setCatalogDraft({ ...catalogDraft, iban: e.target.value })}
-                    className="w-full bg-[#0B1120] border border-slate-700 rounded-lg px-3 py-2 text-sky-400 font-mono"
+                    className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-3 py-2 text-[#E0FBFC] font-mono focus:outline-none focus:border-[#98C1D9]"
                   />
                 </div>
               </div>
@@ -1404,7 +1421,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
               type="button"
               disabled={savingCatalog}
               onClick={handleSavePricing}
-              className="w-full py-2.5 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-2.5 px-4 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
               {savingCatalog ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1420,15 +1437,15 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
       {/* SECTION 4: 15-MINUTE DEMO TRACKING & FULL ACCESS LOGS */}
       {section === 'logs' && (
         <div className="space-y-5">
-          <div className="bg-[#0F172A] border border-slate-800 rounded-xl p-5 space-y-3">
+          <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                <Clock className="w-4 h-4 text-amber-400" />
+              <h2 className="text-sm font-bold text-[#F1F5F9] flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#EE6C4D]" />
                 <span>15 Dakikalık Demo Oturumları ({demoSessions.length})</span>
               </h2>
             </div>
             {demoSessions.length === 0 ? (
-              <div className="text-xs text-slate-500">Henüz başlatılmış demo oturumu yok.</div>
+              <div className="text-xs text-[#7C90AA]">Henüz başlatılmış demo oturumu yok.</div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {demoSessions.slice(0, 9).map((ds) => {
@@ -1437,13 +1454,13 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                   return (
                     <div
                       key={ds.clientId}
-                      className="p-3 rounded-lg bg-[#0B1120] border border-slate-800 text-xs space-y-1"
+                      className="p-3 rounded-lg bg-[#151B26] border border-[#324056] text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-slate-300 truncate">{ds.clientId}</span>
+                        <span className="font-mono text-[#F1F5F9] truncate">{ds.clientId}</span>
                         <span
                           className={`font-mono text-[11px] font-semibold tabular-nums ${
-                            expired ? 'text-slate-500' : 'text-amber-400'
+                            expired ? 'text-[#7C90AA]' : 'text-[#EE6C4D]'
                           }`}
                         >
                           {expired
@@ -1451,10 +1468,10 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                             : `${Math.floor(remSec / 60)}:${String(remSec % 60).padStart(2, '0')}`}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-400 truncate">
+                      <div className="text-[11px] text-[#A7B7CC] truncate">
                         GPU: {ds.gpuRenderer || 'Standart'}
                       </div>
-                      <div className="text-[10px] text-slate-500 font-mono">
+                      <div className="text-[10px] text-[#7C90AA] font-mono tabular-nums">
                         Başlangıç: {new Date(ds.startedAtMs).toLocaleString('tr-TR')}
                       </div>
                     </div>

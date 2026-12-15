@@ -229,25 +229,25 @@ export const PatternSummaryPanel: React.FC<PatternSummaryPanelProps> = ({
   }, [rows, activeGbIds, currentRpm]);
 
   return (
-    <section className="bg-[#111827] border border-slate-800 rounded-xl p-3 space-y-3 font-sans">
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
-        <h2 className="text-sm font-bold text-white">Özet</h2>
+    <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-3.5 space-y-3 font-sans">
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#253042]">
+        <h2 className="text-sm font-bold text-[#F1F5F9]">Mühendislik Özeti</h2>
 
         <div className="flex items-center gap-2">
           {onOpenSafetySettings && (
             <button
               type="button"
               onClick={onOpenSafetySettings}
-              className="px-2.5 py-1.5 bg-[#0B0F17] hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+              className="px-2.5 py-1.5 bg-[#293241] hover:bg-[#323E52] text-[#F1F5F9] border border-[#324056] rounded-lg text-xs font-semibold transition-colors cursor-pointer"
             >
-              Güvenlik
+              Güvenlik Sınırları
             </button>
           )}
 
           <button
             type="button"
             onClick={() => setIsExpanded((prev) => !prev)}
-            className="px-2.5 py-1.5 bg-[#0B0F17] hover:bg-slate-800 text-slate-300 hover:text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer border border-slate-700"
+            className="px-2.5 py-1.5 bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer border border-[#324056]"
           >
             <span>{isExpanded ? 'Gizle' : 'Göster'}</span>
             {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -256,13 +256,13 @@ export const PatternSummaryPanel: React.FC<PatternSummaryPanelProps> = ({
       </div>
 
       {isExpanded && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {/* Card 1: Needle Density */}
-          <div className="bg-[#0B0F17] border border-slate-800 rounded-xl p-3 space-y-2.5 flex flex-col justify-between">
+          <div className="bg-[#151B26] border border-[#253042] rounded-xl p-3.5 space-y-3 flex flex-col justify-between">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <span className="text-xs font-semibold text-[#A7B7CC] flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
                   <span>İğne Yoğunluğu</span>
                 </span>
                 <span className={`text-xs font-semibold ${needleDensityMetrics.densityColor}`}>
@@ -271,79 +271,79 @@ export const PatternSummaryPanel: React.FC<PatternSummaryPanelProps> = ({
               </div>
 
               <div className="flex items-center justify-between gap-3">
-                <span className="text-2xl font-bold text-white font-mono tabular-nums">
+                <span className="text-2xl font-bold text-[#F1F5F9] font-mono tabular-nums">
                   %{needleDensityMetrics.fillRatePercent}
                 </span>
-                <div className="w-24 bg-slate-800 h-2 rounded-full overflow-hidden">
+                <div className="w-24 bg-[#293241] h-2 rounded-full overflow-hidden">
                   <div
-                    className="bg-blue-500 h-full rounded-full transition-all"
+                    className="bg-[#98C1D9] h-full rounded-full transition-all"
                     style={{ width: `${needleDensityMetrics.fillRatePercent}%` }}
                   />
                 </div>
               </div>
             </div>
 
-            <div className="pt-2 border-t border-slate-800/80 grid grid-cols-3 gap-1 text-[11px] font-mono tabular-nums">
+            <div className="pt-2.5 border-t border-[#253042] grid grid-cols-3 gap-1 text-[11px] font-mono tabular-nums">
               <div>
-                <span className="text-slate-500 font-sans block text-[10px]">Dolu</span>
+                <span className="text-[#7C90AA] font-sans block text-[11px]">Dolu</span>
                 <strong className="text-emerald-400">{needleDensityMetrics.totalFilledNeedles}</strong>
               </div>
               <div>
-                <span className="text-slate-500 font-sans block text-[10px]">Boş</span>
+                <span className="text-[#7C90AA] font-sans block text-[11px]">Boş</span>
                 <strong className="text-rose-400">{needleDensityMetrics.totalEmptyNeedles}</strong>
               </div>
               <div>
-                <span className="text-slate-500 font-sans block text-[10px]">Limit</span>
-                <strong className="text-slate-200">{needleDensityMetrics.needleLimit}</strong>
+                <span className="text-[#7C90AA] font-sans block text-[11px]">Limit</span>
+                <strong className="text-[#F1F5F9]">{needleDensityMetrics.needleLimit}</strong>
               </div>
             </div>
           </div>
 
           {/* Card 2: Total Yarn Ends */}
-          <div className="bg-[#0B0F17] border border-slate-800 rounded-xl p-3 space-y-2.5 flex flex-col justify-between">
+          <div className="bg-[#151B26] border border-[#253042] rounded-xl p-3.5 space-y-3 flex flex-col justify-between">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
-                  <BarChart3 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span className="text-xs font-semibold text-[#A7B7CC] flex items-center gap-1.5">
+                  <BarChart3 className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
                   <span>Toplam Tel</span>
                 </span>
-                <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                <span className="text-[11px] font-mono text-[#7C90AA] tabular-nums">
                   ~{yarnConsumptionMetrics.estRunnerLengthMm} mm/rack
                 </span>
               </div>
 
               <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-bold text-cyan-300 font-mono tabular-nums">
+                <span className="text-2xl font-bold text-[#E0FBFC] font-mono tabular-nums">
                   {yarnConsumptionMetrics.totalYarnEnds.toLocaleString('tr-TR')}
                 </span>
-                <span className="text-xs text-slate-500">tel</span>
+                <span className="text-xs text-[#7C90AA]">tel</span>
               </div>
             </div>
 
-            <div className="pt-2 border-t border-slate-800/80 flex flex-wrap gap-1">
+            <div className="pt-2.5 border-t border-[#253042] flex flex-wrap gap-1.5">
               {yarnConsumptionMetrics.barBreakdown.map((bar) => (
                 <span
                   key={bar.gbId}
-                  className="px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold flex items-center gap-1 bg-[#111827] border border-slate-800"
+                  className="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold flex items-center gap-1.5 bg-[#1D2432] border border-[#324056]"
                   style={{ color: bar.color }}
                   title={`${bar.name} (${bar.yarnType} ${bar.dtex} dtex)`}
                 >
                   <span>{bar.gbId}</span>
-                  <span className="text-slate-200">{bar.requiredYarnCount}</span>
+                  <span className="text-[#F1F5F9]">{bar.requiredYarnCount}</span>
                 </span>
               ))}
             </div>
           </div>
 
           {/* Card 3: Difficulty */}
-          <div className="bg-[#0B0F17] border border-slate-800 rounded-xl p-3 space-y-2.5 flex flex-col justify-between">
+          <div className="bg-[#151B26] border border-[#253042] rounded-xl p-3.5 space-y-3 flex flex-col justify-between">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
-                  <Gauge className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="text-xs font-semibold text-[#A7B7CC] flex items-center gap-1.5">
+                  <Gauge className="w-3.5 h-3.5 text-[#EE6C4D] shrink-0" />
                   <span>Örme Zorluğu</span>
                 </span>
-                <span className="text-xs font-mono font-bold text-slate-200 tabular-nums">
+                <span className="text-xs font-mono font-bold text-[#F1F5F9] tabular-nums">
                   {knittingDifficultyMetrics.score}/100
                 </span>
               </div>
@@ -359,11 +359,11 @@ export const PatternSummaryPanel: React.FC<PatternSummaryPanelProps> = ({
                     {knittingDifficultyMetrics.level}
                   </span>
                 </div>
-                <div className="w-24 bg-slate-800 h-2 rounded-full overflow-hidden">
+                <div className="w-24 bg-[#293241] h-2 rounded-full overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all ${
                       knittingDifficultyMetrics.score >= 75
-                        ? 'bg-rose-500'
+                        ? 'bg-[#EE6C4D]'
                         : knittingDifficultyMetrics.score >= 50
                         ? 'bg-amber-400'
                         : 'bg-emerald-500'
@@ -374,14 +374,14 @@ export const PatternSummaryPanel: React.FC<PatternSummaryPanelProps> = ({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2 text-[11px] font-mono tabular-nums">
+            <div className="pt-2.5 border-t border-[#253042] grid grid-cols-2 gap-2 text-[11px] font-mono tabular-nums">
               <div>
-                <span className="text-slate-500 font-sans block text-[10px]">Maks Atlama</span>
-                <strong className="text-white">{knittingDifficultyMetrics.maxShogJump} İğne</strong>
+                <span className="text-[#7C90AA] font-sans block text-[11px]">Maks Atlama</span>
+                <strong className="text-[#F1F5F9]">{knittingDifficultyMetrics.maxShogJump} İğne</strong>
               </div>
               <div>
-                <span className="text-slate-500 font-sans block text-[10px]">Tarak Farkı</span>
-                <strong className="text-white">{knittingDifficultyMetrics.maxGbGap} İğne</strong>
+                <span className="text-[#7C90AA] font-sans block text-[11px]">Tarak Farkı</span>
+                <strong className="text-[#F1F5F9]">{knittingDifficultyMetrics.maxGbGap} İğne</strong>
               </div>
             </div>
           </div>

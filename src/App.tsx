@@ -6,6 +6,7 @@ import {
   GuideBarConfig,
   GuideBarId,
   MachineProfile,
+  MachineWorkspacePrefs,
   PatternData,
   PatternRow,
   PatternTableExtrasData,
@@ -13,7 +14,10 @@ import {
   PricingCatalog,
   RackTensionRow,
   SafetyConfig,
+  SaveSyncStatus,
+  SimulationWorkspacePrefs,
   UserProfile,
+  UserWorkspaceState,
 } from './types';
 import { patternLibrary, defaultSafetyConfig } from './data/patternLibrary';
 import { Navbar } from './components/Navbar';
@@ -24,6 +28,7 @@ import { PricingPage } from './components/portal/PricingPage';
 import { WikiPage } from './components/portal/WikiPage';
 import { AuthPortalScreen } from './components/auth/AuthPortalScreen';
 import { SiteLoginScreen } from './components/SiteLoginScreen';
+import { CommandPaletteModal } from './components/ui/CommandPaletteModal';
 import {
   savePatternToCloud,
   deletePatternFromCloud,
@@ -71,6 +76,13 @@ import {
   startOrResumeDemoSession,
   subscribeToPricingCatalog,
 } from './services/membershipService';
+import {
+  DEFAULT_MACHINE_PREFS,
+  DEFAULT_SIMULATION_PREFS,
+  DEFAULT_VISIBLE_BARS,
+  loadUserWorkspace,
+  saveUserWorkspaceToCloud,
+} from './services/userWorkspaceService';
 import { detectGpuCapability } from './components/gpu/gpuUtils';
 import { Check, AlertCircle } from 'lucide-react';
 
@@ -106,10 +118,10 @@ const SavePatternModal = lazy(() =>
 );
 
 const TabLoadingFallback = () => (
-  <div className="w-full py-12 flex items-center justify-center text-xs font-medium text-slate-400">
-    <div className="flex items-center gap-2.5 bg-[#111827] border border-slate-800 px-4 py-2 rounded-lg">
-      <span className="w-3.5 h-3.5 rounded-full border-2 border-slate-700 border-t-sky-500 animate-spin" />
-      <span>Yükleniyor...</span>
+  <div className="w-full py-12 flex items-center justify-center text-xs font-medium text-[#A7B7CC]">
+    <div className="flex items-center gap-2.5 bg-[#1D2432] border border-[#324056] px-4 py-2.5 rounded-xl">
+      <span className="w-3.5 h-3.5 rounded-full border-2 border-[#324056] border-t-[#98C1D9] animate-spin" />
+      <span>Modül yükleniyor...</span>
     </div>
   </div>
 );
@@ -161,31 +173,8 @@ export default function App() {
   const [demoRemainingMs, setDemoRemainingMs] = useState<number>(0);
   const [demoExpired, setDemoExpired] = useState<boolean>(false);
 
-  // CAD Workspace State (All existing pattern/machine state preserved!)
-  const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
-    try {
-      const saved = localStorage.getItem('warpknitt_active_tab');
-      if (
-        saved &&
-        ['simulation', 'editor', 'machine', 'library', 'analysis', 'table', 'logs', 'admin'].includes(
-          saved
-        )
-      ) {
-        return saved as ActiveTab;
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-    return 'simulation';
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('warpknitt_active_tab', activeTab);
-    } catch {
-      // Ignore quota errors
-    }
-  }, [activeTab]);
+  // Layer A: Shared In-Memory Workspace State (survives ALL screen/tab switches; ZERO automatic persistent saves!)
+  const [activeTab, setActiveTab] = useState<ActiveTab>('simulation');
 
   const [customPatterns, setCustomPatterns] = useState<PatternData[]>(() => {
     const cached = getCachedPatterns();
@@ -196,73 +185,52 @@ export default function App() {
     getDeletedPatternIds()
   );
 
-  const [currentPattern, setCurrentPattern] = useState<PatternData>(() => {
-    const saved = localStorage.getItem('warpknitt_current_pattern');
-    if (saved) {
-      try {
-        const parsed = normalizePatternData(JSON.parse(saved));
-        if (parsed && Array.isArray(parsed.rows) && parsed.rows.length > 0) {
-          if (!parsed.createdAt) {
-            parsed.createdAt = '02.11.2026 10:14';
-          }
-          return parsed;
-        }
-      } catch (e) {
-        console.error('Failed to parse saved pattern', e);
-      }
-    }
-    return patternLibrary[0];
-  });
+  const [currentPattern, setCurrentPattern] = useState<PatternData>(() => patternLibrary[0]);
 
-  const [history, setHistory] = useState<PatternRow[][]>([currentPattern.rows]);
+  const [history, setHistory] = useState<PatternRow[][]>([patternLibrary[0].rows]);
   const [historyIndex, setHistoryIndex] = useState<number>(0);
 
   const [modalMode, setModalMode] = useState<'export' | 'import' | null>(null);
   const [isSafetyModalOpen, setIsSafetyModalOpen] = useState<boolean>(false);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState<boolean>(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [shareLoadedNotice, setShareLoadedNotice] = useState<string | null>(null);
   const [guardNotice, setGuardNotice] = useState<string | null>(null);
 
-  const [fabricWidthCm, setFabricWidthCm] = useState<number>(() => {
-    const saved = localStorage.getItem('warpknitt_fabric_width_cm');
-    if (saved) {
-      const val = parseFloat(saved);
-      if (!isNaN(val) && val > 0) return Math.round(val * 10) / 10;
-    }
-    return 410;
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('warpknitt_fabric_width_cm', fabricWidthCm.toString());
-    } catch {
-      // Ignore
-    }
-  }, [fabricWidthCm]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        localStorage.setItem('warpknitt_current_pattern', JSON.stringify(currentPattern));
-      } catch {
-        // Ignore
-      }
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [currentPattern]);
-
+  const [fabricWidthCm, setFabricWidthCm] = useState<number>(410);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        localStorage.setItem('warpknitt_custom_patterns', JSON.stringify(customPatterns));
-      } catch {
-        // Ignore
-      }
-    }, 450);
-    return () => window.clearTimeout(timer);
-  }, [customPatterns]);
+  // Shared In-Memory Simulation, 3D, GPU2D, Kinematics, Editor & Machine State
+  const [simPrefs, setSimPrefs] = useState<SimulationWorkspacePrefs>(() => ({
+    ...DEFAULT_SIMULATION_PREFS,
+    visibleBars: { ...DEFAULT_VISIBLE_BARS },
+  }));
+  const [machinePrefs, setMachinePrefs] = useState<MachineWorkspacePrefs>(() => ({
+    ...DEFAULT_MACHINE_PREFS,
+    selectedPlannerGbs: [...DEFAULT_MACHINE_PREFS.selectedPlannerGbs],
+  }));
+
+  // Layer B: Explicit Manual Save Tracking (ZERO debounce / ZERO auto-save / ZERO pagehide flush)
+  const [saveStatus, setSaveStatus] = useState<SaveSyncStatus>('idle');
+  const [savedBaselineHash, setSavedBaselineHash] = useState<string>('');
+
+  const handleChangeSimPrefs = useCallback((partial: Partial<SimulationWorkspacePrefs>) => {
+    setSimPrefs((prev) => ({
+      ...prev,
+      ...partial,
+      visibleBars: partial.visibleBars ? { ...partial.visibleBars } : prev.visibleBars,
+    }));
+  }, []);
+
+  const handleChangeMachinePrefs = useCallback((partial: Partial<MachineWorkspacePrefs>) => {
+    setMachinePrefs((prev) => ({
+      ...prev,
+      ...partial,
+      selectedPlannerGbs: partial.selectedPlannerGbs
+        ? [...partial.selectedPlannerGbs]
+        : prev.selectedPlannerGbs,
+    }));
+  }, []);
 
   const hasCheckedSeedRef = useRef(false);
   const handledShareIdRef = useRef<string | null>(null);
@@ -270,11 +238,25 @@ export default function App() {
   const currentPatternRef = useRef(currentPattern);
   currentPatternRef.current = currentPattern;
 
+  const authDemoUser = useMemo(
+    () =>
+      firebaseUser && firebaseUser.uid && firebaseUser.email
+        ? { uid: firebaseUser.uid, email: firebaseUser.email }
+        : null,
+    [firebaseUser]
+  );
+
   const isAdmin = useMemo(() => isProfileAdmin(userProfile), [userProfile]);
   const isMemberActive = useMemo(() => isProfileCadActive(userProfile), [userProfile]);
   const isDemoActive = useMemo(
-    () => !isMemberActive && Boolean(demoSession) && demoRemainingMs > 0 && !demoExpired,
-    [isMemberActive, demoSession, demoRemainingMs, demoExpired]
+    () =>
+      Boolean(authDemoUser) &&
+      !isMemberActive &&
+      Boolean(demoSession) &&
+      demoSession?.uid === authDemoUser?.uid &&
+      demoRemainingMs > 0 &&
+      !demoExpired,
+    [authDemoUser, isMemberActive, demoSession, demoRemainingMs, demoExpired]
   );
   const canAccessCad = isMemberActive || isDemoActive;
   const canUse3D = isAdmin || isDemoActive || Boolean(userProfile?.permissions?.canUse3D);
@@ -380,24 +362,191 @@ export default function App() {
     };
   }, []);
 
-  // Check existing demo session on boot
+  // Compute deterministic snapshot hash of editable workspace state (switching top-level tabs does NOT save or dirty state)
+  const computeWorkspaceStateHash = useCallback(
+    (params: {
+      fabricWidthCm: number;
+      pattern: PatternData;
+      simulation: SimulationWorkspacePrefs;
+      machinePrefs: MachineWorkspacePrefs;
+    }) => {
+      const { thumbnail: _thumb, ...patternWithoutThumb } = params.pattern;
+      return JSON.stringify({
+        fabricWidthCm: params.fabricWidthCm,
+        activePatternId: params.pattern.id,
+        pattern: patternWithoutThumb,
+        simulation: params.simulation,
+        machinePrefs: params.machinePrefs,
+      });
+    },
+    []
+  );
+
+  const currentWorkspaceHash = useMemo(
+    () =>
+      computeWorkspaceStateHash({
+        fabricWidthCm,
+        pattern: currentPattern,
+        simulation: simPrefs,
+        machinePrefs,
+      }),
+    [computeWorkspaceStateHash, fabricWidthCm, currentPattern, simPrefs, machinePrefs]
+  );
+
+  // Initialize clean baseline hash once on first mount
   useEffect(() => {
-    getExistingDemoSession()
+    setSavedBaselineHash((prev) => prev || currentWorkspaceHash);
+  }, [currentWorkspaceHash]);
+
+  const hasUnsavedChanges = Boolean(savedBaselineHash) && currentWorkspaceHash !== savedBaselineHash;
+
+  // Reflect dirty state cleanly without EVER writing automatically
+  useEffect(() => {
+    setSaveStatus((prev) => {
+      if (prev === 'saving') return prev;
+      if (hasUnsavedChanges) return 'dirty';
+      return prev === 'dirty' ? 'idle' : prev;
+    });
+  }, [hasUnsavedChanges]);
+
+  // Hydrate ONLY the last manually saved workspace record from Firebase on login (never from localStorage)
+  useEffect(() => {
+    let cancelled = false;
+    const uid = firebaseUser?.uid || null;
+    if (!uid) {
+      setSaveStatus('idle');
+      return;
+    }
+
+    loadUserWorkspace(uid)
+      .then((ws) => {
+        if (cancelled) return;
+        if (ws) {
+          const restoredPattern =
+            ws.currentPatternSnapshot &&
+            Array.isArray(ws.currentPatternSnapshot.rows) &&
+            ws.currentPatternSnapshot.rows.length > 0
+              ? ws.currentPatternSnapshot
+              : currentPatternRef.current;
+
+          setActiveTab(ws.activeTab);
+          setFabricWidthCm(ws.fabricWidthCm);
+          setSimPrefs(ws.simulation);
+          setMachinePrefs(ws.machinePrefs);
+          if (ws.currentPatternSnapshot && ws.currentPatternSnapshot.rows?.length > 0) {
+            setCurrentPattern(ws.currentPatternSnapshot);
+            setHistory([ws.currentPatternSnapshot.rows]);
+            setHistoryIndex(0);
+          }
+
+          const baseline = computeWorkspaceStateHash({
+            fabricWidthCm: ws.fabricWidthCm,
+            pattern: restoredPattern,
+            simulation: ws.simulation,
+            machinePrefs: ws.machinePrefs,
+          });
+          setSavedBaselineHash(baseline);
+          setSaveStatus('saved');
+        } else {
+          // No manual save exists yet in Firebase: keep clean defaults as baseline
+          setSaveStatus('idle');
+        }
+      })
+      .catch(() => {
+        // Ignore read error on boot; user can still work in memory and save explicitly
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser?.uid, computeWorkspaceStateHash]);
+
+  const buildWorkspacePayload = useCallback(
+    (uid: string): UserWorkspaceState => ({
+      uid,
+      activeTab,
+      fabricWidthCm,
+      activePatternId: currentPattern.id,
+      currentPatternSnapshot: currentPattern,
+      simulation: simPrefs,
+      machinePrefs,
+      updatedAt: new Date().toISOString(),
+    }),
+    [activeTab, fabricWidthCm, currentPattern, simPrefs, machinePrefs]
+  );
+
+  // Explicit Manual Save ONLY — invoked strictly when the user clicks the KAYDET button!
+  const handleManualSaveWorkspace = useCallback(async () => {
+    if (!firebaseUser?.uid) {
+      showGuardToast(
+        'Ayarları kalıcı olarak kaydetmek için üye hesabınızla giriş yapmanız gerekiyor.'
+      );
+      return;
+    }
+
+    const state = buildWorkspacePayload(firebaseUser.uid);
+    const hashToCommit = computeWorkspaceStateHash({
+      fabricWidthCm: state.fabricWidthCm,
+      pattern: currentPattern,
+      simulation: state.simulation,
+      machinePrefs: state.machinePrefs,
+    });
+
+    try {
+      setSaveStatus('saving');
+      await saveUserWorkspaceToCloud(firebaseUser.uid, state);
+      setSavedBaselineHash(hashToCommit);
+      setSaveStatus('saved');
+      setShareLoadedNotice('Tüm ayarlarınız ve seçimleriniz kalıcı olarak kaydedildi.');
+      window.setTimeout(() => setShareLoadedNotice(null), 3000);
+    } catch (err) {
+      console.error('Manual workspace cloud save failed:', err);
+      setSaveStatus('error');
+      showGuardToast('Kayıt sırasında hata oluştu. Lütfen tekrar Kaydet butonuna basın.');
+    }
+  }, [
+    firebaseUser?.uid,
+    buildWorkspacePayload,
+    computeWorkspaceStateHash,
+    currentPattern,
+    showGuardToast,
+  ]);
+
+  // Check existing email-authenticated demo session whenever Firebase user changes (NO guest demo!)
+  useEffect(() => {
+    if (!authDemoUser) {
+      setDemoSession(null);
+      setDemoRemainingMs(0);
+      setDemoExpired(false);
+      return;
+    }
+
+    let cancelled = false;
+    getExistingDemoSession(authDemoUser)
       .then(({ session, serverNowMs }) => {
+        if (cancelled) return;
         setClockOffsetMs(serverNowMs - Date.now());
         if (session) {
           setDemoSession(session);
           const rem = Math.max(0, session.expiresAtMs - serverNowMs);
           setDemoRemainingMs(rem);
           setDemoExpired(rem <= 0);
+        } else {
+          setDemoSession(null);
+          setDemoRemainingMs(0);
+          setDemoExpired(false);
         }
       })
       .catch(() => {});
-  }, []);
 
-  // Live 1-second ticker for 15-minute demo countdown
+    return () => {
+      cancelled = true;
+    };
+  }, [authDemoUser]);
+
+  // Live 1-second ticker + periodic 60s server re-verification for tamper-resistant 15-minute demo countdown
   useEffect(() => {
-    if (!demoSession || isMemberActive) return;
+    if (!demoSession || isMemberActive || !authDemoUser) return;
     const tick = () => {
       const authNow = Date.now() + clockOffsetMs;
       const rem = Math.max(0, demoSession.expiresAtMs - authNow);
@@ -407,12 +556,12 @@ export default function App() {
         setInCadWorkspace(false);
         setPortalView('pricing');
         setAuthNotice(
-          '15 dakikalık ücretsiz demo süreniz sona erdi. Kaldığınız yerden devam etmek için bir üyelik paketi seçin veya üye girişi yapın.'
+          '15 dakikalık ücretsiz demo süreniz sona erdi. Kaldığınız yerden devam etmek için bir üyelik paketi seçin.'
         );
         logActivityEvent({
           type: 'demo_expired',
           actionTitle: '15 Dk Demo Süresi Doldu',
-          details: `Demo oturumu tamamlandı (${demoSession.clientId})`,
+          details: `Demo oturumu tamamlandı (${authDemoUser.email})`,
           tabName: 'Demo',
           updatePresence: false,
         }).catch(() => {});
@@ -420,16 +569,55 @@ export default function App() {
     };
     tick();
     const interval = window.setInterval(tick, 1000);
-    return () => window.clearInterval(interval);
-  }, [demoSession, clockOffsetMs, isMemberActive, demoExpired]);
+    const serverReverifyInterval = window.setInterval(() => {
+      getExistingDemoSession(authDemoUser)
+        .then(({ session, serverNowMs }) => {
+          setClockOffsetMs(serverNowMs - Date.now());
+          if (session) {
+            setDemoSession(session);
+            const rem = Math.max(0, session.expiresAtMs - serverNowMs);
+            setDemoRemainingMs(rem);
+            if (rem <= 0) setDemoExpired(true);
+          }
+        })
+        .catch(() => {});
+    }, 60_000);
+
+    return () => {
+      window.clearInterval(interval);
+      window.clearInterval(serverReverifyInterval);
+    };
+  }, [demoSession, clockOffsetMs, isMemberActive, demoExpired, authDemoUser]);
 
   const handleStartDemo = useCallback(async () => {
     if (isMemberActive) {
       setInCadWorkspace(true);
       return;
     }
+
+    // Strict email-authenticated-only 15-minute demo (no guest or anonymous access)
+    if (!authDemoUser) {
+      setAuthNotice(
+        '15 dakikalık ücretsiz demo erişimi yalnızca e-posta veya Google hesabıyla giriş yapan kullanıcılara açıktır. Lütfen giriş yapın veya ücretsiz hesap oluşturun.'
+      );
+      setPortalView('login');
+      return;
+    }
+
     const gpu = detectGpuCapability();
-    const { session, serverNowMs, isExpired } = await startOrResumeDemoSession(gpu.rendererName);
+    const { session, serverNowMs, isExpired, requiresAuth } = await startOrResumeDemoSession(
+      authDemoUser,
+      gpu.rendererName
+    );
+
+    if (requiresAuth || !session) {
+      setAuthNotice(
+        'Demo oturumu başlatmak için geçerli bir e-posta hesabıyla giriş yapmanız gerekiyor.'
+      );
+      setPortalView('login');
+      return;
+    }
+
     setClockOffsetMs(serverNowMs - Date.now());
     setDemoSession(session);
     const rem = Math.max(0, session.expiresAtMs - serverNowMs);
@@ -438,7 +626,7 @@ export default function App() {
 
     if (isExpired || rem <= 0) {
       setAuthNotice(
-        'Bu cihazda 15 dakikalık ücretsiz demo hakkı daha önce tamamlandı. Devam etmek için hesap açabilir veya paket seçebilirsiniz.'
+        `${authDemoUser.email} hesabı için 15 dakikalık demo süresi daha önce tamamlandı. Devam etmek için üyelik paketi seçebilirsiniz.`
       );
       setPortalView('pricing');
       return;
@@ -450,11 +638,11 @@ export default function App() {
     logActivityEvent({
       type: 'demo_started',
       actionTitle: '15 Dk Demo Başlatıldı',
-      details: `GPU: ${gpu.rendererName} · Kalan: ${formatCountdown(rem)}`,
+      details: `${authDemoUser.email} · GPU: ${gpu.rendererName} · Kalan: ${formatCountdown(rem)}`,
       tabName: 'Simülasyon',
       updatePresence: true,
     }).catch(() => {});
-  }, [isMemberActive]);
+  }, [isMemberActive, authDemoUser]);
 
   const handleManualLogout = useCallback(async () => {
     const tabLabel = TAB_LABELS[activeTab] || 'Simülasyon';
@@ -855,14 +1043,30 @@ export default function App() {
     }
   };
 
+  // Global Studio Keyboard Shortcuts inside CAD Workspace (Ctrl+K Command Palette, Ctrl+S Explicit Manual Save)
+  useEffect(() => {
+    if (!inCadWorkspace || !canAccessCad) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleManualSaveWorkspace();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [inCadWorkspace, canAccessCad, handleManualSaveWorkspace]);
+
   const demoCountdownLabel = isDemoActive ? formatCountdown(demoRemainingMs) : undefined;
 
   if (!siteGateChecked || !authReady) {
     return (
-      <div className="min-h-screen bg-[#070A12] text-slate-400 flex items-center justify-center font-sans text-xs">
-        <div className="flex items-center gap-2.5 bg-[#0F172A] border border-slate-800 px-4 py-2.5 rounded-lg">
-          <span className="w-3.5 h-3.5 rounded-full border-2 border-slate-700 border-t-sky-500 animate-spin" />
-          <span>WARPKNITT CAD başlatılıyor...</span>
+      <div className="min-h-screen bg-[#151B26] text-[#A7B7CC] flex items-center justify-center font-sans text-xs">
+        <div className="flex items-center gap-2.5 bg-[#1D2432] border border-[#324056] px-4 py-2.5 rounded-xl">
+          <span className="w-3.5 h-3.5 rounded-full border-2 border-[#324056] border-t-[#98C1D9] animate-spin" />
+          <span>WARPKNITT Studio başlatılıyor...</span>
         </div>
       </div>
     );
@@ -912,7 +1116,7 @@ export default function App() {
   // PUBLIC PORTAL VIEW (Landing / Pricing / Wiki / Login / Register / Reset)
   if (!inCadWorkspace || !canAccessCad) {
     return (
-      <div className="min-h-screen bg-[#070A12] text-slate-100 flex flex-col font-sans selection:bg-sky-600 selection:text-white">
+      <div className="min-h-screen bg-[#151B26] text-[#F1F5F9] flex flex-col font-sans selection:bg-[#3D5A80] selection:text-[#E0FBFC]">
         <PortalHeader
           activeView={portalView}
           onNavigate={(v) => {
@@ -973,17 +1177,17 @@ export default function App() {
 
   // PROTECTED CAD WORKSPACE (Authenticated Active Members, Admin, or 15-Minute Demo)
   return (
-    <div className="min-h-screen bg-[#070A12] text-slate-100 flex flex-col font-sans selection:bg-sky-600 selection:text-white">
+    <div className="min-h-screen bg-[#151B26] text-[#F1F5F9] flex flex-col font-sans selection:bg-[#3D5A80] selection:text-[#E0FBFC]">
       {shareLoadedNotice && (
-        <div className="bg-emerald-950/95 border border-emerald-700 text-emerald-100 px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 fixed top-14 left-1/2 transform -translate-x-1/2 z-50 shadow-2xl">
+        <div className="bg-[#1D2432]/95 border border-emerald-500/70 text-emerald-100 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 fixed top-15 left-1/2 transform -translate-x-1/2 z-50 shadow-2xl wk-animate-fade">
           <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{shareLoadedNotice}</span>
         </div>
       )}
 
       {guardNotice && (
-        <div className="bg-amber-950/95 border border-amber-700 text-amber-100 px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 fixed top-14 left-1/2 transform -translate-x-1/2 z-50 shadow-2xl">
-          <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+        <div className="bg-[#1D2432]/95 border border-[#EE6C4D]/80 text-[#FDECE8] px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 fixed top-15 left-1/2 transform -translate-x-1/2 z-50 shadow-2xl wk-animate-fade">
+          <AlertCircle className="w-4 h-4 text-[#EE6C4D] shrink-0" />
           <span>{guardNotice}</span>
         </div>
       )}
@@ -1014,11 +1218,15 @@ export default function App() {
         onOpenImport={() => setModalMode('import')}
         onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
         onOpenSaveToLibrary={handleOpenSaveModal}
+        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         onToggleFullscreen={toggleAppFullscreen}
         isFullscreen={isFullscreen}
         fabricWidthCm={fabricWidthCm}
         onChangeFabricWidth={handleChangeFabricWidth}
         isSyncing={isSyncing}
+        saveStatus={saveStatus}
+        hasUnsavedChanges={hasUnsavedChanges}
+        onSaveWorkspace={handleManualSaveWorkspace}
         onLogout={handleManualLogout}
         isAdmin={isAdmin}
         isDemoMode={isDemoActive}
@@ -1044,6 +1252,8 @@ export default function App() {
               onChangeRows={handleUpdateRows}
               fabricWidthCm={fabricWidthCm}
               onChangeFabricWidth={handleChangeFabricWidth}
+              machinePrefs={machinePrefs}
+              onChangeMachinePrefs={handleChangeMachinePrefs}
               onNavigateToLogs={() => {
                 if (isAdmin) setActiveTab('admin');
               }}
@@ -1065,6 +1275,8 @@ export default function App() {
               isFullscreen={isFullscreen}
               fabricWidthCm={fabricWidthCm}
               onChangeFabricWidth={handleChangeFabricWidth}
+              simPrefs={simPrefs}
+              onChangeSimPrefs={handleChangeSimPrefs}
             />
           )}
 
@@ -1083,6 +1295,8 @@ export default function App() {
               fabricWidthCm={fabricWidthCm}
               onChangeFabricWidth={handleChangeFabricWidth}
               canUse3D={canUse3D}
+              simPrefs={simPrefs}
+              onChangeSimPrefs={handleChangeSimPrefs}
               onOpenPricing={() => {
                 setPortalView('pricing');
                 setInCadWorkspace(false);
@@ -1189,6 +1403,42 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      <CommandPaletteModal
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        activeTab={activeTab}
+        onNavigateTab={(tab) => {
+          if ((tab === 'admin' || tab === 'logs') && !isAdmin) {
+            showGuardToast('Yönetici konsolu ve sistem logları yalnızca yetkili yöneticilere açıktır.');
+            return;
+          }
+          setActiveTab(tab);
+        }}
+        patterns={allPatterns}
+        currentPatternId={currentPattern.id}
+        onSelectPattern={(pat) => applySelectedPattern(pat, false, true)}
+        onSelectSimEngine={(mode) =>
+          handleChangeSimPrefs({ engineMode: mode, displayMode: 'fabric' })
+        }
+        onSaveWorkspace={handleManualSaveWorkspace}
+        onOpenSaveToLibrary={handleOpenSaveModal}
+        onOpenExport={() => {
+          if (isDemoActive || !userProfile?.permissions?.canExport) {
+            showGuardToast(
+              isDemoActive
+                ? 'Demo modunda dışa aktarım kapalıdır. Üyelik paketleriyle PDF/CSV/JSON dışa aktarımı açabilirsiniz.'
+                : 'Hesabınızda dışa aktarım yetkisi bulunmuyor.'
+            );
+            return;
+          }
+          setModalMode('export');
+        }}
+        onOpenImport={() => setModalMode('import')}
+        onOpenSafety={() => setIsSafetyModalOpen(true)}
+        onToggleFullscreen={toggleAppFullscreen}
+        isAdmin={isAdmin}
+      />
     </div>
   );
 }

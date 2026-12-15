@@ -29,6 +29,45 @@ function buildIyzicoAuthHeader(
   return `IYZWSv2 ${Buffer.from(authString, 'utf8').toString('base64')}`;
 }
 
+const DEMO_DURATION_MS = 15 * 60 * 1000;
+const DEMO_SIGNING_SECRET =
+  process.env.DEMO_TOKEN_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+
+interface ServerDemoRecord {
+  uid: string;
+  email: string;
+  startedAtMs: number;
+  expiresAtMs: number;
+}
+
+const serverDemoSessions = new Map<string, ServerDemoRecord>();
+
+function signDemoRecord(uid: string, email: string, startedAtMs: number, expiresAtMs: number): string {
+  const payload = `${uid}|${email.toLowerCase()}|${startedAtMs}|${expiresAtMs}`;
+  return crypto.createHmac('sha256', DEMO_SIGNING_SECRET).update(payload, 'utf8').digest('hex');
+}
+
+function verifyDemoSignature(
+  uid: string,
+  email: string,
+  startedAtMs: number,
+  expiresAtMs: number,
+  signature?: string
+): boolean {
+  if (!signature || typeof signature !== 'string') return false;
+  const expected = signDemoRecord(uid, email, startedAtMs, expiresAtMs);
+  if (expected.length !== signature.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(expected, 'utf8'), Buffer.from(signature, 'utf8'));
+}
+
+function isValidUid(uid: unknown): uid is string {
+  return typeof uid === 'string' && /^[a-zA-Z0-9_.-]{6,128}$/.test(uid.trim());
+}
+
+function isValidEmail(email: unknown): email is string {
+  return typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && email.trim().length <= 200;
+}
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
@@ -42,7 +81,102 @@ async function startServer() {
 
   // Authoritative server clock for tamper-resistant 15-minute demo sessions
   app.post('/api/demo/clock', (_req, res) => {
-    res.json({ serverTimeMs: Date.now(), demoDurationMs: 15 * 60 * 1000 });
+    res.json({ serverTimeMs: Date.now(), demoDurationMs: DEMO_DURATION_MS });
+  });
+
+  // Authoritative email-authenticated-only 15-minute demo session start / resume
+  app.post('/api/demo/session', (req, res) => {
+    const rawUid = req.body?.uid;
+    const rawEmail = req.body?.email;
+    const mode = req.body?.mode === 'check' ? 'check' : 'start';
+
+    if (!isValidUid(rawUid) || !isValidEmail(rawEmail)) {
+      return res.status(401).json({
+        error: '15 dakikalık demo yalnızca e-posta hesabı ile giriş yapan kullanıcılara açıktır.',
+        requiresAuth: true,
+      });
+    }
+
+    const uid = rawUid.trim();
+    const email = rawEmail.trim().toLowerCase();
+    const nowMs = Date.now();
+
+    let record = serverDemoSessions.get(uid);
+
+    // Reconcile with Firestore-backed start/expiry timestamps if server restarted:
+    // Client can ONLY anchor an earlier/stricter timestamp, NEVER extend expiry into the future.
+    const cloudStart = typeof req.body?.existingStartedAtMs === 'number' ? req.body.existingStartedAtMs : null;
+    const cloudExpiry = typeof req.body?.existingExpiresAtMs === 'number' ? req.body.existingExpiresAtMs : null;
+    const cloudSig = typeof req.body?.existingSignature === 'string' ? req.body.existingSignature : undefined;
+
+    if (
+      cloudStart !== null &&
+      cloudExpiry !== null &&
+      Number.isFinite(cloudStart) &&
+      Number.isFinite(cloudExpiry) &&
+      cloudStart > 0 &&
+      cloudStart <= nowMs + 5000 &&
+      cloudExpiry > cloudStart &&
+      cloudExpiry - cloudStart <= DEMO_DURATION_MS
+    ) {
+      const sigOk = verifyDemoSignature(uid, email, cloudStart, cloudExpiry, cloudSig);
+      const safeStart = Math.min(cloudStart, nowMs);
+      const safeExpiry = Math.min(cloudExpiry, safeStart + DEMO_DURATION_MS);
+
+      if (!record) {
+        record = {
+          uid,
+          email,
+          startedAtMs: sigOk ? cloudStart : safeStart,
+          expiresAtMs: sigOk ? cloudExpiry : safeExpiry,
+        };
+        serverDemoSessions.set(uid, record);
+      } else if (safeStart < record.startedAtMs) {
+        record = {
+          uid,
+          email,
+          startedAtMs: safeStart,
+          expiresAtMs: Math.min(record.expiresAtMs, safeExpiry),
+        };
+        serverDemoSessions.set(uid, record);
+      }
+    }
+
+    if (!record) {
+      if (mode === 'check') {
+        return res.json({
+          session: null,
+          serverNowMs: nowMs,
+          remainingMs: 0,
+          isExpired: false,
+        });
+      }
+      record = {
+        uid,
+        email,
+        startedAtMs: nowMs,
+        expiresAtMs: nowMs + DEMO_DURATION_MS,
+      };
+      serverDemoSessions.set(uid, record);
+    }
+
+    const remainingMs = Math.max(0, record.expiresAtMs - nowMs);
+    const isExpired = remainingMs <= 0;
+    const signature = signDemoRecord(record.uid, record.email, record.startedAtMs, record.expiresAtMs);
+
+    return res.json({
+      session: {
+        uid: record.uid,
+        email: record.email,
+        clientId: record.uid,
+        startedAtMs: record.startedAtMs,
+        expiresAtMs: record.expiresAtMs,
+        serverSignature: signature,
+      },
+      serverNowMs: nowMs,
+      remainingMs,
+      isExpired,
+    });
   });
 
   // Reports Turkish iyzico payment infrastructure readiness without exposing secrets

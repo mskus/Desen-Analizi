@@ -13,7 +13,9 @@ service cloud.firestore {
     }
 
     function isSuperAdminEmail() {
-      return isSignedIn() && request.auth.token.email == 'msafakkus@gmail.com';
+      return isSignedIn() &&
+        request.auth.token.email == 'msafakkus@gmail.com' &&
+        request.auth.token.email_verified == true;
     }
 
     function isAdmin() {
@@ -180,14 +182,38 @@ service cloud.firestore {
         data.createdAt is string && data.createdAt.size() <= 60;
     }
 
-    // Demo session validation
+    // Demo session validation (strictly authenticated email user, max 15 min)
     function isValidDemoSession(data) {
-      return data.keys().hasAll(['clientId', 'startedAtMs', 'expiresAtMs', 'lastSeenAt']) &&
+      return data.keys().hasAll(['uid', 'email', 'clientId', 'startedAtMs', 'expiresAtMs', 'lastSeenAt']) &&
+        data.uid is string && isValidId(data.uid) &&
         data.clientId is string && isValidId(data.clientId) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
         data.startedAtMs is number &&
         data.expiresAtMs is number &&
-        data.expiresAtMs - data.startedAtMs <= 960000 &&
-        data.lastSeenAt is string && data.lastSeenAt.size() <= 60;
+        data.expiresAtMs > data.startedAtMs &&
+        data.expiresAtMs - data.startedAtMs <= 900000 &&
+        data.lastSeenAt is string && data.lastSeenAt.size() <= 60 &&
+        isOptionalString(data, 'userAgent', 240) &&
+        isOptionalString(data, 'gpuRenderer', 160) &&
+        isOptionalString(data, 'serverSignature', 160);
+    }
+
+    // Per-user persistent CAD workspace settings & state validation
+    function isValidUserWorkspace(data) {
+      return data.keys().hasAll(['uid', 'activeTab', 'fabricWidthCm', 'activePatternId', 'simulation', 'machinePrefs', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'activeTab', 'fabricWidthCm', 'activePatternId', 'currentPatternSnapshot', 'simulation', 'machinePrefs', 'updatedAt']) &&
+        data.uid is string && isValidId(data.uid) &&
+        data.activeTab in ['simulation', 'editor', 'library', 'machine', 'analysis', 'table', 'logs', 'admin'] &&
+        data.fabricWidthCm is number && data.fabricWidthCm >= 10 && data.fabricWidthCm <= 2000 &&
+        data.activePatternId is string && data.activePatternId.size() <= 128 &&
+        (!('currentPatternSnapshot' in data) || data.currentPatternSnapshot is map) &&
+        data.simulation is map &&
+        data.machinePrefs is map &&
+        data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function hasAuthenticatedEmail() {
+      return isSignedIn() && request.auth.token.email is string && request.auth.token.email.size() >= 3;
     }
 
     // Users & RBAC profiles
@@ -226,6 +252,24 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Per-user persistent CAD settings, simulation controls, and machine planner state
+    match /user_workspaces/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       (request.auth.uid == userId || isAdmin()) &&
+                       isValidId(userId) &&
+                       incoming().uid == userId &&
+                       isValidUserWorkspace(incoming());
+      allow update: if isSignedIn() &&
+                       (request.auth.uid == userId || isAdmin()) &&
+                       isValidId(userId) &&
+                       incoming().uid == resource.data.uid &&
+                       incoming().uid == userId &&
+                       isValidUserWorkspace(incoming());
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
     // Admin pre-authorized account invitations
     match /account_invites/{inviteId} {
       allow get: if isSignedIn();
@@ -249,15 +293,23 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Tamper-resistant 15-minute demo sessions
-    match /demo_sessions/{clientId} {
-      allow get: if isValidId(clientId);
+    // Tamper-resistant 15-minute demo sessions (strictly authenticated email users only)
+    match /demo_sessions/{demoUid} {
+      allow get: if isAdmin() || (hasAuthenticatedEmail() && request.auth.uid == demoUid);
       allow list, delete: if isAdmin();
-      allow create: if isValidId(clientId) &&
-                       incoming().clientId == clientId &&
+      allow create: if hasAuthenticatedEmail() &&
+                       request.auth.uid == demoUid &&
+                       isValidId(demoUid) &&
+                       incoming().uid == demoUid &&
+                       incoming().clientId == demoUid &&
+                       incoming().email == request.auth.token.email &&
                        isValidDemoSession(incoming());
-      allow update: if isValidId(clientId) &&
-                       incoming().clientId == clientId &&
+      allow update: if hasAuthenticatedEmail() &&
+                       request.auth.uid == demoUid &&
+                       isValidId(demoUid) &&
+                       incoming().uid == resource.data.uid &&
+                       incoming().clientId == resource.data.clientId &&
+                       incoming().email == resource.data.email &&
                        incoming().startedAtMs == resource.data.startedAtMs &&
                        incoming().expiresAtMs == resource.data.expiresAtMs &&
                        isValidDemoSession(incoming());

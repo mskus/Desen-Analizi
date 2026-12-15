@@ -34,21 +34,21 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
   const isMemberSignedIn = Boolean(userProfile);
 
   return (
-    <header className="sticky top-0 z-40 bg-[#070A12]/95 backdrop-blur-md border-b border-slate-800/90">
+    <header className="sticky top-0 z-40 bg-[#293241]/95 backdrop-blur-md border-b border-[#324056]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        {/* Left: Pure Brand Wordmark */}
+        {/* Left: Brand Wordmark */}
         <button
           type="button"
           onClick={() => {
             setMobileMenuOpen(false);
             onNavigate('landing');
           }}
-          className="text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-2.5"
+          className="text-base font-bold tracking-tight text-[#F1F5F9] whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#98C1D9] rounded-lg px-1 py-0.5"
         >
-          <span className="w-7 h-7 rounded-lg bg-sky-600/20 border border-sky-500/40 flex items-center justify-center text-sky-400 font-mono text-xs font-bold">
+          <span className="w-7 h-7 rounded-lg bg-[#3D5A80] border border-[#98C1D9]/35 flex items-center justify-center text-[#E0FBFC] font-mono text-xs font-bold">
             WK
           </span>
-          <span>WARPKNITT</span>
+          <span className="tracking-wide">WARPKNITT</span>
         </button>
 
         {/* Center: Clean Navigation */}
@@ -60,10 +60,10 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'text-white bg-slate-800/90'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+                    ? 'text-[#E0FBFC] bg-[#3D5A80] border border-[#98C1D9]/30'
+                    : 'text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#323E52]'
                 }`}
               >
                 {item.label}
@@ -71,26 +71,29 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
             );
           })}
           {userProfile && (userProfile.role === 'super_admin' || userProfile.role === 'admin') && (
-            <button
-              type="button"
-              onClick={onEnterCad}
-              className="px-3.5 py-2 rounded-lg text-sm font-medium text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/40 transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>Yönetim</span>
-            </button>
+            <>
+              <span className="h-4 w-px bg-[#324056] mx-1" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={onEnterCad}
+                className="px-3.5 py-2 rounded-lg text-sm font-medium text-[#98C1D9] hover:text-[#E0FBFC] hover:bg-[#323E52] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Yönetim</span>
+              </button>
+            </>
           )}
         </nav>
 
-        {/* Right: Always-accessible Üye Girişi + Demo / CAD action */}
+        {/* Right: Member Sign-in + Demo / CAD action */}
         <div className="flex items-center gap-2 shrink-0">
           {canEnterCad && (
             <button
               type="button"
               onClick={onEnterCad}
-              className="hidden sm:flex px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-semibold transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:flex px-3.5 py-2 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-xs sm:text-sm font-semibold transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <span>
+              <span className="tabular-nums">
                 {isDemoActive && demoRemainingLabel
                   ? `Demo (${demoRemainingLabel})`
                   : 'CAD Çalışma Alanı'}
@@ -103,9 +106,9 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
             <button
               type="button"
               onClick={onStartDemo}
-              className="hidden sm:flex px-3.5 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs sm:text-sm font-semibold transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:flex px-3.5 py-2 rounded-lg bg-[#1D2432] hover:bg-[#323E52] border border-[#324056] text-[#E0FBFC] text-xs sm:text-sm font-semibold transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Play className="w-3.5 h-3.5 fill-current text-sky-400" />
+              <Play className="w-3.5 h-3.5 fill-current text-[#EE6C4D]" />
               <span>15 Dk Demo</span>
             </button>
           )}
@@ -119,8 +122,8 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
               }}
               className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'login' || activeView === 'register'
-                  ? 'bg-sky-700 text-white border border-sky-500'
-                  : 'bg-sky-600 hover:bg-sky-500 text-white'
+                  ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/40'
+                  : 'bg-[#3D5A80] hover:bg-[#496B96] text-[#F1F5F9]'
               }`}
             >
               <LogIn className="w-4 h-4" />
@@ -130,7 +133,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('login')}
-              className="px-3 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold whitespace-nowrap shrink-0 max-w-[140px] truncate cursor-pointer"
+              className="px-3 py-2 rounded-lg bg-[#1D2432] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] text-xs font-semibold whitespace-nowrap shrink-0 max-w-[150px] truncate cursor-pointer"
               title={userProfile?.email}
             >
               {userProfile?.displayName || 'Hesabım'}
@@ -142,7 +145,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
             aria-label="Menüyü aç"
-            className="md:hidden p-2 rounded-lg bg-[#0F172A] border border-slate-800 text-slate-300"
+            className="md:hidden p-2.5 rounded-lg bg-[#1D2432] border border-[#324056] text-[#A7B7CC] hover:text-[#F1F5F9]"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -151,7 +154,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
 
       {/* Mobile Dropdown Drawer */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-slate-800 bg-[#0B1120] px-4 py-4 space-y-2">
+        <div className="md:hidden border-t border-[#324056] bg-[#1D2432] px-4 py-4 space-y-2">
           {navItems.map((item) => (
             <button
               key={item.id}
@@ -160,16 +163,16 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
                 setMobileMenuOpen(false);
                 onNavigate(item.id);
               }}
-              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold ${
+              className={`w-full text-left px-3.5 py-2.5 rounded-lg text-sm font-semibold transition-colors ${
                 activeView === item.id
-                  ? 'bg-slate-800 text-white'
-                  : 'text-slate-300 hover:bg-slate-800/50'
+                  ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                  : 'text-[#A7B7CC] hover:bg-[#293241] hover:text-[#F1F5F9]'
               }`}
             >
               {item.label}
             </button>
           ))}
-          <div className="pt-2 border-t border-slate-800 grid grid-cols-2 gap-2">
+          <div className="pt-2.5 border-t border-[#324056] grid grid-cols-2 gap-2">
             {canEnterCad ? (
               <button
                 type="button"
@@ -177,7 +180,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
                   setMobileMenuOpen(false);
                   onEnterCad();
                 }}
-                className="col-span-2 py-2.5 px-3 rounded-lg bg-sky-600 text-white text-sm font-semibold flex items-center justify-center gap-2"
+                className="col-span-2 py-2.5 px-3 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-sm font-semibold flex items-center justify-center gap-2"
               >
                 <span>CAD Çalışma Alanı</span>
                 <ArrowRight className="w-4 h-4" />
@@ -190,7 +193,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
                     setMobileMenuOpen(false);
                     onStartDemo();
                   }}
-                  className="py-2.5 px-3 rounded-lg bg-[#0F172A] border border-slate-700 text-slate-200 text-sm font-semibold"
+                  className="py-2.5 px-3 rounded-lg bg-[#293241] border border-[#324056] text-[#E0FBFC] text-sm font-semibold"
                 >
                   15 Dk Demo
                 </button>
@@ -200,7 +203,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
                     setMobileMenuOpen(false);
                     onNavigate('login');
                   }}
-                  className="py-2.5 px-3 rounded-lg bg-sky-600 text-white text-sm font-semibold"
+                  className="py-2.5 px-3 rounded-lg bg-[#3D5A80] text-[#F1F5F9] text-sm font-semibold"
                 >
                   Üye Girişi
                 </button>

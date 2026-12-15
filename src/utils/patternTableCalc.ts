@@ -71,8 +71,6 @@ export interface TableCalcSettings {
   descendingStartMode?: DescendingStartMode;
 }
 
-const TABLE_SETTINGS_STORAGE_KEY = 'warpknitt_table_settings';
-
 function normalizeDescendingMode(val: unknown, fallback: DescendingStartMode): DescendingStartMode {
   if (val === 'smooth_chain' || val === 'low_first' || val === 'high_first') {
     return val;
@@ -87,45 +85,9 @@ function normalizeSkipBehavior(val: unknown, fallback: SkipBehaviorMode): SkipBe
   return fallback;
 }
 
-export function loadSavedTableSettings(): TableCalcSettings {
-  try {
-    const raw = localStorage.getItem(TABLE_SETTINGS_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      const legacyMode = normalizeDescendingMode(parsed.descendingStartMode, 'smooth_chain');
-      const rawPerBar = parsed.descendingStartModes || {};
-      const descendingStartModes: Record<GuideBarId, DescendingStartMode> = {
-        GB1: normalizeDescendingMode(rawPerBar.GB1, legacyMode),
-        GB2: normalizeDescendingMode(rawPerBar.GB2, legacyMode),
-        GB3: normalizeDescendingMode(rawPerBar.GB3, legacyMode),
-        GB4: normalizeDescendingMode(rawPerBar.GB4, legacyMode),
-        GB5: normalizeDescendingMode(rawPerBar.GB5, legacyMode),
-        GB6: normalizeDescendingMode(rawPerBar.GB6, legacyMode),
-      };
+let inMemoryTableSettings: TableCalcSettings | null = null;
 
-      const legacySkip = normalizeSkipBehavior(parsed.skipBehavior, 'front_skip');
-      const rawPerBarSkip = parsed.skipBehaviors || {};
-      const skipBehaviors: Record<GuideBarId, SkipBehaviorMode> = {
-        GB1: normalizeSkipBehavior(rawPerBarSkip.GB1, legacySkip),
-        GB2: normalizeSkipBehavior(rawPerBarSkip.GB2, legacySkip),
-        GB3: normalizeSkipBehavior(rawPerBarSkip.GB3, legacySkip),
-        GB4: normalizeSkipBehavior(rawPerBarSkip.GB4, legacySkip),
-        GB5: normalizeSkipBehavior(rawPerBarSkip.GB5, legacySkip),
-        GB6: normalizeSkipBehavior(rawPerBarSkip.GB6, legacySkip),
-      };
-
-      return {
-        barModes: { ...DEFAULT_HRD6_MODES, ...(parsed.barModes || {}) },
-        skipBehaviors,
-        skipBehavior: legacySkip,
-        loopWidth: parsed.loopWidth === 2 ? 2 : 1,
-        descendingStartModes,
-        descendingStartMode: legacyMode,
-      };
-    }
-  } catch {
-    // Ignore storage read errors
-  }
+function createDefaultTableSettings(): TableCalcSettings {
   return {
     barModes: { ...DEFAULT_HRD6_MODES },
     skipBehaviors: { ...DEFAULT_SKIP_BEHAVIORS },
@@ -136,12 +98,25 @@ export function loadSavedTableSettings(): TableCalcSettings {
   };
 }
 
-export function saveTableSettings(settings: TableCalcSettings): void {
-  try {
-    localStorage.setItem(TABLE_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-  } catch {
-    // Ignore storage write errors
+export function loadSavedTableSettings(): TableCalcSettings {
+  if (inMemoryTableSettings) {
+    return {
+      ...inMemoryTableSettings,
+      barModes: { ...inMemoryTableSettings.barModes },
+      skipBehaviors: { ...inMemoryTableSettings.skipBehaviors },
+      descendingStartModes: { ...inMemoryTableSettings.descendingStartModes },
+    };
   }
+  return createDefaultTableSettings();
+}
+
+export function saveTableSettings(settings: TableCalcSettings): void {
+  inMemoryTableSettings = {
+    ...settings,
+    barModes: { ...settings.barModes },
+    skipBehaviors: { ...settings.skipBehaviors },
+    descendingStartModes: { ...settings.descendingStartModes },
+  };
 }
 
 function formatFourStepsForCourse(
@@ -730,58 +705,22 @@ export function generateAutoRackTensionRows(
   });
 }
 
+const inMemoryPatternTableExtras = new Map<string, PatternTableExtras>();
+
 export function loadPatternTableExtras(pattern: PatternData): PatternTableExtras {
   const autoRows = generateAutoRackTensionRows(pattern.rows, pattern.guideBars);
   const patternExtras = pattern.tableExtras;
+  const cached = inMemoryPatternTableExtras.get(pattern.id);
 
-  try {
-    const raw = localStorage.getItem(`${TABLE_EXTRAS_STORAGE_PREFIX}${pattern.id}`);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      const isManual = Boolean(parsed.isRackManualOverride);
-      const isTableManual =
-        typeof parsed.isTableManualOverride === 'boolean'
-          ? parsed.isTableManualOverride
-          : Boolean(patternExtras?.isTableManualOverride);
-      return {
-        mayDensity:
-          typeof parsed.mayDensity === 'string'
-            ? parsed.mayDensity
-            : pattern.mayDensity ?? '',
-        isRackManualOverride: isManual,
-        rackTensionRows:
-          isManual && Array.isArray(parsed.rackTensionRows) && parsed.rackTensionRows.length > 0
-            ? parsed.rackTensionRows
-            : autoRows,
-        rackNote:
-          typeof parsed.rackNote === 'string'
-            ? parsed.rackNote
-            : pattern.rackNote ?? '',
-        isTableManualOverride: isTableManual,
-        lockedTableRows: Array.isArray(parsed.lockedTableRows)
-          ? parsed.lockedTableRows
-          : Array.isArray(patternExtras?.lockedTableRows)
-          ? patternExtras.lockedTableRows
-          : [],
-        manualTableOverrides:
-          parsed.manualTableOverrides && typeof parsed.manualTableOverrides === 'object'
-            ? parsed.manualTableOverrides
-            : patternExtras?.manualTableOverrides || {},
-        tableSkipOverrides:
-          parsed.tableSkipOverrides && typeof parsed.tableSkipOverrides === 'object'
-            ? parsed.tableSkipOverrides
-            : patternExtras?.tableSkipOverrides || {},
-        deletedStepKeys: Array.isArray(parsed.deletedStepKeys)
-          ? parsed.deletedStepKeys
-          : patternExtras?.deletedStepKeys || [],
-        insertedStepsAfter:
-          parsed.insertedStepsAfter && typeof parsed.insertedStepsAfter === 'object'
-            ? parsed.insertedStepsAfter
-            : patternExtras?.insertedStepsAfter || {},
-      };
-    }
-  } catch {
-    // Ignore storage read errors
+  if (cached) {
+    const isManual = Boolean(cached.isRackManualOverride);
+    return {
+      ...cached,
+      rackTensionRows:
+        isManual && Array.isArray(cached.rackTensionRows) && cached.rackTensionRows.length > 0
+          ? cached.rackTensionRows
+          : autoRows,
+    };
   }
 
   const isPatternManual = Boolean(pattern.isRackManualOverride);
@@ -805,11 +744,15 @@ export function loadPatternTableExtras(pattern: PatternData): PatternTableExtras
 }
 
 export function savePatternTableExtras(patternId: string, extras: PatternTableExtras): void {
-  try {
-    localStorage.setItem(`${TABLE_EXTRAS_STORAGE_PREFIX}${patternId}`, JSON.stringify(extras));
-  } catch {
-    // Ignore storage write errors
-  }
+  inMemoryPatternTableExtras.set(patternId, {
+    ...extras,
+    rackTensionRows: [...(extras.rackTensionRows || [])],
+    lockedTableRows: [...(extras.lockedTableRows || [])],
+    manualTableOverrides: { ...(extras.manualTableOverrides || {}) },
+    tableSkipOverrides: { ...(extras.tableSkipOverrides || {}) },
+    deletedStepKeys: [...(extras.deletedStepKeys || [])],
+    insertedStepsAfter: { ...(extras.insertedStepsAfter || {}) },
+  });
 }
 
 export interface PatternDifficultyResult {

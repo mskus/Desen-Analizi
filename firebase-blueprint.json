@@ -69,15 +69,33 @@
     },
     "DemoSession": {
       "title": "DemoSession",
-      "description": "Tamper-resistant 15-minute interactive demo session anchored by server timestamp.",
+      "description": "Tamper-resistant 15-minute interactive demo session strictly for authenticated email users, anchored by server timestamp.",
       "type": "object",
       "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
         "clientId": { "type": "string", "maxLength": 128 },
         "startedAtMs": { "type": "number" },
         "expiresAtMs": { "type": "number" },
-        "lastSeenAt": { "type": "string", "maxLength": 60 }
+        "lastSeenAt": { "type": "string", "maxLength": 60 },
+        "serverSignature": { "type": "string", "maxLength": 160 }
       },
-      "required": ["clientId", "startedAtMs", "expiresAtMs", "lastSeenAt"]
+      "required": ["uid", "email", "clientId", "startedAtMs", "expiresAtMs", "lastSeenAt"]
+    },
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Per-user auto-saved CAD workspace state including simulation settings, machine planner inputs, and active pattern.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "activeTab": { "type": "string", "enum": ["simulation", "editor", "library", "machine", "analysis", "table", "logs", "admin"] },
+        "fabricWidthCm": { "type": "number" },
+        "activePatternId": { "type": "string", "maxLength": 128 },
+        "simulation": { "type": "object" },
+        "machinePrefs": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["uid", "activeTab", "fabricWidthCm", "activePatternId", "simulation", "machinePrefs", "updatedAt"]
     },
     "MailLogRecord": {
       "title": "MailLogRecord",
@@ -119,10 +137,11 @@
   },
   "firestore": {
     "/users/{userId}": { "schema": "UserProfile", "description": "Registered member profiles and RBAC permissions." },
+    "/user_workspaces/{userId}": { "schema": "UserWorkspace", "description": "Per-user auto-saved simulation, machine, and planner preferences." },
     "/account_invites/{inviteId}": { "schema": "AccountInvite", "description": "Admin pre-authorized account invitations." },
     "/subscription_requests/{reqId}": { "schema": "SubscriptionRequest", "description": "Membership activation & bank transfer requests." },
     "/pricing_config/{docId}": { "schema": "PricingCatalog", "description": "Publicly readable pricing tiers & bank info editable by Admin." },
-    "/demo_sessions/{clientId}": { "schema": "DemoSession", "description": "Tamper-resistant 15-minute demo clocks." },
+    "/demo_sessions/{demoUid}": { "schema": "DemoSession", "description": "Tamper-resistant 15-minute demo clocks strictly bound to authenticated email users." },
     "/mail_logs/{logId}": { "schema": "MailLogRecord", "description": "Admin Gmail send history." },
     "/patterns/{patternId}": { "schema": "Pattern", "description": "Preserved warp knitting patterns library." },
     "/machines/{machineId}": { "schema": "SavedMachine", "description": "Preserved saved machine profiles." },
