@@ -11,6 +11,9 @@ import {
   Check,
   X,
   History,
+  Star,
+  Tag,
+  Plus,
 } from 'lucide-react';
 import { PatternThumbnail } from './PatternThumbnail';
 import { createSharedPatternLink } from '../services/loggingService';
@@ -26,6 +29,10 @@ interface LibraryTabProps {
   onSaveCurrentToLibrary: () => void;
   onDeletePattern?: (id: string) => void;
   onOpenVersionHistory?: (pattern: PatternData) => void;
+  onUpdatePatternMetadata?: (
+    pattern: PatternData,
+    updates: { isFavorite?: boolean; tags?: string[] }
+  ) => void;
 }
 
 const CATEGORIES = [
@@ -39,10 +46,12 @@ const CATEGORIES = [
   'Geometrik',
 ];
 
-type SortOption = 'recent' | 'alpha' | 'courses';
+type SortOption = 'recent' | 'alpha' | 'courses' | 'favorites';
+type BarRangeOption = 'all' | '1-2' | '3-4' | '5-6';
 
 const SORT_OPTIONS: { id: SortOption; label: string }[] = [
   { id: 'recent', label: 'Varsayılan Sıra' },
+  { id: 'favorites', label: 'Favoriler Önce' },
   { id: 'alpha', label: 'İsme Göre (A–Z)' },
   { id: 'courses', label: 'Kurs Sayısı (Çoktan Aza)' },
 ];
@@ -58,12 +67,20 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
   onSaveCurrentToLibrary,
   onDeletePattern,
   onOpenVersionHistory,
+  onUpdatePatternMetadata,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Tümü');
+  const [selectedGauge, setSelectedGauge] = useState<string>('Tümü');
+  const [barRange, setBarRange] = useState<BarRangeOption>('all');
+  const [onlyFavorites, setOnlyFavorites] = useState<boolean>(false);
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [ownerFilter, setOwnerFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('recent');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [shareToast, setShareToast] = useState<{ msg: string; link?: string } | null>(null);
+  const [tagDraftByPattern, setTagDraftByPattern] = useState<Record<string, string>>({});
+  const [addingTagForId, setAddingTagForId] = useState<string | null>(null);
 
   const handleSharePattern = (pat: PatternData) => {
     try {
@@ -97,6 +114,24 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     setConfirmDeleteId(null);
   };
 
+  const handleAddTag = (pat: PatternData) => {
+    const raw = (tagDraftByPattern[pat.id] || '').trim();
+    if (!raw || !onUpdatePatternMetadata) return;
+    const currentTags = Array.isArray(pat.tags) ? pat.tags : [];
+    const exists = currentTags.some((t) => t.toLowerCase() === raw.toLowerCase());
+    if (!exists) {
+      onUpdatePatternMetadata(pat, { tags: [...currentTags, raw] });
+    }
+    setTagDraftByPattern((prev) => ({ ...prev, [pat.id]: '' }));
+    setAddingTagForId(null);
+  };
+
+  const handleRemoveTag = (pat: PatternData, tagToRemove: string) => {
+    if (!onUpdatePatternMetadata) return;
+    const nextTags = (pat.tags || []).filter((t) => t !== tagToRemove);
+    onUpdatePatternMetadata(pat, { tags: nextTags });
+  };
+
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { Tümü: allPatterns.length };
     allPatterns.forEach((p) => {
@@ -106,20 +141,96 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     return counts;
   }, [allPatterns]);
 
+  const availableGauges = useMemo(() => {
+    const set = new Set<string>();
+    allPatterns.forEach((p) => {
+      if (p.machine?.gauge) set.add(p.machine.gauge);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
+  }, [allPatterns]);
+
+  const availableTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    allPatterns.forEach((p) => {
+      (p.tags || []).forEach((t) => {
+        const clean = t.trim();
+        if (clean) counts.set(clean, (counts.get(clean) || 0) + 1);
+      });
+    });
+    return Array.from(counts.entries())
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'tr'));
+  }, [allPatterns]);
+
+  const availableOwners = useMemo(() => {
+    if (!isSuperAdmin) return [];
+    const set = new Set<string>();
+    allPatterns.forEach((p) => {
+      if (p.ownerEmail) set.add(p.ownerEmail);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
+  }, [allPatterns, isSuperAdmin]);
+
+  const favoriteCount = useMemo(
+    () => allPatterns.filter((p) => Boolean(p.isFavorite)).length,
+    [allPatterns]
+  );
+
   const filteredPatterns = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     const list = (Array.isArray(allPatterns) ? allPatterns : []).filter((pat) => {
       if (!pat || !pat.id) return false;
-      const matchesSearch =
-        q === '' ||
-        (pat.title || '').toLowerCase().includes(q) ||
-        (pat.description || '').toLowerCase().includes(q) ||
-        (pat.category || '').toLowerCase().includes(q);
-      const matchesCategory =
-        selectedCategory === 'Tümü' || pat.category === selectedCategory;
-      return matchesSearch && matchesCategory;
+      const guideBars = pat.guideBars || {};
+      const activeGbCount = Object.keys(guideBars).filter(
+        (k) => guideBars[k as GuideBarId]?.active
+      ).length;
+
+      if (onlyFavorites && !pat.isFavorite) return false;
+      if (selectedCategory !== 'Tümü' && pat.category !== selectedCategory) return false;
+      if (selectedGauge !== 'Tümü' && (pat.machine?.gauge || '') !== selectedGauge) return false;
+
+      if (barRange === '1-2' && (activeGbCount < 1 || activeGbCount > 2)) return false;
+      if (barRange === '3-4' && (activeGbCount < 3 || activeGbCount > 4)) return false;
+      if (barRange === '5-6' && activeGbCount < 5) return false;
+
+      if (selectedTag && !(pat.tags || []).some((t) => t === selectedTag)) return false;
+
+      if (isSuperAdmin && ownerFilter !== 'all') {
+        if (ownerFilter === '__mine__') {
+          if (
+            !pat.ownerEmail ||
+            !currentUserEmail ||
+            pat.ownerEmail.toLowerCase() !== currentUserEmail.toLowerCase()
+          ) {
+            return false;
+          }
+        } else if ((pat.ownerEmail || '').toLowerCase() !== ownerFilter.toLowerCase()) {
+          return false;
+        }
+      }
+
+      if (q !== '') {
+        const tagMatch = (pat.tags || []).some((t) => t.toLowerCase().includes(q));
+        const textMatch =
+          (pat.title || '').toLowerCase().includes(q) ||
+          (pat.description || '').toLowerCase().includes(q) ||
+          (pat.category || '').toLowerCase().includes(q) ||
+          (pat.machine?.gauge || '').toLowerCase().includes(q) ||
+          (pat.ownerEmail || '').toLowerCase().includes(q);
+        if (!tagMatch && !textMatch) return false;
+      }
+
+      return true;
     });
 
+    if (sortBy === 'favorites') {
+      return [...list].sort((a, b) => {
+        if (Boolean(a.isFavorite) !== Boolean(b.isFavorite)) {
+          return a.isFavorite ? -1 : 1;
+        }
+        return (a.title || '').localeCompare(b.title || '', 'tr');
+      });
+    }
     if (sortBy === 'alpha') {
       return [...list].sort((a, b) => (a.title || '').localeCompare(b.title || '', 'tr'));
     }
@@ -127,43 +238,183 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
       return [...list].sort((a, b) => (b.rows?.length || 0) - (a.rows?.length || 0));
     }
     return list;
-  }, [allPatterns, searchTerm, selectedCategory, sortBy]);
+  }, [
+    allPatterns,
+    searchTerm,
+    selectedCategory,
+    selectedGauge,
+    barRange,
+    onlyFavorites,
+    selectedTag,
+    ownerFilter,
+    isSuperAdmin,
+    currentUserEmail,
+    sortBy,
+  ]);
+
+  const hasActiveFilters =
+    searchTerm !== '' ||
+    selectedCategory !== 'Tümü' ||
+    selectedGauge !== 'Tümü' ||
+    barRange !== 'all' ||
+    onlyFavorites ||
+    selectedTag !== null ||
+    ownerFilter !== 'all';
+
+  const resetAllFilters = () => {
+    setSearchTerm('');
+    setSelectedCategory('Tümü');
+    setSelectedGauge('Tümü');
+    setBarRange('all');
+    setOnlyFavorites(false);
+    setSelectedTag(null);
+    setOwnerFilter('all');
+  };
 
   const librarySidebar = (
     <>
       <CadSidebarSection title="Kütüphane İşlemleri">
-        <button
-          type="button"
-          onClick={onSaveCurrentToLibrary}
-          className="w-full h-9 px-3 bg-[#EE6C4D] hover:bg-[#E05A3B] text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-        >
-          <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
-          <span>Aktif Deseni Kaydet</span>
-        </button>
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={onSaveCurrentToLibrary}
+            className="w-full h-9 px-3 bg-[#EE6C4D] hover:bg-[#E05A3B] text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
+            <span>Aktif Deseni Kaydet</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setOnlyFavorites((prev) => !prev)}
+            className={`w-full h-8 px-2.5 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+              onlyFavorites
+                ? 'bg-amber-950/60 text-amber-200 border-amber-600/80'
+                : 'bg-[#151B26] text-[#A7B7CC] hover:text-white border-[#324056]'
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              <Star
+                className={`w-3.5 h-3.5 ${
+                  onlyFavorites ? 'text-amber-400 fill-amber-400' : 'text-[#98C1D9]'
+                }`}
+              />
+              <span>Yalnızca Favoriler</span>
+            </span>
+            <span className="font-mono text-[11px] tabular-nums">{favoriteCount}</span>
+          </button>
+        </div>
       </CadSidebarSection>
 
-      <CadSidebarSection title="Desen Ara">
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 text-[#7C90AA] absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Ad, kategori, açıklama..."
-            className="w-full h-8.5 bg-[#151B26] border border-[#324056] rounded-lg pl-8 pr-7 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
-          />
-          {searchTerm && (
+      <CadSidebarSection title="Gelişmiş Arama & Filtre">
+        <div className="space-y-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[#7C90AA] absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Ad, etiket, fayn, açıklama..."
+              className="w-full h-8.5 bg-[#151B26] border border-[#324056] rounded-lg pl-8 pr-7 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                aria-label="Aramayı temizle"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#7C90AA] hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 text-xs">
+            <div>
+              <label className="block text-[10px] text-[#7C90AA] mb-1">Fayn (Gauge)</label>
+              <select
+                value={selectedGauge}
+                onChange={(e) => setSelectedGauge(e.target.value)}
+                className="w-full h-8 bg-[#151B26] border border-[#324056] rounded-lg px-2 text-xs text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
+              >
+                <option value="Tümü">Tüm Faynlar</option>
+                {availableGauges.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] text-[#7C90AA] mb-1">Tarak Sayısı</label>
+              <select
+                value={barRange}
+                onChange={(e) => setBarRange(e.target.value as BarRangeOption)}
+                className="w-full h-8 bg-[#151B26] border border-[#324056] rounded-lg px-2 text-xs text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
+              >
+                <option value="all">Tümü</option>
+                <option value="1-2">1–2 Tarak</option>
+                <option value="3-4">3–4 Tarak</option>
+                <option value="5-6">5–6 Tarak</option>
+              </select>
+            </div>
+          </div>
+
+          {isSuperAdmin && availableOwners.length > 0 && (
+            <div>
+              <label className="block text-[10px] text-[#7C90AA] mb-1">Hesap Sahibi</label>
+              <select
+                value={ownerFilter}
+                onChange={(e) => setOwnerFilter(e.target.value)}
+                className="w-full h-8 bg-[#151B26] border border-[#324056] rounded-lg px-2 text-xs text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
+              >
+                <option value="all">Tüm Hesaplar</option>
+                <option value="__mine__">Yalnızca Benim Desenlerim</option>
+                {availableOwners.map((email) => (
+                  <option key={email} value={email}>
+                    {email}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {hasActiveFilters && (
             <button
               type="button"
-              onClick={() => setSearchTerm('')}
-              aria-label="Aramayı temizle"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#7C90AA] hover:text-white cursor-pointer"
+              onClick={resetAllFilters}
+              className="w-full h-7 rounded-md bg-[#293241] hover:bg-[#323E52] text-[11px] font-semibold text-[#E0FBFC] border border-[#324056] cursor-pointer transition-colors"
             >
-              <X className="w-3.5 h-3.5" />
+              Tüm Filtreleri Temizle
             </button>
           )}
         </div>
       </CadSidebarSection>
+
+      {availableTags.length > 0 && (
+        <CadSidebarSection title="Etiketler">
+          <div className="flex flex-wrap gap-1.5">
+            {availableTags.map(({ tag, count }) => {
+              const active = selectedTag === tag;
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setSelectedTag((prev) => (prev === tag ? null : tag))}
+                  className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-1 cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]'
+                      : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
+                  }`}
+                >
+                  <Tag className="w-3 h-3 shrink-0" />
+                  <span>{tag}</span>
+                  <span className="font-mono text-[10px] opacity-75">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </CadSidebarSection>
+      )}
 
       <CadSidebarSection title="Sıralama">
         <div className="space-y-1">
@@ -249,15 +500,12 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
           <p className="text-sm font-medium text-[#A7B7CC]">
             {allPatterns.length === 0
               ? 'Henüz kayıtlı desen bulunmuyor.'
-              : 'Arama kriterlerinize uygun desen bulunamadı.'}
+              : 'Arama ve filtre kriterlerinize uygun desen bulunamadı.'}
           </p>
-          {(searchTerm !== '' || selectedCategory !== 'Tümü') && (
+          {hasActiveFilters && (
             <button
               type="button"
-              onClick={() => {
-                setSearchTerm('');
-                setSelectedCategory('Tümü');
-              }}
+              onClick={resetAllFilters}
               className="px-4 py-2 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors cursor-pointer"
             >
               Filtreyi Temizle
@@ -280,6 +528,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                 currentUserEmail &&
                 pat.ownerEmail.toLowerCase() !== currentUserEmail.toLowerCase()
             );
+            const patTags = Array.isArray(pat.tags) ? pat.tags : [];
 
             return (
               <div
@@ -290,45 +539,150 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                     : 'bg-[#1D2432] border-[#324056] hover:border-[#4F6584]'
                 }`}
               >
-                <div
-                  onClick={() => onSelectPattern(pat)}
-                  className="flex gap-3 items-start cursor-pointer"
-                >
-                  <PatternThumbnail pattern={pat} />
+                <div>
+                  <div
+                    onClick={() => onSelectPattern(pat)}
+                    className="flex gap-3 items-start cursor-pointer"
+                  >
+                    <PatternThumbnail pattern={pat} />
 
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-[11px] font-medium text-[#98C1D9] truncate">
-                        {pat.category}
-                      </span>
-                      {isCustomCloud && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#151B26] border border-[#324056] font-mono text-[10px] font-bold text-[#E0FBFC] shrink-0">
-                          v{pat.version || 1}
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[11px] font-medium text-[#98C1D9] truncate">
+                          {pat.category}
                         </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isCustomCloud && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#151B26] border border-[#324056] font-mono text-[10px] font-bold text-[#E0FBFC]">
+                              v{pat.version || 1}
+                            </span>
+                          )}
+                          {onUpdatePatternMetadata && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onUpdatePatternMetadata(pat, { isFavorite: !pat.isFavorite });
+                              }}
+                              title={pat.isFavorite ? 'Favorilerden çıkar' : 'Favorilere ekle'}
+                              className={`p-1 rounded-md border transition-colors cursor-pointer ${
+                                pat.isFavorite
+                                  ? 'bg-amber-950/60 border-amber-500/70 text-amber-400'
+                                  : 'bg-[#151B26] border-[#324056] text-[#7C90AA] hover:text-amber-300'
+                              }`}
+                            >
+                              <Star
+                                className={`w-3.5 h-3.5 ${pat.isFavorite ? 'fill-amber-400' : ''}`}
+                              />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <h3
+                        className="text-sm font-bold text-[#F1F5F9] tracking-tight truncate group-hover:text-[#E0FBFC] transition-colors"
+                        title={pat.title}
+                      >
+                        {pat.title}
+                      </h3>
+
+                      <div className="flex items-center gap-1.5 text-[11px] text-[#A7B7CC] font-mono tabular-nums">
+                        <span>{courseCount}K</span>
+                        <span aria-hidden="true" className="text-[#4F617B]">·</span>
+                        <span>{activeGbCount} Tarak</span>
+                        <span aria-hidden="true" className="text-[#4F617B]">·</span>
+                        <span>{pat.machine?.gauge || 'E22'}</span>
+                      </div>
+
+                      {isOtherOwner && pat.ownerEmail && (
+                        <div
+                          className="text-[10px] font-mono text-amber-300 truncate"
+                          title={`Sahip: ${pat.ownerEmail}`}
+                        >
+                          Sahip: {pat.ownerEmail}
+                        </div>
                       )}
                     </div>
-
-                    <h3
-                      className="text-sm font-bold text-[#F1F5F9] tracking-tight truncate group-hover:text-[#E0FBFC] transition-colors"
-                      title={pat.title}
-                    >
-                      {pat.title}
-                    </h3>
-
-                    <div className="flex items-center gap-1.5 text-[11px] text-[#A7B7CC] font-mono tabular-nums">
-                      <span>{courseCount}K</span>
-                      <span aria-hidden="true" className="text-[#4F617B]">·</span>
-                      <span>{activeGbCount} Tarak</span>
-                      <span aria-hidden="true" className="text-[#4F617B]">·</span>
-                      <span>{pat.machine?.gauge || 'E22'}</span>
-                    </div>
-
-                    {isOtherOwner && pat.ownerEmail && (
-                      <div className="text-[10px] font-mono text-amber-300 truncate" title={`Sahip: ${pat.ownerEmail}`}>
-                        Sahip: {pat.ownerEmail}
-                      </div>
-                    )}
                   </div>
+
+                  {/* Tags Row */}
+                  {(patTags.length > 0 || onUpdatePatternMetadata) && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1">
+                      {patTags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#151B26] border border-[#324056] text-[10px] font-medium text-[#A7B7CC]"
+                        >
+                          <span
+                            onClick={() => setSelectedTag(tag)}
+                            className="cursor-pointer hover:text-white"
+                          >
+                            #{tag}
+                          </span>
+                          {onUpdatePatternMetadata && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveTag(pat, tag)}
+                              aria-label={`${tag} etiketini kaldır`}
+                              className="text-[#7C90AA] hover:text-rose-300 cursor-pointer"
+                            >
+                              <X className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+
+                      {onUpdatePatternMetadata &&
+                        (addingTagForId === pat.id ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              handleAddTag(pat);
+                            }}
+                            className="inline-flex items-center gap-1"
+                          >
+                            <input
+                              type="text"
+                              autoFocus
+                              value={tagDraftByPattern[pat.id] || ''}
+                              onChange={(e) =>
+                                setTagDraftByPattern((prev) => ({
+                                  ...prev,
+                                  [pat.id]: e.target.value,
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') setAddingTagForId(null);
+                              }}
+                              placeholder="Etiket..."
+                              className="w-20 h-5 px-1.5 rounded bg-[#10151F] border border-[#98C1D9] text-[10px] text-[#F1F5F9] focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              className="h-5 px-1.5 rounded bg-[#3D5A80] text-[#E0FBFC] text-[10px] font-semibold cursor-pointer"
+                            >
+                              Ekle
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAddingTagForId(null)}
+                              className="text-[#7C90AA] hover:text-white cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setAddingTagForId(pat.id)}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border border-dashed border-[#324056] hover:border-[#98C1D9] text-[10px] text-[#7C90AA] hover:text-[#E0FBFC] cursor-pointer transition-colors"
+                          >
+                            <Plus className="w-2.5 h-2.5" />
+                            <span>Etiket</span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="pt-2.5 mt-3 border-t border-[#253042] flex items-center justify-between gap-2">
@@ -417,3 +771,4 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     </CadWorkspaceLayout>
   );
 };
+

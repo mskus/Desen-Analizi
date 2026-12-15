@@ -23,6 +23,11 @@ import {
   Cpu,
   SlidersHorizontal,
   Layers,
+  Copy,
+  Zap,
+  ShieldCheck,
+  GitCompare,
+  X,
 } from 'lucide-react';
 import { CadWorkspaceLayout, CadSidebarSection } from './ui/StudioPrimitives';
 import { NumericInput } from './common/NumericInput';
@@ -73,6 +78,7 @@ interface MachinePreset {
   id: string;
   label: string;
   brandModel: string;
+  machineType: string;
   gauge: string;
   widthCm: number;
   rpm: number;
@@ -82,6 +88,7 @@ interface MachinePreset {
   beamSections: number;
   powerKw: number;
   voltageV: number;
+  loadFactorPct: number;
 }
 
 const MACHINE_PRESETS: MachinePreset[] = [
@@ -89,6 +96,7 @@ const MACHINE_PRESETS: MachinePreset[] = [
     id: 'hrd6-410',
     label: 'Run Yuan HRD6-EL — 410 cm (E22)',
     brandModel: 'Run Yuan HRD6-EL',
+    machineType: 'Çift Plaka Raşel (HRD6-EL)',
     gauge: 'E22',
     widthCm: 410,
     rpm: 750,
@@ -98,11 +106,13 @@ const MACHINE_PRESETS: MachinePreset[] = [
     beamSections: 4,
     powerKw: 22,
     voltageV: 380,
+    loadFactorPct: 78,
   },
   {
     id: 'hrd6-186',
     label: 'Run Yuan HRD6-EL 186" — 472.4 cm (E22)',
     brandModel: 'Run Yuan HRD6-EL 186"',
+    machineType: 'Çift Plaka Raşel (HRD6-EL)',
     gauge: 'E22',
     widthCm: 472.4,
     rpm: 720,
@@ -112,11 +122,13 @@ const MACHINE_PRESETS: MachinePreset[] = [
     beamSections: 4,
     powerKw: 24,
     voltageV: 380,
+    loadFactorPct: 78,
   },
   {
     id: 'hrd6-160',
     label: 'Run Yuan HRD6-EL 160" — 406.4 cm (E22)',
     brandModel: 'Run Yuan HRD6-EL 160"',
+    machineType: 'Çift Plaka Raşel (HRD6-EL)',
     gauge: 'E22',
     widthCm: 406.4,
     rpm: 780,
@@ -126,11 +138,77 @@ const MACHINE_PRESETS: MachinePreset[] = [
     beamSections: 4,
     powerKw: 22,
     voltageV: 380,
+    loadFactorPct: 78,
+  },
+  {
+    id: 'karl-hks3m',
+    label: 'Karl Mayer HKS 3-M — 330.2 cm (E28)',
+    brandModel: 'Karl Mayer HKS 3-M',
+    machineType: 'Yüksek Hızlı Triko (HKS 3-M)',
+    gauge: 'E28',
+    widthCm: 330.2,
+    rpm: 1650,
+    efficiency: 94,
+    coursesPerCm: 20,
+    walesPerCm: 11.2,
+    beamSections: 6,
+    powerKw: 18.5,
+    voltageV: 400,
+    loadFactorPct: 75,
+  },
+  {
+    id: 'karl-hdr67',
+    label: 'Karl Mayer HDR 6-7 EL — 350 cm (E22)',
+    brandModel: 'Karl Mayer HDR 6-7 EL',
+    machineType: 'Çift Plaka Raşel (HDR EL)',
+    gauge: 'E22',
+    widthCm: 350,
+    rpm: 700,
+    efficiency: 89,
+    coursesPerCm: 14,
+    walesPerCm: 9,
+    beamSections: 4,
+    powerKw: 24,
+    voltageV: 400,
+    loadFactorPct: 80,
+  },
+  {
+    id: 'karl-tm4ts',
+    label: 'Karl Mayer TM 4-TS — 472.4 cm (E24)',
+    brandModel: 'Karl Mayer TM 4-TS',
+    machineType: 'Havlu & Bukle Triko (TM 4-TS)',
+    gauge: 'E24',
+    widthCm: 472.4,
+    rpm: 950,
+    efficiency: 90,
+    coursesPerCm: 16,
+    walesPerCm: 9.5,
+    beamSections: 6,
+    powerKw: 26,
+    voltageV: 400,
+    loadFactorPct: 78,
+  },
+  {
+    id: 'runyuan-rdpj62',
+    label: 'Run Yuan RDPJ 6/2 — 350.5 cm (E24)',
+    brandModel: 'Run Yuan RDPJ 6/2',
+    machineType: 'Jakarlı Çift Plaka (RDPJ 6/2)',
+    gauge: 'E24',
+    widthCm: 350.5,
+    rpm: 680,
+    efficiency: 87,
+    coursesPerCm: 15,
+    walesPerCm: 9.5,
+    beamSections: 4,
+    powerKw: 22,
+    voltageV: 380,
+    loadFactorPct: 82,
   },
   {
     id: 'raschel-130',
     label: 'Raşel 130" — 330.2 cm (E28)',
     brandModel: 'Raşel 130" E28',
+    machineType: 'Standart Raşel (E28)',
     gauge: 'E28',
     widthCm: 330.2,
     rpm: 850,
@@ -140,11 +218,13 @@ const MACHINE_PRESETS: MachinePreset[] = [
     beamSections: 4,
     powerKw: 18,
     voltageV: 380,
+    loadFactorPct: 76,
   },
   {
     id: 'tricot-210',
     label: 'Triko 210" — 533.4 cm (E32)',
     brandModel: 'Triko 210" E32',
+    machineType: 'Geniş En Triko (E32)',
     gauge: 'E32',
     widthCm: 533.4,
     rpm: 1100,
@@ -154,6 +234,7 @@ const MACHINE_PRESETS: MachinePreset[] = [
     beamSections: 6,
     powerKw: 28,
     voltageV: 380,
+    loadFactorPct: 78,
   },
 ];
 
@@ -223,6 +304,8 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
 
   // Tarak kartlarında gelişmiş görünüm ayarları aç/kapa
   const [expandedVisualGb, setExpandedVisualGb] = useState<Record<string, boolean>>({});
+  const [guideProfileName, setGuideProfileName] = useState<string>('');
+  const [pinnedCompareKeys, setPinnedCompareKeys] = useState<string[]>([]);
 
   // Kayıtlı makineler (Firestore + yerel önbellek)
   const [savedMachines, setSavedMachines] = useState<SavedMachineProfile[]>(() =>
@@ -379,6 +462,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     onChangeMachine({
       ...machine,
       brandModel: preset.brandModel,
+      machineType: preset.machineType,
       gauge: preset.gauge,
       workingWidthMm: Math.round(preset.widthCm * 10),
       workingWidthInch: inchVal,
@@ -390,6 +474,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       beamSections: preset.beamSections,
       powerKw: preset.powerKw,
       voltageV: preset.voltageV,
+      loadFactorPct: preset.loadFactorPct,
     });
     if (onChangeFabricWidth) {
       onChangeFabricWidth(preset.widthCm, false);
@@ -459,6 +544,40 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     }
   };
 
+  const handleDuplicateSavedMachine = async (source: SavedMachineProfile) => {
+    if (isSavingMachine) return;
+    setIsSavingMachine(true);
+    try {
+      const baseName = source.name.replace(/\s*\(Kopya(?:\s*\d+)?\)$/i, '').trim();
+      let copyNum = 1;
+      let candidateName = `${baseName} (Kopya)`;
+      while (savedMachines.some((m) => m.name.trim().toLowerCase() === candidateName.toLowerCase())) {
+        copyNum += 1;
+        candidateName = `${baseName} (Kopya ${copyNum})`;
+      }
+      const nowIso = new Date().toISOString();
+      const duplicateProfile: SavedMachineProfile = {
+        id: `${createMachineSlugId(candidateName)}-${Date.now().toString(36)}`,
+        name: candidateName.slice(0, 120),
+        widthCm: source.widthCm,
+        machine: {
+          ...source.machine,
+          brandModel: candidateName.slice(0, 120),
+        },
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      const saved = await saveMachineProfileToCloud(duplicateProfile);
+      setSavedMachines((prev) => [saved, ...prev.filter((m) => m.id !== saved.id)]);
+      setSaveMachineName(saved.name);
+      showToast(`"${source.name}" çoğaltıldı → "${saved.name}".`);
+    } catch {
+      showToast('Makine profili çoğaltılamadı.');
+    } finally {
+      setIsSavingMachine(false);
+    }
+  };
+
   const handleDeleteSavedMachine = async (id: string) => {
     const target = savedMachines.find((m) => m.id === id);
     setSavedMachines((prev) => prev.filter((m) => m.id !== id));
@@ -473,6 +592,78 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
         tabName: 'Makine',
       }).catch(() => {});
     }
+  };
+
+  const savedGuideBarProfiles = machinePrefs?.savedGuideBarProfiles || [];
+
+  const handleSaveGuideBarProfile = () => {
+    if (!onChangeMachinePrefs) return;
+    const cleanName = (
+      guideProfileName.trim() ||
+      `Tarak Profili (${ALL_GB_IDS.filter((id) => guideBars[id]?.active).length} Tarak)`
+    ).slice(0, 80);
+    const clonedBars = {} as Record<GuideBarId, GuideBarConfig>;
+    ALL_GB_IDS.forEach((gbId) => {
+      const cfg = guideBars[gbId];
+      if (cfg) {
+        clonedBars[gbId] = {
+          ...cfg,
+          threadingArray: [...(cfg.threadingArray || [])],
+        };
+      }
+    });
+    const newProfile = {
+      id: `gbprof-${Date.now().toString(36)}`,
+      name: cleanName,
+      guideBars: clonedBars,
+      createdAt: new Date().toISOString(),
+    };
+    const nextList = [
+      newProfile,
+      ...savedGuideBarProfiles.filter(
+        (p) => p.name.trim().toLowerCase() !== cleanName.toLowerCase()
+      ),
+    ].slice(0, 20);
+    onChangeMachinePrefs({ savedGuideBarProfiles: nextList });
+    setGuideProfileName('');
+    showToast(`"${cleanName}" tarak & iplik profili eklendi (Kalıcı kayıt için Kaydet butonunu kullanın).`);
+  };
+
+  const handleApplyGuideBarProfile = (profileId: string) => {
+    const prof = savedGuideBarProfiles.find((p) => p.id === profileId);
+    if (!prof) return;
+    let activeAssigned = 0;
+    let clippedDemo = false;
+    ALL_GB_IDS.forEach((gbId) => {
+      const src = prof.guideBars?.[gbId];
+      if (!src) return;
+      let nextActive = Boolean(src.active);
+      if (nextActive) {
+        if (activeAssigned >= maxActiveGuideBars) {
+          nextActive = false;
+          clippedDemo = true;
+        } else {
+          activeAssigned += 1;
+        }
+      }
+      onChangeGuideBar(gbId, {
+        ...guideBars[gbId],
+        ...src,
+        active: nextActive,
+        threadingArray: [...(src.threadingArray || [])],
+      });
+    });
+    showToast(
+      clippedDemo
+        ? `"${prof.name}" uygulandı (Demo limiti gereği ${maxActiveGuideBars} tarak aktif tutuldu).`
+        : `"${prof.name}" tarak & iplik profili uygulandı.`
+    );
+  };
+
+  const handleDeleteGuideBarProfile = (profileId: string) => {
+    if (!onChangeMachinePrefs) return;
+    const nextList = savedGuideBarProfiles.filter((p) => p.id !== profileId);
+    onChangeMachinePrefs({ savedGuideBarProfiles: nextList });
   };
 
   const handleSafetyChange = (field: keyof SafetyConfig, value: any) => {
@@ -545,6 +736,48 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     const cpc = Math.max(0.5, machine.coursesPerCm || 14);
     return Math.round(((rpm * 60 * eff) / (cpc * 100)) * 10) / 10;
   }, [machine.rpm, machine.efficiency, machine.coursesPerCm]);
+
+  const energyMetrics = useMemo(() => {
+    const nominalKw = Math.max(0.5, machine.powerKw || 22);
+    const loadPct = Math.max(10, Math.min(100, machine.loadFactorPct ?? 78));
+    const effPct = Math.max(10, Math.min(100, machine.efficiency || 85));
+    const shiftsPerDay = Math.max(1, Math.min(4, Math.round(machine.shiftsPerDay ?? 3)));
+    const shiftHours = Math.max(1, Math.min(12, machine.shiftHours ?? 8));
+    const pricePerKwh = Math.max(0.1, machine.electricityPriceTryPerKwh ?? 4.2);
+
+    const effectiveKw = nominalKw * (loadPct / 100);
+    const dailyWorkingHours = shiftsPerDay * shiftHours * (effPct / 100);
+    const dailyKwh = effectiveKw * dailyWorkingHours;
+    const monthlyKwh = dailyKwh * 26;
+    const hourlyCostTry = effectiveKw * pricePerKwh;
+    const dailyCostTry = dailyKwh * pricePerKwh;
+    const monthlyCostTry = monthlyKwh * pricePerKwh;
+    const kwhPerMeter = metersPerHour > 0 ? effectiveKw / metersPerHour : 0;
+
+    return {
+      nominalKw,
+      loadPct,
+      shiftsPerDay,
+      shiftHours,
+      pricePerKwh,
+      effectiveKw: Math.round(effectiveKw * 10) / 10,
+      dailyKwh: Math.round(dailyKwh * 10) / 10,
+      monthlyKwh: Math.round(monthlyKwh),
+      hourlyCostTry: Math.round(hourlyCostTry * 10) / 10,
+      dailyCostTry: Math.round(dailyCostTry),
+      monthlyCostTry: Math.round(monthlyCostTry),
+      kwhPerMeter: Math.round(kwhPerMeter * 1000) / 1000,
+      dailyMeters: Math.round(metersPerHour * shiftsPerDay * shiftHours),
+    };
+  }, [
+    machine.powerKw,
+    machine.loadFactorPct,
+    machine.efficiency,
+    machine.shiftsPerDay,
+    machine.shiftHours,
+    machine.electricityPriceTryPerKwh,
+    metersPerHour,
+  ]);
 
   const gbMetricsMap = useMemo(() => {
     const map = {} as Record<GuideBarId, ReturnType<typeof calculateGuideBarMetrics>>;
@@ -1355,11 +1588,11 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
         )}
 
       {/* ============================================================
-          SEKME 1: MAKİNE AYARLARI (Sade, Ferah, Tek Seviye)
+          SEKME 1: MAKİNE PROFİLİ (Numaralı Mühendislik Bölümleri)
       ============================================================ */}
       {subTab === 'machine' && (
         <div className="space-y-4">
-          {/* Sade 4'lü Canlı Özet Şeridi */}
+          {/* Canlı Özet Şeridi */}
           <div className="bg-[#1D2432] border border-[#324056] rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#253042]">
             <div className="p-4">
               <div className="text-xs text-[#A7B7CC]">Toplam Makine İğnesi</div>
@@ -1382,33 +1615,33 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
             </div>
 
             <div className="p-4">
-              <div className="text-xs text-[#A7B7CC]">İğne Yoğunluğu</div>
-              <div className="text-lg font-mono font-bold text-[#F1F5F9] tabular-nums mt-1">
-                {needlesPerCm} / cm
-              </div>
-              <div className="text-xs text-[#7C90AA] mt-0.5">
-                {beamSections} Levent · Rapor {currentRepeatWidth} İğne
-              </div>
-            </div>
-
-            <div className="p-4">
               <div className="text-xs text-[#A7B7CC]">Tahmini Üretim</div>
               <div className="text-lg font-mono font-bold text-[#98C1D9] tabular-nums mt-1">
                 {metersPerHour} m/saat
               </div>
               <div className="text-xs text-[#7C90AA] font-mono mt-0.5">
-                ~{Math.round(metersPerHour * 24).toLocaleString('tr-TR')} m/gün
+                ~{energyMetrics.dailyMeters.toLocaleString('tr-TR')} m/gün ({energyMetrics.shiftsPerDay}×{energyMetrics.shiftHours}s)
+              </div>
+            </div>
+
+            <div className="p-4">
+              <div className="text-xs text-[#A7B7CC]">Elektrik Tüketimi</div>
+              <div className="text-lg font-mono font-bold text-amber-300 tabular-nums mt-1">
+                {energyMetrics.effectiveKw} kW · {energyMetrics.dailyKwh} kWh/gün
+              </div>
+              <div className="text-xs text-[#7C90AA] font-mono mt-0.5">
+                ~{energyMetrics.monthlyCostTry.toLocaleString('tr-TR')} ₺/ay
               </div>
             </div>
           </div>
 
-          {/* Temel Makine ve En Ayarları */}
-          <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 sm:p-5 space-y-5">
+          {/* 1. Hazır & Özel Makine Profili */}
+          <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#253042]">
               <div>
-                <h2 className="text-sm font-bold text-[#F1F5F9]">Makine Eni ve Temel Ölçüler</h2>
+                <h2 className="text-sm font-bold text-[#F1F5F9]">1. Makine Modeli &amp; Hazır Profiller</h2>
                 <p className="text-xs text-[#A7B7CC] mt-0.5">
-                  En, fayn veya kenar payı değiştiğinde tüm tarakların tel hesapları otomatik güncellenir.
+                  Fabrika makinelerinden hazır profil seçin veya kendi makinenizin marka ve fayn bilgilerini girin.
                 </p>
               </div>
               <button
@@ -1421,20 +1654,19 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {/* Kayıtlı & Hazır Makine Profili */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Makine Profili Seç
+                <label className="block text-xs font-medium text-[#A7B7CC] mb-1.5">
+                  Hazır / Kayıtlı Profil
                 </label>
                 <select
                   value={matchedPresetId}
                   onChange={(e) => {
                     if (e.target.value) handleApplyPreset(e.target.value);
                   }}
-                  className="w-full h-10 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-sm text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                  className="w-full h-10 bg-[#151B26] border border-[#324056] rounded-lg px-3 text-xs sm:text-sm text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9] cursor-pointer"
                 >
-                  <option value="">Özel Ayarlar...</option>
+                  <option value="">Özel Makine Ayarları...</option>
                   {savedMachines.length > 0 && (
                     <optgroup label="Kayıtlı Makinelerim">
                       {savedMachines.map((sm) => {
@@ -1447,7 +1679,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                       })}
                     </optgroup>
                   )}
-                  <optgroup label="Hazır Makineler">
+                  <optgroup label="Fabrika Önayarları">
                     {MACHINE_PRESETS.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.label}
@@ -1457,23 +1689,133 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                 </select>
               </div>
 
-              {/* Toplam Makine İğnesi (Doğrudan Düzenlenebilir) */}
+              <div>
+                <label className="block text-xs font-medium text-[#A7B7CC] mb-1.5">
+                  Makine Modeli
+                </label>
+                <input
+                  type="text"
+                  value={machine.brandModel || ''}
+                  onChange={(e) => {
+                    handleMachineFieldChange('brandModel', e.target.value);
+                    setSaveMachineName(e.target.value);
+                  }}
+                  placeholder="Örn: Run Yuan HRD6-EL"
+                  className="w-full h-10 bg-[#151B26] border border-[#324056] rounded-lg px-3 text-xs sm:text-sm text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#A7B7CC] mb-1.5">
+                  Makine Tipi / Seri
+                </label>
+                <input
+                  type="text"
+                  value={machine.machineType || ''}
+                  onChange={(e) => handleMachineFieldChange('machineType', e.target.value)}
+                  placeholder="Örn: Çift Plaka Raşel, Triko..."
+                  className="w-full h-10 bg-[#151B26] border border-[#324056] rounded-lg px-3 text-xs sm:text-sm text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#A7B7CC] mb-1.5">
+                  Makine Faynı (Gauge)
+                </label>
+                <select
+                  value={machine.gauge || 'E22'}
+                  onChange={(e) => handleMachineFieldChange('gauge', e.target.value)}
+                  className="w-full h-10 bg-[#151B26] border border-[#324056] rounded-lg px-3 text-xs sm:text-sm font-mono font-semibold text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9] cursor-pointer"
+                >
+                  {GAUGE_OPTIONS.map((g) => (
+                    <option key={g} value={g}>
+                      {g} — {(parseMachineGauge(g) / 2.54).toFixed(2)} iğne/cm
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </section>
+
+          {/* 2. Çalışma Eni & İğne Geometrisi */}
+          <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 sm:p-5 space-y-4">
+            <div className="pb-3 border-b border-[#253042]">
+              <h2 className="text-sm font-bold text-[#F1F5F9]">2. Çalışma Eni &amp; İğne Geometrisi</h2>
+              <p className="text-xs text-[#A7B7CC] mt-0.5">
+                En (cm / inç), toplam iğne ve kenar payı değiştikçe tüm tarakların tel hesapları otomatik yenilenir.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-medium text-slate-300">
+                  <label className="text-xs font-medium text-[#A7B7CC]">Makine Eni (cm)</label>
+                  <span className="text-[11px] font-mono text-[#7C90AA]">
+                    {Math.round(effectiveWidthCm * 10)} mm
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <NumericInput
+                    value={effectiveWidthCm}
+                    min={10}
+                    max={2000}
+                    decimals={1}
+                    fallbackValue={410}
+                    onChange={(val) => handleWidthCmChange(val)}
+                    ariaLabel="Makine Eni (cm)"
+                    className="w-full h-10 bg-[#151B26] border border-[#98C1D9]/60 rounded-lg px-3 text-sm font-mono font-bold text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                  />
+                  <div className="flex items-center gap-1 shrink-0">
+                    {QUICK_WIDTHS_CM.map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => handleWidthCmChange(w)}
+                        className={`px-2 py-2 rounded-lg text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                          Math.abs(effectiveWidthCm - w) < 0.6
+                            ? 'bg-[#3D5A80] text-[#E0FBFC] font-semibold'
+                            : 'bg-[#151B26] text-[#A7B7CC] hover:text-white border border-[#324056]'
+                        }`}
+                      >
+                        {w}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#A7B7CC] mb-1.5">
+                  Makine Eni (İnç)
+                </label>
+                <NumericInput
+                  value={effectiveWidthInch}
+                  min={4}
+                  max={800}
+                  decimals={1}
+                  fallbackValue={161.4}
+                  onChange={(val) => handleWidthInchChange(val)}
+                  ariaLabel="Makine Eni (İnç)"
+                  className="w-full h-10 bg-[#151B26] border border-[#324056] rounded-lg px-3 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-medium text-[#A7B7CC]">
                     Toplam Makine İğnesi
                   </label>
                   {isManualTotalNeedles ? (
                     <button
                       type="button"
                       onClick={handleResetTotalNeedlesAuto}
-                      className="text-[11px] text-blue-400 hover:text-blue-300 font-medium cursor-pointer"
+                      className="text-[11px] text-[#98C1D9] hover:text-[#E0FBFC] font-medium cursor-pointer"
                       title="En × Fayn hesabına dön"
                     >
                       Otomatik yap
                     </button>
                   ) : (
-                    <span className="text-[11px] text-slate-500">En × Fayn</span>
+                    <span className="text-[11px] text-[#7C90AA]">En × Fayn</span>
                   )}
                 </div>
                 <input
@@ -1503,105 +1845,15 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                   }}
-                  className="w-full h-10 bg-[#0B0F17] border border-emerald-500/60 rounded-md px-3 text-sm font-mono font-bold text-emerald-300 tabular-nums focus:outline-none focus:border-emerald-400"
+                  className="w-full h-10 bg-[#151B26] border border-emerald-500/55 rounded-lg px-3 text-sm font-mono font-bold text-emerald-300 tabular-nums focus:outline-none focus:border-emerald-400"
                 />
               </div>
 
-              {/* Makine Eni (cm) */}
               <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-medium text-slate-300">Makine Eni (cm)</label>
-                  <span className="text-xs font-mono text-slate-400">
-                    {Math.round(effectiveWidthCm * 10)} mm
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <NumericInput
-                    value={effectiveWidthCm}
-                    min={10}
-                    max={2000}
-                    decimals={1}
-                    fallbackValue={410}
-                    onChange={(val) => handleWidthCmChange(val)}
-                    ariaLabel="Makine Eni (cm)"
-                    className="w-full h-10 bg-[#0B0F17] border border-blue-500/60 rounded-md px-3 text-sm font-mono font-bold text-white tabular-nums focus:outline-none focus:border-blue-400"
-                  />
-                  <div className="flex items-center gap-1 shrink-0">
-                    {QUICK_WIDTHS_CM.map((w) => (
-                      <button
-                        key={w}
-                        type="button"
-                        onClick={() => handleWidthCmChange(w)}
-                        className={`px-2 py-2 rounded-md text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
-                          Math.abs(effectiveWidthCm - w) < 0.6
-                            ? 'bg-blue-600 text-white font-semibold'
-                            : 'bg-[#0B0F17] text-slate-400 hover:text-white border border-slate-800'
-                        }`}
-                      >
-                        {w}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Makine Eni (İnç) */}
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Makine Eni (İnç)
+                <label className="block text-xs font-medium text-[#A7B7CC] mb-1.5">
+                  Kenar Payı (İğne)
                 </label>
-                <NumericInput
-                  value={effectiveWidthInch}
-                  min={4}
-                  max={800}
-                  decimals={1}
-                  fallbackValue={161.4}
-                  onChange={(val) => handleWidthInchChange(val)}
-                  ariaLabel="Makine Eni (İnç)"
-                  className="w-full h-10 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              {/* Makine Faynı */}
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Makine Faynı (Gauge)
-                </label>
-                <select
-                  value={machine.gauge || 'E22'}
-                  onChange={(e) => handleMachineFieldChange('gauge', e.target.value)}
-                  className="w-full h-10 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-sm font-mono font-semibold text-white focus:outline-none focus:border-blue-500 cursor-pointer"
-                >
-                  {GAUGE_OPTIONS.map((g) => (
-                    <option key={g} value={g}>
-                      {g} — {(parseMachineGauge(g) / 2.54).toFixed(2)} iğne/cm
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Makine Modeli */}
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Makine Modeli
-                </label>
-                <input
-                  type="text"
-                  value={machine.brandModel || ''}
-                  onChange={(e) => {
-                    handleMachineFieldChange('brandModel', e.target.value);
-                    setSaveMachineName(e.target.value);
-                  }}
-                  className="w-full h-10 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-sm text-white focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              {/* Kenar / Fire Payı */}
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Kenar / Fire Payı (Toplam İğne)
-                </label>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2.5">
                   <NumericInput
                     value={selvageNeedles}
                     min={0}
@@ -1610,211 +1862,345 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                     fallbackValue={0}
                     onChange={(val) => handleMachineFieldChange('selvageNeedles', val)}
                     ariaLabel="Kenar / Fire Payı"
-                    className="w-28 h-10 bg-[#0B0F17] border border-slate-700 rounded-md px-3 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
+                    className="w-24 h-10 bg-[#151B26] border border-[#324056] rounded-lg px-3 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
                   />
-                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                  <label className="flex items-center gap-2 text-xs text-[#A7B7CC] cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={Boolean(machine.deductMovementSpan)}
                       onChange={(e) =>
                         handleMachineFieldChange('deductMovementSpan', e.target.checked)
                       }
-                      className="w-4 h-4 rounded bg-[#0B0F17] border-slate-600 text-blue-600 cursor-pointer"
+                      className="w-4 h-4 rounded bg-[#151B26] border-[#324056] accent-[#98C1D9] cursor-pointer"
                     />
                     <span>Hareket payını düş</span>
                   </label>
                 </div>
               </div>
             </div>
+          </section>
 
-            {/* Alt Bölüm: Üretim Parametreleri & Güvenlik Sınırları */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-5 border-t border-slate-800">
-              {/* Sol: Üretim & Sıklık */}
-              <div className="space-y-3">
-                <h3 className="text-xs font-semibold text-slate-200">
-                  Üretim ve Sıklık Parametreleri
-                </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {/* 3. Hız (RPM), Sıklık & Vardiya Planı + 4. Elektrik Tüketimi */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            {/* 3. Üretim & Vardiya */}
+            <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 sm:p-5 space-y-4">
+              <div className="pb-2.5 border-b border-[#253042]">
+                <h2 className="text-sm font-bold text-[#F1F5F9]">3. Hız, Sıklık &amp; Vardiya Planı</h2>
+                <p className="text-xs text-[#A7B7CC] mt-0.5">
+                  Günlük metraj ve vardiya verimi buradaki devir ve sıklık ölçülerinden hesaplanır.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs text-[#A7B7CC] mb-1">Devir (RPM)</label>
+                  <NumericInput
+                    value={machine.rpm || 750}
+                    min={50}
+                    max={4000}
+                    integer
+                    fallbackValue={750}
+                    onChange={(val) => handleMachineFieldChange('rpm', val)}
+                    ariaLabel="Devir (RPM)"
+                    className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#A7B7CC] mb-1">Verimlilik (%)</label>
+                  <NumericInput
+                    value={machine.efficiency || 85}
+                    min={10}
+                    max={100}
+                    integer
+                    fallbackValue={85}
+                    onChange={(val) => handleMachineFieldChange('efficiency', val)}
+                    ariaLabel="Verimlilik (%)"
+                    className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#A7B7CC] mb-1">Levent Adedi</label>
+                  <NumericInput
+                    value={beamSections}
+                    min={1}
+                    max={16}
+                    integer
+                    fallbackValue={4}
+                    onChange={(val) => handleMachineFieldChange('beamSections', val)}
+                    ariaLabel="Levent Adedi"
+                    className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#A7B7CC] mb-1">Kurs / cm</label>
+                  <NumericInput
+                    value={machine.coursesPerCm || 14}
+                    min={0.5}
+                    max={60}
+                    decimals={2}
+                    fallbackValue={14}
+                    onChange={(val) => handleMachineFieldChange('coursesPerCm', val)}
+                    ariaLabel="Kurs / cm"
+                    className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#A7B7CC] mb-1">Sıra / cm</label>
+                  <NumericInput
+                    value={machine.walesPerCm || 9}
+                    min={0.5}
+                    max={40}
+                    decimals={2}
+                    fallbackValue={9}
+                    onChange={(val) => handleMachineFieldChange('walesPerCm', val)}
+                    ariaLabel="Sıra / cm"
+                    className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">Devir (RPM)</label>
+                    <label className="block text-xs text-[#A7B7CC] mb-1">Vardiya/Gün</label>
                     <NumericInput
-                      value={machine.rpm || 750}
-                      min={50}
-                      max={4000}
-                      integer
-                      fallbackValue={750}
-                      onChange={(val) => handleMachineFieldChange('rpm', val)}
-                      ariaLabel="Devir (RPM)"
-                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Verimlilik (%)</label>
-                    <NumericInput
-                      value={machine.efficiency || 85}
-                      min={10}
-                      max={100}
-                      integer
-                      fallbackValue={85}
-                      onChange={(val) => handleMachineFieldChange('efficiency', val)}
-                      ariaLabel="Verimlilik (%)"
-                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Levent Adedi</label>
-                    <NumericInput
-                      value={beamSections}
+                      value={machine.shiftsPerDay ?? 3}
                       min={1}
-                      max={16}
+                      max={4}
                       integer
-                      fallbackValue={4}
-                      onChange={(val) => handleMachineFieldChange('beamSections', val)}
-                      ariaLabel="Levent Adedi"
-                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
+                      fallbackValue={3}
+                      onChange={(val) => handleMachineFieldChange('shiftsPerDay', val)}
+                      ariaLabel="Günlük Vardiya"
+                      className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">Kurs / cm</label>
+                    <label className="block text-xs text-[#A7B7CC] mb-1">Saat/Vard.</label>
                     <NumericInput
-                      value={machine.coursesPerCm || 14}
-                      min={0.5}
-                      max={60}
-                      decimals={2}
-                      fallbackValue={14}
-                      onChange={(val) => handleMachineFieldChange('coursesPerCm', val)}
-                      ariaLabel="Kurs / cm"
-                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
+                      value={machine.shiftHours ?? 8}
+                      min={1}
+                      max={12}
+                      decimals={1}
+                      fallbackValue={8}
+                      onChange={(val) => handleMachineFieldChange('shiftHours', val)}
+                      ariaLabel="Vardiya Süresi (saat)"
+                      className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Sıra / cm</label>
-                    <NumericInput
-                      value={machine.walesPerCm || 9}
-                      min={0.5}
-                      max={40}
-                      decimals={2}
-                      fallbackValue={9}
-                      onChange={(val) => handleMachineFieldChange('walesPerCm', val)}
-                      ariaLabel="Sıra / cm"
-                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <div>
-                      <label className="block text-xs text-slate-400 mb-1">kW</label>
-                      <NumericInput
-                        value={machine.powerKw || 22}
-                        min={1}
-                        max={200}
-                        decimals={1}
-                        fallbackValue={22}
-                        onChange={(val) => handleMachineFieldChange('powerKw', val)}
-                        ariaLabel="Güç (kW)"
-                        className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2 text-sm font-mono text-slate-200 tabular-nums focus:outline-none focus:border-blue-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-400 mb-1">Volt</label>
-                      <NumericInput
-                        value={machine.voltageV || 380}
-                        min={110}
-                        max={600}
-                        integer
-                        fallbackValue={380}
-                        onChange={(val) => handleMachineFieldChange('voltageV', val)}
-                        ariaLabel="Gerilim (Volt)"
-                        className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2 text-sm font-mono text-slate-200 tabular-nums focus:outline-none focus:border-blue-500"
-                      />
-                    </div>
                   </div>
                 </div>
               </div>
+            </section>
 
-              {/* Sağ: Güvenlik Sınırları */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold text-slate-200">Güvenlik Sınırları</h3>
-                  <button
-                    type="button"
-                    onClick={handleAutoClampJumps}
-                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    Atlamaları Sınırla ({safety.maxSafeShoggingJump}İ)
-                  </button>
+            {/* 4. Elektrik Tüketimi & Maliyet Analizi */}
+            <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#253042]">
+                <div>
+                  <h2 className="text-sm font-bold text-[#F1F5F9] flex items-center gap-1.5">
+                    <Zap className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>4. Elektrik Tüketimi &amp; Maliyet Analizi</span>
+                  </h2>
+                  <p className="text-xs text-[#A7B7CC] mt-0.5">
+                    Nominal güç, yük faktörü ve birim fiyata göre anlık enerji ve maliyet hesabı.
+                  </p>
                 </div>
+              </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">
-                      Maks. Atlama (İğne)
-                    </label>
-                    <NumericInput
-                      value={safety.maxSafeShoggingJump}
-                      min={1}
-                      max={24}
-                      integer
-                      fallbackValue={1}
-                      onChange={(val) => handleSafetyChange('maxSafeShoggingJump', val)}
-                      ariaLabel="Maks. Atlama (İğne)"
-                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
-                    />
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs text-[#A7B7CC] mb-1">Nominal Güç (kW)</label>
+                  <NumericInput
+                    value={machine.powerKw || 22}
+                    min={1}
+                    max={250}
+                    decimals={1}
+                    fallbackValue={22}
+                    onChange={(val) => handleMachineFieldChange('powerKw', val)}
+                    ariaLabel="Nominal Güç (kW)"
+                    className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#A7B7CC] mb-1">Gerilim (V)</label>
+                  <NumericInput
+                    value={machine.voltageV || 380}
+                    min={110}
+                    max={690}
+                    integer
+                    fallbackValue={380}
+                    onChange={(val) => handleMachineFieldChange('voltageV', val)}
+                    ariaLabel="Gerilim (Volt)"
+                    className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#A7B7CC] mb-1">Yük Faktörü (%)</label>
+                  <NumericInput
+                    value={machine.loadFactorPct ?? 78}
+                    min={10}
+                    max={100}
+                    integer
+                    fallbackValue={78}
+                    onChange={(val) => handleMachineFieldChange('loadFactorPct', val)}
+                    ariaLabel="Motor Yük Faktörü (%)"
+                    className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#A7B7CC] mb-1">kWh Fiyatı (₺)</label>
+                  <NumericInput
+                    value={machine.electricityPriceTryPerKwh ?? 4.2}
+                    min={0.1}
+                    max={100}
+                    decimals={2}
+                    fallbackValue={4.2}
+                    onChange={(val) => handleMachineFieldChange('electricityPriceTryPerKwh', val)}
+                    ariaLabel="Elektrik Birim Fiyatı (TL/kWh)"
+                    className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs font-mono tabular-nums">
+                <div className="bg-[#151B26] border border-[#253042] rounded-lg p-2.5">
+                  <div className="font-sans text-[11px] text-[#7C90AA]">Efektif Çekim</div>
+                  <div className="text-sm font-bold text-amber-300 mt-0.5">
+                    {energyMetrics.effectiveKw} kW
                   </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs text-slate-400">Rapor Genişliği</label>
-                      <span className="text-xs font-mono text-slate-500">
-                        İndeks 0–{safety.maxAllowedNeedleNumber}
-                      </span>
-                    </div>
-                    <NumericInput
-                      value={safety.maxAllowedNeedleNumber + 1}
-                      min={4}
-                      max={300}
-                      integer
-                      fallbackValue={16}
-                      onChange={(cols) => handleSafetyChange('maxAllowedNeedleNumber', cols - 1)}
-                      ariaLabel="Rapor Genişliği"
-                      className="w-full h-9 bg-[#0B0F17] border border-slate-700 rounded-md px-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-blue-500"
-                    />
+                  <div className="text-[10px] text-[#A7B7CC] mt-0.5">
+                    {energyMetrics.hourlyCostTry.toLocaleString('tr-TR')} ₺/saat
                   </div>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-6 pt-1">
-                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={safety.enableClashDetection}
-                      onChange={(e) =>
-                        handleSafetyChange('enableClashDetection', e.target.checked)
-                      }
-                      className="w-4 h-4 rounded bg-[#0B0F17] border-slate-600 text-blue-600 cursor-pointer"
-                    />
-                    <span>Tarak çarpışma uyarısı</span>
-                  </label>
-
-                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={safety.warnOnEmptyNeedleKnitting}
-                      onChange={(e) =>
-                        handleSafetyChange('warnOnEmptyNeedleKnitting', e.target.checked)
-                      }
-                      className="w-4 h-4 rounded bg-[#0B0F17] border-slate-600 text-blue-600 cursor-pointer"
-                    />
-                    <span>Boş iğne uyarısı</span>
-                  </label>
+                <div className="bg-[#151B26] border border-[#253042] rounded-lg p-2.5">
+                  <div className="font-sans text-[11px] text-[#7C90AA]">Günlük Enerji</div>
+                  <div className="text-sm font-bold text-[#E0FBFC] mt-0.5">
+                    {energyMetrics.dailyKwh.toLocaleString('tr-TR')} kWh
+                  </div>
+                  <div className="text-[10px] text-[#A7B7CC] mt-0.5">
+                    {energyMetrics.dailyCostTry.toLocaleString('tr-TR')} ₺/gün
+                  </div>
                 </div>
+                <div className="bg-[#151B26] border border-[#253042] rounded-lg p-2.5">
+                  <div className="font-sans text-[11px] text-[#7C90AA]">Aylık (26 Gün)</div>
+                  <div className="text-sm font-bold text-[#98C1D9] mt-0.5">
+                    {energyMetrics.monthlyKwh.toLocaleString('tr-TR')} kWh
+                  </div>
+                  <div className="text-[10px] text-[#A7B7CC] mt-0.5">
+                    {energyMetrics.monthlyCostTry.toLocaleString('tr-TR')} ₺/ay
+                  </div>
+                </div>
+                <div className="bg-[#151B26] border border-[#253042] rounded-lg p-2.5">
+                  <div className="font-sans text-[11px] text-[#7C90AA]">Metre Başı Enerji</div>
+                  <div className="text-sm font-bold text-emerald-300 mt-0.5">
+                    {energyMetrics.kwhPerMeter} kWh/m
+                  </div>
+                  <div className="text-[10px] text-[#A7B7CC] mt-0.5">
+                    {(energyMetrics.kwhPerMeter * energyMetrics.pricePerKwh).toFixed(2)} ₺/m
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          {/* 5. Güvenlik Sınırları */}
+          <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#253042]">
+              <div>
+                <h2 className="text-sm font-bold text-[#F1F5F9] flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#98C1D9] shrink-0" />
+                  <span>5. Güvenlik Sınırları &amp; Çalışma Limitleri</span>
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={handleAutoClampJumps}
+                className="px-3 py-1.5 bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#E0FBFC] rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Atlamaları Sınırla ({safety.maxSafeShoggingJump}İ)
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
+              <div>
+                <label className="block text-xs text-[#A7B7CC] mb-1">
+                  Maks. Atlama (İğne)
+                </label>
+                <NumericInput
+                  value={safety.maxSafeShoggingJump}
+                  min={1}
+                  max={24}
+                  integer
+                  fallbackValue={1}
+                  onChange={(val) => handleSafetyChange('maxSafeShoggingJump', val)}
+                  ariaLabel="Maks. Atlama (İğne)"
+                  className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs text-[#A7B7CC]">Rapor Genişliği</label>
+                  <span className="text-xs font-mono text-[#7C90AA]">
+                    İndeks 0–{safety.maxAllowedNeedleNumber}
+                  </span>
+                </div>
+                <NumericInput
+                  value={safety.maxAllowedNeedleNumber + 1}
+                  min={4}
+                  max={300}
+                  integer
+                  fallbackValue={16}
+                  onChange={(cols) => handleSafetyChange('maxAllowedNeedleNumber', cols - 1)}
+                  ariaLabel="Rapor Genişliği"
+                  className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#A7B7CC] mb-1">
+                  Varsayılan Fire Oranı (%)
+                </label>
+                <NumericInput
+                  value={machine.wastePctDefault ?? 4}
+                  min={0}
+                  max={40}
+                  decimals={1}
+                  fallbackValue={4}
+                  onChange={(val) => handleMachineFieldChange('wastePctDefault', val)}
+                  ariaLabel="Varsayılan Fire Oranı (%)"
+                  className="w-full h-9 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-sm font-mono text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#98C1D9]"
+                />
+              </div>
+
+              <div className="flex flex-col gap-2 pb-1">
+                <label className="flex items-center gap-2 text-xs text-[#A7B7CC] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={safety.enableClashDetection}
+                    onChange={(e) =>
+                      handleSafetyChange('enableClashDetection', e.target.checked)
+                    }
+                    className="w-4 h-4 rounded bg-[#151B26] border-[#324056] accent-[#98C1D9] cursor-pointer"
+                  />
+                  <span>Tarak çarpışma uyarısı</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-xs text-[#A7B7CC] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={safety.warnOnEmptyNeedleKnitting}
+                    onChange={(e) =>
+                      handleSafetyChange('warnOnEmptyNeedleKnitting', e.target.checked)
+                    }
+                    className="w-4 h-4 rounded bg-[#151B26] border-[#324056] accent-[#98C1D9] cursor-pointer"
+                  />
+                  <span>Boş iğne uyarısı</span>
+                </label>
               </div>
             </div>
           </section>
 
-          {/* Makine Kaydet & Kayıtlı Makineler */}
+          {/* 6. Kayıtlı Makine Profilleri (Kaydet & Çoğalt) */}
           <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#253042]">
               <div className="flex items-baseline gap-2.5">
-                <h2 className="text-sm font-bold text-[#F1F5F9]">Kayıtlı Makineler</h2>
+                <h2 className="text-sm font-bold text-[#F1F5F9]">6. Kayıtlı Makine Profilleri</h2>
                 <span className="text-xs font-mono text-[#A7B7CC] tabular-nums">
                   {effectiveWidthCm} cm · {machine.gauge || 'E22'} · {machineTotalNeedles.toLocaleString('tr-TR')} İğne
                 </span>
@@ -1867,11 +2253,21 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                           {sm.name}
                         </div>
                         <div className="text-[11px] font-mono text-[#A7B7CC] tabular-nums mt-0.5 truncate">
-                          {smNeedles.toLocaleString('tr-TR')} İğne · {sm.widthCm} cm · {sm.machine.gauge}
+                          {smNeedles.toLocaleString('tr-TR')} İğne · {sm.widthCm} cm · {sm.machine.gauge} · {sm.machine.powerKw || 22} kW
                         </div>
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isSavingMachine}
+                          onClick={() => handleDuplicateSavedMachine(sm)}
+                          title="Bu makine profilini çoğalt"
+                          className="w-8 h-8 flex items-center justify-center rounded-md border border-[#324056] text-[#98C1D9] hover:text-white hover:bg-[#293241] transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+
                         {confirmDeleteMachineId === sm.id ? (
                           <div className="flex items-center gap-1 bg-rose-950/90 border border-rose-700 rounded-md px-2 h-8">
                             <button
@@ -2531,22 +2927,45 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                         </td>
 
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleApplySuggestion(sug);
-                            }}
-                            className={`px-3 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                              sug.isClosest
-                                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                                : 'bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white border border-slate-700'
-                            }`}
-                          >
-                            {effectiveSelectedGbs.length > 1
-                              ? `Uygula (${effectiveSelectedGbs.length})`
-                              : 'Uygula'}
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPinnedCompareKeys((prev) =>
+                                  prev.includes(rowKey)
+                                    ? prev.filter((k) => k !== rowKey)
+                                    : prev.length >= 4
+                                    ? [...prev.slice(1), rowKey]
+                                    : [...prev, rowKey]
+                                );
+                              }}
+                              title="Yan yana karşılaştırmaya ekle / çıkar (En fazla 4)"
+                              className={`px-2 py-1.5 rounded-md text-[11px] font-sans font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                pinnedCompareKeys.includes(rowKey)
+                                  ? 'bg-[#3D5A80] border-[#98C1D9] text-[#E0FBFC]'
+                                  : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white'
+                              }`}
+                            >
+                              {pinnedCompareKeys.includes(rowKey) ? 'Seçili' : 'Karşılaştır'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleApplySuggestion(sug);
+                              }}
+                              className={`px-3 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                sug.isClosest
+                                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                  : 'bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white border border-slate-700'
+                              }`}
+                            >
+                              {effectiveSelectedGbs.length > 1
+                                ? `Uygula (${effectiveSelectedGbs.length})`
+                                : 'Uygula'}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -2622,6 +3041,89 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {/* KARŞILAŞTIRMA PANELİ (Alternatif Sonuçları Yan Yana) */}
+          {plannerMode !== 'width' && pinnedCompareKeys.length > 0 && (
+            <div className="bg-[#151B26] border border-[#324056] rounded-xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <GitCompare className="w-4 h-4 text-[#98C1D9]" />
+                  <h3 className="text-xs font-bold text-[#F1F5F9]">
+                    Alternatif Sonuçları Yan Yana Karşılaştırma ({pinnedCompareKeys.length}/4)
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPinnedCompareKeys([])}
+                  className="text-xs text-[#A7B7CC] hover:text-white cursor-pointer"
+                >
+                  Temizle
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {pinnedCompareKeys.map((pKey) => {
+                  const sug = activeSuggestions.find(
+                    (s) => `${s.repeatWidth}-${s.filledCount}` === pKey
+                  );
+                  if (!sug) return null;
+                  const diff = sug.actualYarnCount - targetYarnPlan.targetYarnCount;
+                  const beamCount = Math.round((sug.actualYarnCount / beamSections) * 10) / 10;
+                  return (
+                    <div
+                      key={pKey}
+                      className="bg-[#1D2432] border border-[#324056] rounded-lg p-3 space-y-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-mono font-bold text-[#E0FBFC]">
+                          {sug.repeatWidth}İ · {sug.filledCount}D / {Math.max(0, sug.repeatWidth - sug.filledCount)}B
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPinnedCompareKeys((prev) => prev.filter((k) => k !== pKey))
+                          }
+                          className="text-[#7C90AA] hover:text-rose-400 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="space-y-1 font-mono text-[11px] tabular-nums">
+                        <div className="flex justify-between">
+                          <span className="text-[#7C90AA] font-sans">Tel / Tarak</span>
+                          <span className="font-bold text-[#F1F5F9]">
+                            {sug.actualYarnCount.toLocaleString('tr-TR')}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#7C90AA] font-sans">Hedef Farkı</span>
+                          <span className={diff === 0 ? 'text-emerald-400 font-bold' : 'text-amber-300'}>
+                            {diff > 0 ? `+${diff}` : diff}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#7C90AA] font-sans">Levent Başı</span>
+                          <span className="text-[#A7B7CC]">{beamCount} Tel</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#7C90AA] font-sans">Doluluk</span>
+                          <span className="text-[#98C1D9]">
+                            %{((sug.filledCount / Math.max(1, sug.repeatWidth)) * 100).toFixed(1)}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleApplySuggestion(sug)}
+                        className="w-full h-8 rounded-md bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] text-xs font-semibold cursor-pointer transition-colors"
+                      >
+                        Uygula
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -2853,42 +3355,124 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       ============================================================ */}
       {subTab === 'bars' && (
         <section className="space-y-3.5">
-          {/* Üst Palet & Toplam Satırı */}
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#1D2432] border border-[#324056] rounded-xl px-4 py-3">
-            <div className="text-xs text-[#A7B7CC]">
-              Aktif taraklar toplamı:{' '}
-              <strong className="text-[#E0FBFC] font-mono tabular-nums">
-                {totalActiveYarns.toLocaleString('tr-TR')} Tel
-              </strong>
+          {/* Üst Hazır Renk Paletleri (Doğrudan Görünür) */}
+          <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold text-[#F1F5F9]">
+                Hazır İplik Renk Paletleri — Tek Tıkla Tüm Taraklara Uygula
+              </div>
+              <div className="text-xs text-[#A7B7CC]">
+                Aktif taraklar toplamı:{' '}
+                <strong className="text-[#E0FBFC] font-mono tabular-nums">
+                  {totalActiveYarns.toLocaleString('tr-TR')} Tel
+                </strong>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <label className="text-xs text-[#A7B7CC] whitespace-nowrap">Hazır Renk Paleti:</label>
-              <select
-                defaultValue=""
-                onChange={(e) => {
-                  const pal = SOFT_YARN_PALETTES.find((p) => p.id === e.target.value);
-                  if (!pal) return;
-                  ALL_GB_IDS.forEach((gbId) => {
-                    if (!guideBars[gbId]) return;
-                    onChangeGuideBar(gbId, {
-                      ...guideBars[gbId],
-                      color: pal.colors[gbId],
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {SOFT_YARN_PALETTES.map((pal) => (
+                <button
+                  key={pal.id}
+                  type="button"
+                  onClick={() => {
+                    ALL_GB_IDS.forEach((gbId) => {
+                      if (!guideBars[gbId]) return;
+                      onChangeGuideBar(gbId, {
+                        ...guideBars[gbId],
+                        color: pal.colors[gbId],
+                      });
                     });
-                  });
-                  showToast(`"${pal.name}" renk paleti uygulandı.`);
-                  e.target.value = '';
-                }}
-                className="h-9 bg-[#151B26] border border-[#324056] rounded-lg px-3 text-xs text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9] cursor-pointer"
-              >
-                <option value="">Palet seç...</option>
-                {SOFT_YARN_PALETTES.map((pal) => (
-                  <option key={pal.id} value={pal.id}>
-                    {pal.name}
-                  </option>
-                ))}
-              </select>
+                    showToast(`"${pal.name}" renk paleti uygulandı.`);
+                  }}
+                  className="p-2.5 rounded-lg bg-[#151B26] hover:bg-[#293241] border border-[#324056] hover:border-[#98C1D9] text-left transition-colors cursor-pointer space-y-1.5"
+                >
+                  <div className="text-xs font-semibold text-[#F1F5F9] truncate">{pal.name}</div>
+                  <div className="flex items-center gap-1">
+                    {ALL_GB_IDS.map((gbId) => (
+                      <span
+                        key={gbId}
+                        className="h-2.5 flex-1 rounded-xs"
+                        style={{ backgroundColor: pal.colors[gbId] }}
+                      />
+                    ))}
+                  </div>
+                </button>
+              ))}
             </div>
+          </div>
+
+          {/* Tarak & İplik Profilleri Kaydet / Yükle */}
+          <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-[#F1F5F9]">Kayıtlı Tarak &amp; İplik Profilleri</h3>
+                <p className="text-[11px] text-[#A7B7CC]">
+                  Sık kullandığınız GB1–GB6 iplik türü, dtex, renk ve tansiyon setlerini kaydedip başka desenlerde çağırın.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <input
+                  type="text"
+                  value={guideProfileName}
+                  onChange={(e) => setGuideProfileName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveGuideBarProfile();
+                  }}
+                  placeholder="Profil adı (ör. Halı 4 Tarak)..."
+                  maxLength={80}
+                  className="flex-1 sm:w-52 h-9 bg-[#151B26] border border-[#324056] rounded-lg px-3 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveGuideBarProfile}
+                  className="h-9 px-3 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" />
+                  <span>Profili Kaydet</span>
+                </button>
+              </div>
+            </div>
+
+            {savedGuideBarProfiles.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {savedGuideBarProfiles.map((prof) => {
+                  const activeCount = ALL_GB_IDS.filter((id) => prof.guideBars?.[id]?.active).length;
+                  return (
+                    <div
+                      key={prof.id}
+                      className="flex items-center gap-2 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 py-1.5 text-xs"
+                    >
+                      <div className="flex items-center gap-0.5">
+                        {ALL_GB_IDS.filter((id) => prof.guideBars?.[id]?.active).map((id) => (
+                          <span
+                            key={id}
+                            className="w-2.5 h-2.5 rounded-full"
+                            style={{ backgroundColor: prof.guideBars?.[id]?.color || '#98C1D9' }}
+                          />
+                        ))}
+                      </div>
+                      <span className="font-semibold text-[#F1F5F9]">{prof.name}</span>
+                      <span className="font-mono text-[11px] text-[#7C90AA]">({activeCount}T)</span>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyGuideBarProfile(prof.id)}
+                        className="px-2 py-0.5 rounded bg-[#3D5A80]/60 hover:bg-[#3D5A80] text-[#E0FBFC] text-[11px] font-semibold cursor-pointer"
+                      >
+                        Yükle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteGuideBarProfile(prof.id)}
+                        title="Profili Sil"
+                        className="text-[#7C90AA] hover:text-rose-400 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Demo Tarak Limiti Uyarısı */}
@@ -2901,7 +3485,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
             </div>
           )}
 
-          {/* Ferah 2 / 3 Sütun Tarak Kartları */}
+          {/* Ferah 2 / 3 Sütun Tarak Kartları (Renk Seçici Doğrudan Görünür) */}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {ALL_GB_IDS.map((id) => {
               const gb = guideBars[id];
@@ -2921,12 +3505,10 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                   {/* Kart Başlığı */}
                   <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#253042]">
                     <div className="flex items-center gap-2.5">
-                      <input
-                        type="color"
-                        value={gb.color}
-                        onChange={(e) => handleGbChange(id, 'color', e.target.value)}
-                        className="w-6 h-6 rounded border border-[#324056] bg-transparent cursor-pointer p-0 shrink-0"
-                        title="İp Rengi Seç"
+                      <span
+                        className="w-6 h-6 rounded-md border border-white/25 shrink-0"
+                        style={{ backgroundColor: gb.color }}
+                        title="Seçili İplik Rengi"
                       />
                       <div>
                         <div className="text-sm font-mono font-bold text-[#F1F5F9] leading-none">
@@ -2949,6 +3531,32 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                     </label>
                   </div>
 
+                  {/* Doğrudan Görünür İplik Renk Paleti (Yazılı Seçenek Yok) */}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-[#A7B7CC]">İplik Rengi</div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {SOFT_YARN_SWATCHES.map((swatch) => {
+                        const isActiveColor =
+                          gb.color?.toLowerCase() === swatch.hex.toLowerCase();
+                        return (
+                          <button
+                            key={swatch.hex}
+                            type="button"
+                            disabled={!gb.active}
+                            onClick={() => handleGbChange(id, 'color', swatch.hex)}
+                            title={swatch.name}
+                            className={`w-5 h-5 rounded-full cursor-pointer transition-transform disabled:opacity-40 ${
+                              isActiveColor
+                                ? 'ring-2 ring-white scale-110'
+                                : 'opacity-80 hover:opacity-100'
+                            }`}
+                            style={{ backgroundColor: swatch.hex }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* Temel 3 İplik Alanı */}
                   <div className="grid grid-cols-3 gap-2.5">
                     <div>
@@ -2963,8 +3571,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                         <option value="Naylon">Naylon</option>
                         <option value="Elastan">Elastan</option>
                         <option value="Pamuk">Pamuk</option>
-                        <option value="Polipropilen">PP</option>
-                        <option value="Akrilik">Akrilik</option>
+                        <option value="Viskon">Viskon</option>
                       </select>
                     </div>
 
@@ -2999,7 +3606,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                     </div>
                   </div>
 
-                  {/* Canlı Tel Özeti + Görünüm Ayarları Aç/Kapa */}
+                  {/* Canlı Tel Özeti + Çizgi/Katman Ayarı */}
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#253042]">
                     {gb.active && metrics ? (
                       <GuideBarCalcBadge
@@ -3008,7 +3615,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                         compact={false}
                       />
                     ) : (
-                      <span className="text-xs text-slate-500">Pasif tarak</span>
+                      <span className="text-xs text-[#7C90AA]">Pasif tarak</span>
                     )}
 
                     <button
@@ -3017,9 +3624,9 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                       onClick={() =>
                         setExpandedVisualGb((prev) => ({ ...prev, [id]: !prev[id] }))
                       }
-                      className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                      className="text-xs text-[#A7B7CC] hover:text-white inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
                     >
-                      <span>Görünüm</span>
+                      <span>Katman</span>
                       {isVisualOpen ? (
                         <ChevronUp className="w-3.5 h-3.5" />
                       ) : (
@@ -3028,35 +3635,14 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                     </button>
                   </div>
 
-                  {/* Açılır Görünüm Ayarları (Renk Tonları, Saydamlık, Katman, Çizgi) */}
+                  {/* Katman & Çizgi Seçenekleri */}
                   {gb.active && isVisualOpen && (
-                    <div className="pt-2.5 border-t border-slate-800 space-y-2.5 text-xs">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {SOFT_YARN_SWATCHES.map((swatch) => {
-                          const isActiveColor =
-                            gb.color?.toLowerCase() === swatch.hex.toLowerCase();
-                          return (
-                            <button
-                              key={swatch.hex}
-                              type="button"
-                              onClick={() => handleGbChange(id, 'color', swatch.hex)}
-                              title={swatch.name}
-                              className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
-                                isActiveColor
-                                  ? 'ring-2 ring-white scale-110'
-                                  : 'opacity-80 hover:opacity-100'
-                              }`}
-                              style={{ backgroundColor: swatch.hex }}
-                            />
-                          );
-                        })}
-                      </div>
-
+                    <div className="pt-2.5 border-t border-[#253042] space-y-2.5 text-xs">
                       <div className="grid grid-cols-2 gap-2.5">
                         <div>
-                          <div className="flex justify-between text-slate-400 mb-1">
+                          <div className="flex justify-between text-[#A7B7CC] mb-1">
                             <span>Saydamlık</span>
-                            <span className="font-mono text-slate-200">
+                            <span className="font-mono text-[#F1F5F9]">
                               %{Math.round((gb.opacity ?? 1.0) * 100)}
                             </span>
                           </div>
@@ -3069,18 +3655,18 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                             onChange={(e) =>
                               handleGbChange(id, 'opacity', parseFloat(e.target.value))
                             }
-                            className="w-full accent-blue-500 cursor-pointer"
+                            className="w-full accent-[#98C1D9] cursor-pointer"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-slate-400 mb-1">Katman Sırası</label>
+                          <label className="block text-[#A7B7CC] mb-1">Katman Sırası</label>
                           <select
                             value={gb.zIndex ?? (parseInt(id.replace('GB', ''), 10) || 1)}
                             onChange={(e) =>
                               handleGbChange(id, 'zIndex', parseInt(e.target.value, 10))
                             }
-                            className="w-full h-8 bg-[#0B0F17] border border-slate-700 rounded-md px-2 text-xs font-mono text-white focus:outline-none cursor-pointer"
+                            className="w-full h-8 bg-[#151B26] border border-[#324056] rounded-md px-2 text-xs font-mono text-[#F1F5F9] focus:outline-none cursor-pointer"
                           >
                             <option value={1}>1 (En Arka)</option>
                             <option value={2}>2</option>
@@ -3093,11 +3679,11 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                       </div>
 
                       <div>
-                        <label className="block text-slate-400 mb-1">Çizgi Türü</label>
+                        <label className="block text-[#A7B7CC] mb-1">Çizgi Türü</label>
                         <select
                           value={gb.lineStyle || 'solid'}
                           onChange={(e) => handleGbChange(id, 'lineStyle', e.target.value as any)}
-                          className="w-full h-8 bg-[#0B0F17] border border-slate-700 rounded-md px-2 text-xs text-white focus:outline-none cursor-pointer"
+                          className="w-full h-8 bg-[#151B26] border border-[#324056] rounded-md px-2 text-xs text-[#F1F5F9] focus:outline-none cursor-pointer"
                         >
                           <option value="solid">Düz</option>
                           <option value="dashed">Kesikli</option>

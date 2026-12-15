@@ -7,6 +7,7 @@ import {
   PatternRow,
   SimulationDisplayMode,
   SimulationWorkspacePrefs,
+  CanvasBackdropStyle,
 } from '../types';
 import { calculateGuideBarMetrics } from '../utils/fabricCalculator';
 import { NumericInput } from './common/NumericInput';
@@ -30,30 +31,16 @@ import {
   ZoomOut,
   Download,
   Share2,
-  Maximize2,
-  Minimize2,
   Copy,
   Check,
   Plus,
   Minus,
-  Trash2,
   Hash,
   LayoutTemplate,
   Wand2,
-  Eye,
-  ArrowRightLeft,
-  ArrowUpDown,
   MoveHorizontal,
   MoveVertical,
-  Grid3X3,
-  Activity,
-  CircleDot,
-  FileCode2,
   FileText,
-  Layers,
-  Grid,
-  Palette,
-  Cpu,
   SlidersHorizontal,
   ChevronDown,
   ChevronUp,
@@ -64,8 +51,12 @@ import { MobileBottomSheet } from './ui/StudioPrimitives';
 import {
   SOFT_YARN_PALETTES,
   SOFT_YARN_SWATCHES,
-  hasHarshYarnColors,
 } from '../utils/yarnColors';
+import {
+  CANVAS_BACKDROP_OPTIONS,
+  CANVAS_STEP_INTERVAL_OPTIONS,
+  drawCanvasBackdrop,
+} from '../utils/canvasBackdrop';
 import { getActiveCanvasColorHex, isActiveThemeLight } from '../utils/themePalettes';
 
 interface SimulationTabProps {
@@ -314,23 +305,19 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   };
 
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
-  const [internalShowSoftColorPicker, setInternalShowSoftColorPicker] = useState<boolean>(
-    simPrefs?.showSoftColorPicker ?? false
-  );
-  const showSoftColorPicker = simPrefs?.showSoftColorPicker ?? internalShowSoftColorPicker;
-  const setShowSoftColorPicker = (updater: boolean | ((prev: boolean) => boolean)) => {
-    const next = typeof updater === 'function' ? updater(showSoftColorPicker) : updater;
-    setInternalShowSoftColorPicker(next);
-    onChangeSimPrefs?.({ showSoftColorPicker: next });
-  };
 
-  const [customCoursePitch] = useState<number>(36);
+  const backdropStyle: CanvasBackdropStyle = simPrefs?.canvasBackdropStyle || 'dots_grid';
+  const stepInterval: 1 | 2 | 4 | 8 = simPrefs?.canvasStepInterval || 1;
+  const playbackCourseLimit =
+    typeof simPrefs?.playbackCourseStep === 'number' && simPrefs.playbackCourseStep >= 1
+      ? Math.min(Math.max(1, pattern.rows.length), Math.round(simPrefs.playbackCourseStep))
+      : null;
 
-  // Unified GPU 2D Accelerated Renderer State (WebGPU primary -> WebGL2 GPU secondary)
+  // Unified Accelerated 2D Renderer State (WebGPU primary -> WebGL2 secondary)
   const [webgpuSupport, setWebgpuSupport] = useState<WebGpuSupportInfo>({
     supported: false,
     backend: 'none',
-    adapterName: 'GPU hazırlanıyor...',
+    adapterName: 'Hazırlanıyor...',
   });
   const [webgpuReady, setWebgpuReady] = useState<boolean>(false);
   const [activeGpuBackend, setActiveGpuBackend] = useState<Gpu2DBackendType>('none');
@@ -474,7 +461,12 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   );
 
   const rows = pattern.rows;
-  const totalCourses = Math.max(1, rows.length * repeatY);
+  const displayRows = useMemo(
+    () => (playbackCourseLimit !== null ? rows.slice(0, playbackCourseLimit) : rows),
+    [rows, playbackCourseLimit]
+  );
+  const displayRepeatY = playbackCourseLimit !== null ? 1 : repeatY;
+  const totalCourses = Math.max(1, displayRows.length * displayRepeatY);
 
   // Guide Bar Calculation Engine: Fabric width, needle limit, threading repeat, and report repeat counts
   const guideBarCalculations = useMemo(() => {
@@ -919,10 +911,19 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     const gbMap = overrideGuideBars || guideBarsState || pattern.guideBars;
-    const isWhite = paperTheme === 'white';
-
-    ctx.fillStyle = isWhite ? '#ffffff' : '#080d1a';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const { isLight: isWhite } = drawCanvasBackdrop({
+      ctx,
+      width: canvas.width,
+      height: canvas.height,
+      style: backdropStyle,
+      stepInterval,
+      originX: padX,
+      originY: startY,
+      colStepPx: needlePitch,
+      rowStepPx: coursePitch,
+      cols: totalNeedles,
+      rows: totalCourses,
+    });
 
     const barsToDisplay = isolateActiveBar
       ? [editingGbId]
@@ -931,43 +932,12 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     // Draw needle numbers & Dolu/Boş dots
     drawNeedleHeaderAndThreadingDots(ctx, gbMap, barsToDisplay, isWhite);
 
-    ctx.strokeStyle = isWhite ? '#e2e8f0' : '#1e293b';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let n = 0; n < totalNeedles; n++) {
-      const nx = padX + n * needlePitch;
-      ctx.moveTo(nx, startY - 4);
-      ctx.lineTo(nx, startY + totalCourses * coursePitch + 10);
-    }
-    ctx.stroke();
-
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = isWhite ? '#94a3b8' : '#1e3a8a';
-    ctx.beginPath();
-    for (let c = 0; c <= totalCourses; c += rows.length) {
-      const cy = startY + c * coursePitch;
-      ctx.moveTo(padX - 10, cy);
-      ctx.lineTo(padX + (totalNeedles - 1) * needlePitch + 10, cy);
-    }
-    ctx.stroke();
-
-    ctx.lineWidth = 0.8;
-    ctx.strokeStyle = isWhite ? '#f1f5f9' : '#0f172a';
-    ctx.beginPath();
-    for (let c = 0; c <= totalCourses; c++) {
-      if (c % rows.length === 0) continue;
-      const cy = startY + c * coursePitch;
-      ctx.moveTo(padX - 10, cy);
-      ctx.lineTo(padX + (totalNeedles - 1) * needlePitch + 10, cy);
-    }
-    ctx.stroke();
-
     ctx.font = 'bold 10px "JetBrains Mono", monospace';
     for (let c = 0; c < totalCourses; c++) {
       const cy = startY + c * coursePitch;
       const courseNum = c + 1;
       ctx.fillStyle =
-        c % rows.length === 0 ? (isWhite ? '#0284c7' : '#38bdf8') : '#64748b';
+        c % Math.max(1, displayRows.length) === 0 ? (isWhite ? '#0284c7' : '#38bdf8') : '#64748b';
       ctx.textAlign = 'right';
       ctx.fillText(`K${courseNum}`, padX - 12, cy + coursePitch / 2 + 4);
       ctx.textAlign = 'left';
@@ -1031,9 +1001,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       }
 
       threadedGuides.forEach((g) => {
-        for (let rep = 0; rep < repeatY; rep++) {
-          rows.forEach((row, rIdx) => {
-            const c = rep * rows.length + rIdx;
+        for (let rep = 0; rep < displayRepeatY; rep++) {
+          displayRows.forEach((row, rIdx) => {
+            const c = rep * displayRows.length + rIdx;
             const shift = row[gbId] || 0;
             const targetNeedle = g + shift;
 
@@ -1042,7 +1012,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
               const py = startY + c * coursePitch + coursePitch / 2;
 
               if (c > 0) {
-                const prevRow = rIdx === 0 ? rows[rows.length - 1] : rows[rIdx - 1];
+                const prevRow = rIdx === 0 ? displayRows[displayRows.length - 1] : displayRows[rIdx - 1];
                 const prevShift = prevRow[gbId] || 0;
                 const prevNeedle = g + prevShift;
                 if (prevNeedle >= 0 && prevNeedle < totalNeedles) {
@@ -1083,9 +1053,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
           });
         }
 
-        for (let rep = 0; rep < repeatY; rep++) {
-          rows.forEach((row, rIdx) => {
-            const c = rep * rows.length + rIdx;
+        for (let rep = 0; rep < displayRepeatY; rep++) {
+          displayRows.forEach((row, rIdx) => {
+            const c = rep * displayRows.length + rIdx;
             const shift = row[gbId] || 0;
             const targetNeedle = g + shift;
 
@@ -1208,10 +1178,19 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     const gbMap = overrideGuideBars || guideBarsState || pattern.guideBars;
-    const isLight = isActiveThemeLight();
-
-    ctx.fillStyle = getActiveCanvasColorHex();
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const { isLight } = drawCanvasBackdrop({
+      ctx,
+      width: canvas.width,
+      height: canvas.height,
+      style: backdropStyle,
+      stepInterval,
+      originX: padX,
+      originY: startY,
+      colStepPx: needlePitch,
+      rowStepPx: coursePitch,
+      cols: totalNeedles,
+      rows: totalCourses,
+    });
 
     const activeAndVisibleBars = isolateActiveBar
       ? [editingGbId]
@@ -1232,16 +1211,6 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     // Draw needle numbers & Dolu/Boş threading indicator dots on Fabric Simulation
     drawNeedleHeaderAndThreadingDots(ctx, gbMap, activeAndVisibleBars, isLight);
 
-    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.08)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let n = 0; n < totalNeedles; n++) {
-      const nx = padX + n * needlePitch;
-      ctx.moveTo(nx, startY + 2);
-      ctx.lineTo(nx, startY + totalCourses * coursePitch + 10);
-    }
-    ctx.stroke();
-
     const yarnPresent = new Uint8Array(totalCourses * totalNeedles);
     const editingYarnPresent = new Uint8Array(totalCourses * totalNeedles);
 
@@ -1251,9 +1220,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       const tArr = gb.threadingArray;
       const isEditingBar = gbId === editingGbId;
 
-      for (let rep = 0; rep < repeatY; rep++) {
-        rows.forEach((row, rIdx) => {
-          const c = rep * rows.length + rIdx;
+      for (let rep = 0; rep < displayRepeatY; rep++) {
+        displayRows.forEach((row, rIdx) => {
+          const c = rep * displayRows.length + rIdx;
           const shift = row[gbId] || 0;
 
           for (let g = 0; g < totalNeedles; g++) {
@@ -1368,9 +1337,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         if (!threadingArr[baseG]) continue;
 
         // 1. Draw straight yarn lines connecting course steps
-        for (let rep = 0; rep < repeatY; rep++) {
-          rows.forEach((row, rIdx) => {
-            const c = rep * rows.length + rIdx;
+        for (let rep = 0; rep < displayRepeatY; rep++) {
+          displayRows.forEach((row, rIdx) => {
+            const c = rep * displayRows.length + rIdx;
             const shift = row[gbId] || 0;
             const actualNeedle = g + shift;
 
@@ -1379,7 +1348,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
               const y = startY + c * coursePitch + coursePitch / 2;
 
               if (c > 0) {
-                const prevRow = rIdx === 0 ? rows[rows.length - 1] : rows[rIdx - 1];
+                const prevRow = rIdx === 0 ? displayRows[displayRows.length - 1] : displayRows[rIdx - 1];
                 const prevShift = prevRow[gbId] || 0;
                 const prevNeedle = g + prevShift;
 
@@ -1424,9 +1393,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
         // 2. Draw circular needle node dots on every course row step for active threads (when showNeedleDots is enabled)
         if (showNeedleDots) {
-          for (let rep = 0; rep < repeatY; rep++) {
-            rows.forEach((row, rIdx) => {
-              const c = rep * rows.length + rIdx;
+          for (let rep = 0; rep < displayRepeatY; rep++) {
+            displayRows.forEach((row, rIdx) => {
+              const c = rep * displayRows.length + rIdx;
               const shift = row[gbId] || 0;
               const actualNeedle = g + shift;
 
@@ -1460,8 +1429,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
     // Balanced Course Indicators on Left and Right
     ctx.font = 'bold 10px "JetBrains Mono", monospace';
-    ctx.fillStyle = '#64748b';
-    for (let c = 0; c < totalCourses; c += 2) {
+    ctx.fillStyle = isLight ? '#475569' : '#94a3b8';
+    const labelStep = totalCourses <= 16 ? 1 : 2;
+    for (let c = 0; c < totalCourses; c += labelStep) {
       const cy = startY + c * coursePitch + coursePitch / 2;
       ctx.textAlign = 'right';
       ctx.fillText(`K${c + 1}`, padX - 10, cy + 3);
@@ -1562,7 +1532,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       ? [editingGbId]
       : activeBars.filter((id) => visibleBars[id] !== false);
 
-    // Hardware-accelerated GPU 2D path (WebGPU or WebGL2 GPU), with silent emergency fallback
+    // Hardware-accelerated 2D path (WebGPU or WebGL2), with silent emergency fallback
     if (
       webgpuSupport.supported &&
       webgpuReady &&
@@ -1570,13 +1540,13 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       activeAndVisibleBars.length > 0
     ) {
       const result = webgpuRendererRef.current.render({
-        pattern,
+        pattern: { ...pattern, rows: displayRows },
         guideBars: gbMap,
         barsToDisplay: activeAndVisibleBars,
         editingGbId,
         needleCols,
         repeatX,
-        repeatY,
+        repeatY: displayRepeatY,
         canvasWidth: fabricCanvasWidth,
         canvasHeight,
         padX,
@@ -1585,7 +1555,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         coursePitch,
         showNeedleDots,
         showPoreMesh,
-        paperTheme,
+        paperTheme: isActiveThemeLight() ? 'white' : 'dark',
+        canvasBackdropStyle: backdropStyle,
+        canvasStepInterval: stepInterval,
       });
 
       if (result.rendered) {
@@ -1629,6 +1601,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     guideBarsState,
     pattern.guideBars,
     pattern.rows,
+    displayRows,
+    displayRepeatY,
     needleCols,
     totalNeedles,
     paperTheme,
@@ -1643,6 +1617,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     webgpuReady,
     webgpuSupport.supported,
     themeVersion,
+    backdropStyle,
+    stepInterval,
+    playbackCourseLimit,
   ]);
 
   // Format PNG/PDF Filename: "[Numune İsmi] [İğneSayısı]İ [May]M.(png|pdf)" (Örn: "Mavi Numune 54İ 6,54M.pdf")
@@ -2696,108 +2673,82 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
               </select>
             </div>
 
-            {/* Soft Color Picker Trigger */}
-            <button
-              type="button"
-              onClick={() => setShowSoftColorPicker((prev) => !prev)}
-              className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
-                showSoftColorPicker
-                  ? 'bg-[#3D5A80]/30 border-[#98C1D9] text-[#E0FBFC]'
-                  : hasHarshYarnColors(currentGuideBars)
-                  ? 'bg-[#151B26] border-amber-500/60 text-amber-200 hover:bg-[#293241]'
-                  : 'bg-[#151B26] border-[#324056] text-[#F1F5F9] hover:bg-[#293241]'
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                <Palette className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
-                <span>İp Renkleri ({editingGbId})</span>
-              </span>
-              <span
-                className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0"
-                style={{ backgroundColor: currentGb?.color || '#6E9AC8' }}
-              />
-            </button>
+            {/* Direct Inline Soft Yarn Swatches & Palettes (no toggle button, no text/hex color input) */}
+            <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] space-y-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold text-[#A7B7CC]">
+                  İp Renkleri ({editingGbId})
+                </span>
+                <span
+                  className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0"
+                  style={{ backgroundColor: currentGb?.color || '#6E9AC8' }}
+                />
+              </div>
 
-            {showSoftColorPicker && (
-              <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] space-y-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {SOFT_YARN_SWATCHES.map((sw) => {
-                    const isActive = currentGb?.color?.toLowerCase() === sw.hex.toLowerCase();
-                    return (
-                      <button
-                        key={sw.hex}
-                        type="button"
-                        onClick={() => {
-                          const updatedGb: GuideBarConfig = { ...currentGb, color: sw.hex };
-                          const nextMap = { ...currentGuideBars, [editingGbId]: updatedGb };
-                          setGuideBarsState(nextMap);
-                          onChangeGuideBar(editingGbId, updatedGb);
-                          scheduleRedraw(nextMap);
-                        }}
-                        title={`${editingGbId}: ${sw.name}`}
-                        className={`w-5 h-5 rounded-full border border-[#10151F] cursor-pointer transition-transform ${
-                          isActive ? 'ring-2 ring-[#E0FBFC] scale-110' : 'opacity-85 hover:opacity-100 hover:scale-110'
-                        }`}
-                        style={{ backgroundColor: sw.hex }}
-                      />
-                    );
-                  })}
-                  <input
-                    type="color"
-                    value={currentGb?.color || '#6E9AC8'}
-                    onChange={(e) => {
-                      const updatedGb: GuideBarConfig = { ...currentGb, color: e.target.value };
-                      const nextMap = { ...currentGuideBars, [editingGbId]: updatedGb };
-                      setGuideBarsState(nextMap);
-                      onChangeGuideBar(editingGbId, updatedGb);
-                      scheduleRedraw(nextMap);
-                    }}
-                    className="w-6 h-5 rounded border border-[#324056] bg-transparent cursor-pointer p-0"
-                    title="Özel Renk Seç"
-                  />
-                </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {SOFT_YARN_SWATCHES.map((sw) => {
+                  const isActive = currentGb?.color?.toLowerCase() === sw.hex.toLowerCase();
+                  return (
+                    <button
+                      key={sw.hex}
+                      type="button"
+                      onClick={() => {
+                        const updatedGb: GuideBarConfig = { ...currentGb, color: sw.hex };
+                        const nextMap = { ...currentGuideBars, [editingGbId]: updatedGb };
+                        setGuideBarsState(nextMap);
+                        onChangeGuideBar(editingGbId, updatedGb);
+                        scheduleRedraw(nextMap);
+                      }}
+                      title={`${editingGbId}: ${sw.name}`}
+                      className={`w-5 h-5 rounded-full border border-[#10151F] cursor-pointer transition-transform ${
+                        isActive ? 'ring-2 ring-[#E0FBFC] scale-110' : 'opacity-85 hover:opacity-100 hover:scale-110'
+                      }`}
+                      style={{ backgroundColor: sw.hex }}
+                    />
+                  );
+                })}
+              </div>
 
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-medium text-[#A7B7CC] block">
-                    Önerilen Paletler
-                  </span>
-                  <div className="flex flex-wrap gap-1">
-                    {SOFT_YARN_PALETTES.map((pal) => (
-                      <button
-                        key={pal.id}
-                        type="button"
-                        onClick={() => {
-                          const nextMap = { ...currentGuideBars };
-                          ALL_GB_IDS.forEach((gbId) => {
-                            if (!nextMap[gbId]) return;
-                            const updated = { ...nextMap[gbId], color: pal.colors[gbId] };
-                            nextMap[gbId] = updated;
-                            onChangeGuideBar(gbId, updated);
-                          });
-                          setGuideBarsState(nextMap);
-                          scheduleRedraw(nextMap);
-                          setCopyFeedback(`"${pal.name}" ip renk paleti uygulandı.`);
-                          setTimeout(() => setCopyFeedback(null), 2000);
-                        }}
-                        title={pal.description}
-                        className="px-2 py-1 bg-[#10151F] hover:bg-[#293241] border border-[#324056] hover:border-[#98C1D9]/60 rounded text-[11px] font-medium text-[#F1F5F9] flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <span className="inline-flex items-center -space-x-1">
-                          {(['GB1', 'GB2', 'GB3', 'GB4'] as GuideBarId[]).map((gId) => (
-                            <span
-                              key={gId}
-                              className="w-2 h-2 rounded-full border border-[#10151F]"
-                              style={{ backgroundColor: pal.colors[gId] }}
-                            />
-                          ))}
-                        </span>
-                        <span>{pal.name}</span>
-                      </button>
-                    ))}
-                  </div>
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-medium text-[#A7B7CC] block">
+                  Önerilen İplik Paletleri
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {SOFT_YARN_PALETTES.map((pal) => (
+                    <button
+                      key={pal.id}
+                      type="button"
+                      onClick={() => {
+                        const nextMap = { ...currentGuideBars };
+                        ALL_GB_IDS.forEach((gbId) => {
+                          if (!nextMap[gbId]) return;
+                          const updated = { ...nextMap[gbId], color: pal.colors[gbId] };
+                          nextMap[gbId] = updated;
+                          onChangeGuideBar(gbId, updated);
+                        });
+                        setGuideBarsState(nextMap);
+                        scheduleRedraw(nextMap);
+                        setCopyFeedback(`"${pal.name}" ip renk paleti uygulandı.`);
+                        setTimeout(() => setCopyFeedback(null), 2000);
+                      }}
+                      title={pal.description}
+                      className="px-2 py-1 bg-[#10151F] hover:bg-[#293241] border border-[#324056] hover:border-[#98C1D9]/60 rounded text-[11px] font-medium text-[#F1F5F9] flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <span className="inline-flex items-center -space-x-1">
+                        {(['GB1', 'GB2', 'GB3', 'GB4'] as GuideBarId[]).map((gId) => (
+                          <span
+                            key={gId}
+                            className="w-2 h-2 rounded-full border border-[#10151F]"
+                            style={{ backgroundColor: pal.colors[gId] }}
+                          />
+                        ))}
+                      </span>
+                      <span>{pal.name}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
-            )}
+            </div>
           </div>
         )}
       </div>
@@ -2914,6 +2865,47 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
           </div>
         </div>
       )}
+
+      {/* 5.5. Zemin & Adım Aralığı (ALL 4 SIMULATION MODES) */}
+      <div className="p-3 space-y-2 text-xs">
+        <span className="text-[11px] font-semibold text-[#A7B7CC] block">
+          Tuval Zemini &amp; Adım
+        </span>
+        <select
+          value={backdropStyle}
+          onChange={(e) =>
+            onChangeSimPrefs?.({ canvasBackdropStyle: e.target.value as CanvasBackdropStyle })
+          }
+          className="w-full bg-[#151B26] border border-[#324056] rounded-lg px-2 py-1.5 text-xs text-[#F1F5F9] font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer"
+        >
+          {CANVAS_BACKDROP_OPTIONS.map((opt) => (
+            <option key={opt.id} value={opt.id}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+
+        <div className="flex items-center justify-between gap-1 bg-[#151B26] px-2 py-1 rounded-lg border border-[#324056]">
+          <span className="text-[11px] font-medium text-[#A7B7CC]">Adım</span>
+          <div className="flex items-center gap-0.5">
+            {CANVAS_STEP_INTERVAL_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => onChangeSimPrefs?.({ canvasStepInterval: opt.value })}
+                title={opt.label}
+                className={`min-w-[24px] h-6 px-1.5 rounded text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
+                  stepInterval === opt.value
+                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                    : 'text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
+                }`}
+              >
+                {opt.value}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
 
       {/* 6. UNIVERSAL EXPORT & SHARE (AVAILABLE IN ALL 4 SIMULATION SCREENS!) */}
       <div className="p-3 space-y-2">

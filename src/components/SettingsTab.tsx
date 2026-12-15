@@ -84,7 +84,7 @@ interface SettingsTabProps {
   onLogout?: () => void;
 }
 
-type SettingsSection = 'appearance' | 'account' | 'patterns' | 'support' | 'workspace';
+type SettingsSection = 'appearance' | 'account' | 'patterns' | 'support';
 
 const ROLE_LABELS: Record<UserRole, string> = {
   super_admin: 'Süper Yönetici',
@@ -263,7 +263,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 icon: LifeBuoy,
                 count: myTickets.filter((t) => t.status === 'answered').length || undefined,
               },
-              { id: 'workspace', label: 'Çalışma Alanı & Emniyet', icon: SlidersHorizontal },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -339,42 +338,22 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
       </CadSidebarSection>
 
-      <CadSidebarSection title="Hızlı İşlemler">
-        <div className="space-y-1.5">
-          {onSaveWorkspace && (
-            <button
-              type="button"
-              onClick={onSaveWorkspace}
-              className={`w-full h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                hasUnsavedChanges
-                  ? 'bg-[#EE6C4D] hover:bg-[#F27D60] text-white'
-                  : 'bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC]'
-              }`}
-            >
-              <Save className="w-4 h-4 shrink-0" />
-              <span>{hasUnsavedChanges ? 'Değişiklikleri Kaydet' : 'Çalışma Alanını Kaydet'}</span>
-            </button>
-          )}
+      {onSaveWorkspace && (
+        <CadSidebarSection title="Hızlı Kayıt">
           <button
             type="button"
-            onClick={onOpenSafetySettings}
-            className="w-full h-8 px-3 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            onClick={onSaveWorkspace}
+            className={`w-full h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+              hasUnsavedChanges
+                ? 'bg-[#EE6C4D] hover:bg-[#F27D60] text-white'
+                : 'bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC]'
+            }`}
           >
-            <ShieldCheck className="w-4 h-4 text-[#98C1D9]" />
-            <span>Emniyet Sınırları</span>
+            <Save className="w-4 h-4 shrink-0" />
+            <span>{hasUnsavedChanges ? 'Değişiklikleri Kaydet' : 'Çalışma Alanını Kaydet'}</span>
           </button>
-          {onLogout && (
-            <button
-              type="button"
-              onClick={onLogout}
-              className="w-full h-8 px-3 rounded-lg bg-[#151B26] hover:bg-rose-950/60 border border-[#324056] text-rose-300 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Oturumu Kapat</span>
-            </button>
-          )}
-        </div>
-      </CadSidebarSection>
+        </CadSidebarSection>
+      )}
     </>
   );
 
@@ -1163,94 +1142,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 </div>
               )}
             </div>
-          </div>
-        )}
-
-        {/* ================================================================
-            SECTION 5: ÇALIŞMA ALANI, VERİ & EMNİYET
-        ================================================================ */}
-        {section === 'workspace' && (
-          <div className="space-y-5">
-            <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-5 space-y-4">
-              <div className="pb-3 border-b border-[#253042]">
-                <h1 className="font-display text-lg font-bold text-[#F1F5F9]">
-                  Çalışma Alanı, Manuel Kayıt &amp; Emniyet
-                </h1>
-                <p className="text-xs text-[#A7B7CC] mt-0.5">
-                  Değişiklikler yalnızca siz Kaydet düğmesine bastığınızda hesabınıza kalıcı olarak yazılır.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div className="p-4 rounded-xl bg-[#151B26] border border-[#324056] space-y-2">
-                  <div className="text-xs text-[#98C1D9] font-semibold">Aktif Çalışma Belgesi</div>
-                  <div className="text-base font-bold text-[#F1F5F9]">{currentPattern.title}</div>
-                  <div className="text-xs font-mono text-[#A7B7CC] tabular-nums">
-                    {fabricWidthCm} cm · {currentPattern.machine?.gauge || 'E22'} · {currentPattern.rows.length} Kurs
-                  </div>
-                  {onSaveWorkspace && (
-                    <button
-                      type="button"
-                      onClick={onSaveWorkspace}
-                      className="mt-2 h-9 px-4 rounded-lg bg-[#EE6C4D] hover:bg-[#F27D60] text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <Save className="w-4 h-4" />
-                      <span>Çalışma Alanını Şimdi Kaydet</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#151B26] border border-[#324056] space-y-2.5">
-                  <div className="text-xs text-[#98C1D9] font-semibold">Dosya, Emniyet &amp; Yardım</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={onOpenSafetySettings}
-                      className="h-9 px-3 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-xs font-semibold text-[#F1F5F9] inline-flex items-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <ShieldCheck className="w-4 h-4 text-[#EE6C4D]" />
-                      <span>Emniyet Sınırları</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onOpenImport}
-                      className="h-9 px-3 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-xs font-semibold text-[#F1F5F9] inline-flex items-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <Upload className="w-4 h-4 text-[#98C1D9]" />
-                      <span>İçe Aktar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onOpenExport}
-                      className="h-9 px-3 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-xs font-semibold text-[#F1F5F9] inline-flex items-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <Download className="w-4 h-4 text-[#98C1D9]" />
-                      <span>Dışa Aktar</span>
-                    </button>
-                    {onOpenPortal && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenPortal('wiki')}
-                        className="h-9 px-3 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-xs font-semibold text-[#F1F5F9] inline-flex items-center gap-2 cursor-pointer transition-colors"
-                      >
-                        <BookOpen className="w-4 h-4 text-[#98C1D9]" />
-                        <span>Kullanım Kılavuzu</span>
-                      </button>
-                    )}
-                    {onOpenPortal && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenPortal('landing')}
-                        className="col-span-2 h-9 px-3 rounded-lg bg-[#1D2432] hover:bg-[#293241] border border-[#324056] text-xs font-semibold text-[#A7B7CC] hover:text-[#F1F5F9] inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                      >
-                        <Home className="w-4 h-4 text-[#98C1D9]" />
-                        <span>Ana Sayfa / Portal Ekranına Dön</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </section>
           </div>
         )}
       </div>

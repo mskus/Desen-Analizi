@@ -27,7 +27,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { getActiveCanvasColorHex } from '../../utils/themePalettes';
+import { getActiveCanvasColorHex, isActiveThemeLight } from '../../utils/themePalettes';
 
 interface Fabric3DViewerProps {
   pattern: PatternData;
@@ -135,6 +135,8 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
     setInternalDockCollapsed(next);
     onChangeSimPrefs?.({ fabric3dDockCollapsed: next });
   };
+  const backdropStyle = simPrefs?.canvasBackdropStyle || 'dots_grid';
+  const stepInterval = simPrefs?.canvasStepInterval || 1;
 
   const [loopStats, setLoopStats] = useState({
     bars: 0,
@@ -310,17 +312,21 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
     scene.add(backFillLight);
 
     // Subtle technical reference grid behind the full fabric sheet
-    const gridSize = maxExtent * 1.35;
-    const gridDivisions = Math.min(80, Math.max(12, Math.round(maxExtent * 0.5)));
-    const gridPlane = new THREE.GridHelper(
-      gridSize,
-      gridDivisions,
-      lightBackdrop ? '#94a3b8' : '#1e293b',
-      lightBackdrop ? '#cbd5e1' : '#0f172a'
-    );
-    gridPlane.rotation.x = Math.PI / 2;
-    gridPlane.position.set(centerX, centerY, -1.8);
-    scene.add(gridPlane);
+    if (backdropStyle !== 'clean_solid') {
+      const isLightSurface = lightBackdrop || isActiveThemeLight();
+      const gridSize = maxExtent * 1.35;
+      const densityFactor = backdropStyle === 'fine_millimeter' ? 0.9 : 0.5 / Math.max(1, stepInterval * 0.5);
+      const gridDivisions = Math.min(96, Math.max(8, Math.round(maxExtent * densityFactor)));
+      const gridPlane = new THREE.GridHelper(
+        gridSize,
+        gridDivisions,
+        isLightSurface ? '#94a3b8' : '#334155',
+        isLightSurface ? '#cbd5e1' : '#1e293b'
+      );
+      gridPlane.rotation.x = Math.PI / 2;
+      gridPlane.position.set(centerX, centerY, -1.8);
+      scene.add(gridPlane);
+    }
 
     const bumpTex = renderStyle === 'realistic' ? createYarnTwistBumpTexture() : null;
     if (bumpTex) {
@@ -400,7 +406,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
     });
     themeObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-wk-theme'],
+      attributeFilter: ['data-wk-theme', 'data-wk-mode'],
     });
 
     captureCbRef.current?.(() => {
@@ -422,7 +428,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
       disposeObject3D(scene);
       renderer.dispose();
     };
-  }, [pattern, rx, ry, thickness, zDepth, renderStyle, lightBackdrop, visibleBars, gpuInfo]);
+  }, [pattern, rx, ry, thickness, zDepth, renderStyle, lightBackdrop, backdropStyle, stepInterval, visibleBars, gpuInfo]);
 
   if (!gpuInfo.supported || contextLost) {
     return (

@@ -44,6 +44,7 @@ interface NeedleKinematics3DViewerProps {
   simPrefs?: SimulationWorkspacePrefs;
   onChangeSimPrefs?: (partial: Partial<SimulationWorkspacePrefs>) => void;
   onRegisterCanvasCapture?: (getter: (() => HTMLCanvasElement | null) | null) => void;
+  externalCourseStep?: number | null;
 }
 
 type KinematicsCameraPreset = Kinematics3DCameraPreset;
@@ -65,6 +66,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
   simPrefs,
   onChangeSimPrefs,
   onRegisterCanvasCapture,
+  externalCourseStep,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const captureCbRef = useRef(onRegisterCanvasCapture);
@@ -679,7 +681,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     });
     themeObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-wk-theme'],
+      attributeFilter: ['data-wk-theme', 'data-wk-mode'],
     });
 
     captureCbRef.current?.(() => {
@@ -715,6 +717,16 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     setCurrentCourse(safe);
     setPhaseLabel(getKnittingPhaseLabel(0));
   };
+
+  useEffect(() => {
+    if (typeof externalCourseStep === 'number' && externalCourseStep >= 1) {
+      const targetIdx = Math.max(0, Math.min(totalCourses - 1, externalCourseStep - 1));
+      courseFloatRef.current = targetIdx;
+      lastUiCourseRef.current = targetIdx;
+      setCurrentCourse(targetIdx);
+      setPhaseLabel(getKnittingPhaseLabel(0));
+    }
+  }, [externalCourseStep, totalCourses]);
 
   const activeRow = rows[currentCourse];
 

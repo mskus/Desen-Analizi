@@ -52,6 +52,12 @@ export interface MachineProfile {
   selvageNeedles?: number; // Kenar / emniyet payı (iğne)
   beamSections?: number; // Levent / seksiyon sayısı (çözgü tel bölümü için)
   deductMovementSpan?: boolean; // Tarak hareket payını etkin iğneden düş
+  machineType?: string; // Makine tipi / seri (ör. HKS 3-M, RDPJ 6/2, HDR)
+  loadFactorPct?: number; // Ortalama motor yük faktörü (%)
+  electricityPriceTryPerKwh?: number; // Elektrik birim fiyatı (TL/kWh)
+  shiftsPerDay?: number; // Günlük vardiya sayısı
+  shiftHours?: number; // Vardiya süresi (saat)
+  wastePctDefault?: number; // Varsayılan fire oranı (%)
 }
 
 export interface SavedMachineProfile {
@@ -101,6 +107,8 @@ export interface PatternData {
   ownerEmail?: string;
   version?: number;
   versionNote?: string;
+  tags?: string[];
+  isFavorite?: boolean;
   thumbnail?: string;
   updatedAt?: string;
   mayDensity?: string;
@@ -286,6 +294,19 @@ export type SaveSyncStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 export type Fabric3DRenderStyle = 'realistic' | 'topology' | 'wireframe';
 export type Fabric3DCameraPreset = 'front' | 'back' | 'iso' | 'side' | 'macro';
 export type Kinematics3DCameraPreset = 'front' | 'knitting' | 'section' | 'macro' | 'top';
+export type CanvasBackdropStyle =
+  | 'dots_grid'
+  | 'fine_millimeter'
+  | 'dots_only'
+  | 'needle_columns'
+  | 'clean_solid';
+
+export interface SavedGuideBarProfile {
+  id: string;
+  name: string;
+  guideBars: Record<GuideBarId, GuideBarConfig>;
+  createdAt: string;
+}
 
 export interface SimulationWorkspacePrefs {
   engineMode: SimulationEngineMode;
@@ -341,6 +362,10 @@ export interface SimulationWorkspacePrefs {
   editorZoom: number;
   editorPreviewRepeatX: number;
   editorPreviewRepeatY: number;
+  // Shared Canvas Backdrop & Course Playback
+  canvasBackdropStyle: CanvasBackdropStyle;
+  canvasStepInterval: 1 | 2 | 4 | 8;
+  playbackCourseStep?: number | null;
 }
 
 export interface MachineWorkspacePrefs {
@@ -354,6 +379,7 @@ export interface MachineWorkspacePrefs {
   preventCourseOverlap: boolean;
   overlapMargin: 0 | 1 | 2;
   saveMachineName: string;
+  savedGuideBarProfiles?: SavedGuideBarProfile[];
 }
 
 export interface UserWorkspaceState {

@@ -21,6 +21,9 @@ import {
   StickyNote,
   ChevronDown,
   ChevronUp,
+  Filter,
+  CheckSquare,
+  Square,
 } from 'lucide-react';
 import { CadWorkspaceLayout, CadSidebarSection } from './ui/StudioPrimitives';
 import {
@@ -160,6 +163,12 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
   };
 
   const [showStitchConfig, setShowStitchConfig] = useState<boolean>(true);
+  const [rowFilter, setRowFilter] = useState<'all' | 'skips' | 'manual'>('all');
+  const [focusBarFilter, setFocusBarFilter] = useState<'ALL' | GuideBarId>('ALL');
+  const [courseSearch, setCourseSearch] = useState<string>('');
+  const [selectedStepKeys, setSelectedStepKeys] = useState<Set<string>>(() => new Set());
+  const [batchTargetBar, setBatchTargetBar] = useState<GuideBarId>('GB1');
+  const [batchAssignValue, setBatchAssignValue] = useState<string>('');
   const [undoStack, setUndoStack] = useState<TableUndoSnapshot[]>([]);
   const preEditSnapshotRef = useRef<TableUndoSnapshot | null>(null);
   const lastLoadedPatternIdRef = useRef<string>(pattern.id);
@@ -181,6 +190,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
       setInsertedStepsAfter(next.insertedStepsAfter || {});
       setSelectedCourse(1);
       setSelectedStepKey('1-1');
+      setSelectedStepKeys(new Set());
       setEditingCell(null);
       preEditSnapshotRef.current = null;
       setUndoStack([]);
@@ -406,6 +416,48 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
     deletedStepKeys,
     insertedStepsAfter,
   ]);
+
+  const filteredExpandedRows = useMemo<ComputedStepRow[]>(() => {
+    const q = courseSearch.trim();
+    let rangeMin: number | null = null;
+    let rangeMax: number | null = null;
+    if (q !== '') {
+      const rangeMatch = q.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+      if (rangeMatch) {
+        const a = parseInt(rangeMatch[1], 10);
+        const b = parseInt(rangeMatch[2], 10);
+        rangeMin = Math.min(a, b);
+        rangeMax = Math.max(a, b);
+      } else if (/^\d+$/.test(q)) {
+        const n = parseInt(q, 10);
+        rangeMin = n;
+        rangeMax = n;
+      }
+    }
+
+    const barsToInspect = focusBarFilter !== 'ALL' ? [focusBarFilter] : displayBars;
+
+    return finalExpandedRows.filter((item) => {
+      if (rangeMin !== null && rangeMax !== null) {
+        if (item.courseIndex < rangeMin || item.courseIndex > rangeMax) return false;
+      }
+      if (rowFilter === 'skips') {
+        const hasSkip = barsToInspect.some((gbId) => Boolean(item.skippedBars?.[gbId]));
+        if (!hasSkip) return false;
+      } else if (rowFilter === 'manual') {
+        const hasManual = barsToInspect.some((gbId) => {
+          const cellKey = `${item.rowKey}-${gbId}`;
+          const legacyKey = `${item.sourceCourseIndex ?? item.courseIndex}-${item.stepInCourse}-${gbId}`;
+          return (
+            typeof manualTableOverrides[cellKey] === 'number' ||
+            (!item.isInserted && typeof manualTableOverrides[legacyKey] === 'number')
+          );
+        });
+        if (!hasManual) return false;
+      }
+      return true;
+    });
+  }, [finalExpandedRows, courseSearch, rowFilter, focusBarFilter, displayBars, manualTableOverrides]);
 
   const activeSelectedRow = useMemo(() => {
     if (finalExpandedRows.length === 0) return null;
@@ -857,9 +909,132 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
     });
   };
 
+  const effectiveBatchBar: GuideBarId =
+    focusBarFilter !== 'ALL'
+      ? focusBarFilter
+      : displayBars.includes(batchTargetBar)
+      ? batchTargetBar
+      : displayBars[0] || 'GB1';
+
+  const toggleStepSelection = (rowKey: string) => {
+    setSelectedStepKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowKey)) next.delete(rowKey);
+      else next.add(rowKey);
+      return next;
+    });
+  };
+
+  const handleSelectAllFiltered = () => {
+    const filteredKeys = filteredExpandedRows.map((r) => r.rowKey);
+    const allSelected =
+      filteredKeys.length > 0 && filteredKeys.every((k) => selectedStepKeys.has(k));
+    if (allSelected) {
+      setSelectedStepKeys(new Set());
+    } else {
+      setSelectedStepKeys(new Set(filteredKeys));
+    }
+  };
+
+  const applyBatchValueEdit = (mode: 'offset' | 'assign', numVal: number) => {
+    if (selectedStepKeys.size === 0) return;
+    pushUndoSnapshot();
+    const gbId = effectiveBatchBar;
+    const baseList =
+      isTableManualOverride && lockedTableRows.length > 0
+        ? lockedTableRows
+        : finalExpandedRows;
+    const nextOverrides = { ...manualTableOverrides };
+    const nextLockedRows = baseList.map((row) => {
+      if (!selectedStepKeys.has(row.rowKey)) {
+        return {
+          ...row,
+          values: { ...row.values },
+          sourceValues: { ...row.sourceValues },
+          skippedBars: { ...(row.skippedBars || {}) },
+        };
+      }
+      const nextVal =
+        mode === 'assign'
+          ? numVal
+          : Math.max(0, (row.values[gbId] ?? 0) + numVal);
+      nextOverrides[`${row.rowKey}-${gbId}`] = nextVal;
+      return {
+        ...row,
+        values: { ...row.values, [gbId]: nextVal },
+        sourceValues: { ...row.sourceValues },
+        skippedBars: { ...(row.skippedBars || {}) },
+      };
+    });
+
+    setIsTableManualOverride(true);
+    setLockedTableRows(nextLockedRows);
+    setManualTableOverrides(nextOverrides);
+    persistExtras({
+      isTableManualOverride: true,
+      lockedTableRows: nextLockedRows,
+      manualTableOverrides: nextOverrides,
+    });
+  };
+
+  const applyBatchSkip = (nextSkip: boolean) => {
+    if (selectedStepKeys.size === 0) return;
+    pushUndoSnapshot();
+    const gbId = effectiveBatchBar;
+
+    if (isTableManualOverride && lockedTableRows.length > 0) {
+      const targetCourseSet = new Set<number>();
+      finalExpandedRows.forEach((r) => {
+        if (selectedStepKeys.has(r.rowKey)) targetCourseSet.add(r.courseIndex);
+      });
+      const nextLocked = cloneComputedRows(finalExpandedRows).map((row) => {
+        if (!targetCourseSet.has(row.courseIndex)) return row;
+        return {
+          ...row,
+          skippedBars: {
+            ...(row.skippedBars || {}),
+            [gbId]: nextSkip,
+          },
+        };
+      });
+      setLockedTableRows(nextLocked);
+      persistExtras({ isTableManualOverride: true, lockedTableRows: nextLocked });
+      return;
+    }
+
+    const nextInserted = { ...insertedStepsAfter };
+    const nextSkips = { ...tableSkipOverrides };
+    finalExpandedRows.forEach((row) => {
+      if (!selectedStepKeys.has(row.rowKey)) return;
+      if (row.isInserted) {
+        Object.entries(nextInserted).forEach(([anchor, list]) => {
+          nextInserted[anchor] = list.map((c) =>
+            c.id === row.rowKey
+              ? { ...c, skippedBars: { ...(c.skippedBars || {}), [gbId]: nextSkip } }
+              : c
+          );
+        });
+      } else {
+        const srcCourseIdx = row.sourceCourseIndex ?? row.courseIndex;
+        const skipKey = `${srcCourseIdx}-${gbId}`;
+        const sourceRow = rows.find((r, idx) => (r.courseIndex || idx + 1) === srcCourseIdx);
+        const baseSkip = Boolean(sourceRow?.skips?.[gbId]);
+        if (nextSkip === baseSkip) {
+          delete nextSkips[skipKey];
+        } else {
+          nextSkips[skipKey] = nextSkip;
+        }
+      }
+    });
+    setInsertedStepsAfter(nextInserted);
+    setTableSkipOverrides(nextSkips);
+    persistExtras({ insertedStepsAfter: nextInserted, tableSkipOverrides: nextSkips });
+  };
+
   const handleExportCsv = () => {
+    const exportRows = filteredExpandedRows.length > 0 ? filteredExpandedRows : finalExpandedRows;
     const header = ['Kurs', 'Adim', ...displayBars].join(',');
-    const lines = finalExpandedRows.map((item) => {
+    const lines = exportRows.map((item) => {
       const courseLabel = item.stepInCourse === 1 ? String(item.courseIndex) : '';
       const stepLabel = String(item.stepInCourse);
       return [
@@ -1336,30 +1511,185 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
               )}
             </div>
 
-            {selectedCourseSource && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
-                <span className="text-[#A7B7CC] font-sans font-medium">
-                  Kurs {selectedCourseSource.courseIndex || activeSelectedRow?.sourceCourseIndex || activeSelectedRow?.courseIndex} Ham:
-                </span>
-                {displayBars.map((gbId) => {
-                  const isBarSkipped = Boolean(selectedCourseSource.skips?.[gbId]);
-                  return (
-                    <span
-                      key={gbId}
-                      className={`px-1.5 py-0.5 rounded border font-bold ${
-                        isBarSkipped
-                          ? 'bg-amber-950/80 border-amber-600 text-amber-300'
-                          : 'bg-[#151B26] border-[#324056] text-[#F1F5F9]'
-                      }`}
-                    >
-                      {gbId}:{selectedCourseSource[gbId] ?? 0}
-                      {isBarSkipped ? ' (ATLA)' : ''}
-                    </span>
-                  );
-                })}
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedCourseSource && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                  <span className="text-[#A7B7CC] font-sans font-medium">
+                    Kurs {selectedCourseSource.courseIndex || activeSelectedRow?.sourceCourseIndex || activeSelectedRow?.courseIndex} Ham:
+                  </span>
+                  {displayBars.map((gbId) => {
+                    const isBarSkipped = Boolean(selectedCourseSource.skips?.[gbId]);
+                    return (
+                      <span
+                        key={gbId}
+                        className={`px-1.5 py-0.5 rounded border font-bold ${
+                          isBarSkipped
+                            ? 'bg-amber-950/80 border-amber-600 text-amber-300'
+                            : 'bg-[#151B26] border-[#324056] text-[#F1F5F9]'
+                        }`}
+                      >
+                        {gbId}:{selectedCourseSource[gbId] ?? 0}
+                        {isBarSkipped ? ' (ATLA)' : ''}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="h-7 px-2.5 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-md text-[11px] font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+                title="Tabloyu CSV (Excel uyumlu) olarak indir"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>CSV İndir</span>
+              </button>
+            </div>
           </div>
+
+          {/* Filter & Multi-Selection Toolbar */}
+          <div className="px-3.5 py-2 border-b bg-[#131924] border-[#253042] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] text-[#7C90AA] font-semibold mr-0.5">
+                <Filter className="w-3 h-3 text-[#98C1D9]" />
+                <span>Filtre:</span>
+              </span>
+              {(
+                [
+                  ['all', 'Tümü'],
+                  ['skips', 'Yalnızca ATLA'],
+                  ['manual', 'Elle Değiştirilen'],
+                ] as const
+              ).map(([fId, fLabel]) => (
+                <button
+                  key={fId}
+                  type="button"
+                  onClick={() => setRowFilter(fId)}
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer transition-colors ${
+                    rowFilter === fId
+                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+                      : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056] hover:text-white'
+                  }`}
+                >
+                  {fLabel}
+                </button>
+              ))}
+
+              <select
+                value={focusBarFilter}
+                onChange={(e) => setFocusBarFilter(e.target.value as 'ALL' | GuideBarId)}
+                aria-label="Odak Tarak Filtresi"
+                className="h-6 bg-[#1D2432] border border-[#324056] rounded px-1.5 text-[11px] text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
+              >
+                <option value="ALL">Tarak: Tümü</option>
+                {displayBars.map((gbId) => (
+                  <option key={gbId} value={gbId}>
+                    Odak: {gbId}
+                  </option>
+                ))}
+              </select>
+
+              <input
+                type="text"
+                value={courseSearch}
+                onChange={(e) => setCourseSearch(e.target.value)}
+                placeholder="Kurs (ör. 1-8)"
+                className="w-24 h-6 bg-[#1D2432] border border-[#324056] rounded px-2 text-[11px] font-mono text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 text-[11px]">
+              <span className="font-mono text-[#7C90AA] tabular-nums">
+                {filteredExpandedRows.length} / {finalExpandedRows.length} adım
+              </span>
+              <button
+                type="button"
+                onClick={handleSelectAllFiltered}
+                className="px-2 py-0.5 rounded bg-[#1D2432] hover:bg-[#293241] border border-[#324056] text-[#98C1D9] font-semibold cursor-pointer transition-colors"
+              >
+                {filteredExpandedRows.length > 0 &&
+                filteredExpandedRows.every((r) => selectedStepKeys.has(r.rowKey))
+                  ? 'Seçimi Kaldır'
+                  : 'Görünümü Seç'}
+              </button>
+            </div>
+          </div>
+
+          {selectedStepKeys.size > 0 && (
+            <div className="px-3.5 py-2 border-b bg-[#1B2638] border-[#3D5A80] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono font-bold text-[#E0FBFC] bg-[#3D5A80] px-2 py-0.5 rounded text-[11px]">
+                  {selectedStepKeys.size} Adım Seçili
+                </span>
+                <select
+                  value={effectiveBatchBar}
+                  onChange={(e) => setBatchTargetBar(e.target.value as GuideBarId)}
+                  aria-label="Toplu İşlem Tarağı"
+                  className="h-7 bg-[#10151F] border border-[#324056] rounded px-2 text-[11px] font-mono font-bold text-[#F1F5F9]"
+                >
+                  {displayBars.map((gbId) => (
+                    <option key={gbId} value={gbId}>
+                      {gbId}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => applyBatchValueEdit('offset', -1)}
+                  className="h-7 px-2.5 rounded bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] font-mono font-bold text-[11px] cursor-pointer"
+                >
+                  -1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyBatchValueEdit('offset', 1)}
+                  className="h-7 px-2.5 rounded bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] font-mono font-bold text-[11px] cursor-pointer"
+                >
+                  +1
+                </button>
+                <div className="inline-flex items-center gap-1">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={batchAssignValue}
+                    onChange={(e) => setBatchAssignValue(e.target.value.replace(/[^0-9-]/g, ''))}
+                    placeholder="Değer"
+                    className="w-16 h-7 bg-[#10151F] border border-[#324056] rounded px-2 text-[11px] font-mono text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
+                  />
+                  <button
+                    type="button"
+                    disabled={!/^-?\d+$/.test(batchAssignValue.trim())}
+                    onClick={() => applyBatchValueEdit('assign', parseInt(batchAssignValue.trim(), 10))}
+                    className="h-7 px-2.5 rounded bg-[#3D5A80] hover:bg-[#496B96] disabled:opacity-40 text-[#E0FBFC] font-semibold text-[11px] cursor-pointer"
+                  >
+                    Ata
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => applyBatchSkip(true)}
+                  className="h-7 px-2.5 rounded bg-[#EE6C4D] hover:bg-[#E05A3B] text-white font-semibold text-[11px] cursor-pointer"
+                >
+                  ATLA Aç
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyBatchSkip(false)}
+                  className="h-7 px-2.5 rounded bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#A7B7CC] font-semibold text-[11px] cursor-pointer"
+                >
+                  ATLA Kapa
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedStepKeys(new Set())}
+                className="text-[11px] text-[#98C1D9] hover:text-white cursor-pointer"
+              >
+                Seçimi Temizle
+              </button>
+            </div>
+          )}
 
           {/* Table-Only Step Editing Bar (Ekstra Kurs Ekle / Çıkar + Geri Al + Tablo Atlama) */}
           <div className="px-3.5 py-2 border-b bg-[#151B26] border-[#253042] flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1449,16 +1779,34 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
             <table className="w-full text-center font-mono text-xs sm:text-sm border-collapse tabular-nums">
               <thead className="sticky top-0 z-10 bg-[#1D2432] text-[#F1F5F9] border-b border-[#324056]">
                 <tr>
+                  <th className="py-2 px-1.5 w-9 border-r border-[#253042]">
+                    <button
+                      type="button"
+                      onClick={handleSelectAllFiltered}
+                      title="Filtrelenen tüm adımları seç / bırak"
+                      className="inline-flex items-center justify-center text-[#98C1D9] hover:text-white cursor-pointer"
+                    >
+                      {filteredExpandedRows.length > 0 &&
+                      filteredExpandedRows.every((r) => selectedStepKeys.has(r.rowKey)) ? (
+                        <CheckSquare className="w-3.5 h-3.5" />
+                      ) : (
+                        <Square className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </th>
                   <th className="py-2 px-2 sm:px-3 w-16 sm:w-20 border-r font-bold text-xs border-[#253042] text-[#A7B7CC]">
                     Kurs
                   </th>
                   {displayBars.map((gbId) => {
                     const gb = pattern.guideBars[gbId];
                     const gbColor = gb?.color || '#3D5A80';
+                    const isDimmed = focusBarFilter !== 'ALL' && focusBarFilter !== gbId;
                     return (
                       <th
                         key={gbId}
-                        className="py-2 px-2 sm:px-4 border-r font-bold border-[#253042]"
+                        className={`py-2 px-2 sm:px-4 border-r font-bold border-[#253042] transition-opacity ${
+                          isDimmed ? 'opacity-40' : ''
+                        }`}
                         style={{
                           color: gbColor,
                           borderBottom: `2px solid ${gbColor}`,
@@ -1478,11 +1826,19 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
               </thead>
 
               <tbody>
-                {finalExpandedRows.map((item) => {
+                {filteredExpandedRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={displayBars.length + 2} className="py-8 text-center text-xs text-[#7C90AA]">
+                      Seçili filtre kriterlerine uygun adım bulunamadı.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredExpandedRows.map((item) => {
                   const isCourseStart = item.stepInCourse === 1;
                   const isCourseEnd = item.stepInCourse === 4;
                   const isSelectedStep = activeSelectedRow?.rowKey === item.rowKey;
                   const isSelectedCourse = activeSelectedRow?.courseIndex === item.courseIndex;
+                  const isChecked = selectedStepKeys.has(item.rowKey);
                   const isEvenStep = item.stepInCourse % 2 === 0;
 
                   let rowBgClass = '';
@@ -1491,6 +1847,9 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                   if (isSelectedStep) {
                     rowBgClass = 'bg-[#3D5A80]/45';
                     rowTextClass = 'text-white font-extrabold';
+                  } else if (isChecked) {
+                    rowBgClass = 'bg-[#3D5A80]/30';
+                    rowTextClass = 'text-[#E0FBFC] font-semibold';
                   } else if (isSelectedCourse) {
                     rowBgClass = isEvenStep ? 'bg-[#3D5A80]/22' : 'bg-[#3D5A80]/12';
                     rowTextClass = 'text-[#F1F5F9] font-semibold';
@@ -1514,6 +1873,25 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                       }}
                       className={`${rowBgClass} ${rowTextClass} ${borderBottomClass} cursor-pointer transition-colors hover:brightness-105`}
                     >
+                      <td
+                        className={`py-1 px-1.5 ${cellBorderRight}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleStepSelection(item.rowKey);
+                        }}
+                      >
+                        <button
+                          type="button"
+                          aria-label={`Adım seç K${item.courseIndex}-${item.stepInCourse}`}
+                          className="inline-flex items-center justify-center text-[#98C1D9] hover:text-white cursor-pointer"
+                        >
+                          {isChecked ? (
+                            <CheckSquare className="w-3.5 h-3.5 text-[#EE6C4D]" />
+                          ) : (
+                            <Square className="w-3.5 h-3.5 opacity-60" />
+                          )}
+                        </button>
+                      </td>
                       <td className={`py-1 px-2 sm:px-3 ${cellBorderRight}`}>
                         {isCourseStart ? (
                           <span className="inline-block font-bold text-[#98C1D9]">
@@ -1619,7 +1997,8 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                       })}
                     </tr>
                   );
-                })}
+                  })
+                )}
               </tbody>
             </table>
           </div>

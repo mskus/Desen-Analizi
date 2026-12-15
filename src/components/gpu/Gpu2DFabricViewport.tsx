@@ -7,7 +7,7 @@ import {
   disposeObject3D,
 } from './gpuUtils';
 import { Cpu, ZoomIn, ZoomOut, Maximize2, Sun, Moon, AlertTriangle } from 'lucide-react';
-import { getActiveCanvasColorHex } from '../../utils/themePalettes';
+import { getActiveCanvasColorHex, isActiveThemeLight } from '../../utils/themePalettes';
 
 interface Gpu2DFabricViewportProps {
   pattern: PatternData;
@@ -69,6 +69,9 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
   zoomRef.current = zoomFactor;
   const updateFrustumRef = useRef<(() => void) | null>(null);
   const prevFitKeyRef = useRef<string>(`${pattern.id}_${rx}_${ry}`);
+
+  const backdropStyle = simPrefs?.canvasBackdropStyle || 'dots_grid';
+  const stepInterval = simPrefs?.canvasStepInterval || 1;
 
   const built = useMemo(
     () => buildBarYarnStrands(pattern, rx, ry, visibleBars, 1.05),
@@ -145,29 +148,60 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     const group = new THREE.Group();
     scene.add(group);
 
-    // Subtle needle column guide lines spanning exact pattern bounding box
-    const linePoints: THREE.Vector3[] = [];
-    const colStart = Math.floor(bounds.minX);
-    const colEnd = Math.ceil(bounds.maxX);
-    const colStep = colEnd - colStart > 140 ? 4 : colEnd - colStart > 70 ? 2 : 1;
-    for (let x = colStart; x <= colEnd; x += colStep) {
-      linePoints.push(new THREE.Vector3(x, bounds.minY - 0.5, -2));
-      linePoints.push(new THREE.Vector3(x, bounds.maxY + 0.5, -2));
+    // Subtle needle & course reference grid matching selected canvasBackdropStyle & stepInterval
+    if (backdropStyle !== 'clean_solid') {
+      const isLightSurface = lightBackdrop || isActiveThemeLight();
+      const stride = Math.max(1, stepInterval);
+      const colStart = Math.floor(bounds.minX);
+      const colEnd = Math.ceil(bounds.maxX);
+      const rowStart = Math.floor(bounds.minY);
+      const rowEnd = Math.ceil(bounds.maxY);
+
+      if (backdropStyle === 'dots_only') {
+        const dotPoints: THREE.Vector3[] = [];
+        for (let x = colStart; x <= colEnd; x += stride) {
+          for (let y = rowStart; y <= rowEnd; y += stride) {
+            dotPoints.push(new THREE.Vector3(x - 0.08, y, -2));
+            dotPoints.push(new THREE.Vector3(x + 0.08, y, -2));
+            dotPoints.push(new THREE.Vector3(x, y - 0.08, -2));
+            dotPoints.push(new THREE.Vector3(x, y + 0.08, -2));
+          }
+        }
+        const dotGeo = new THREE.BufferGeometry().setFromPoints(dotPoints);
+        const dotMat = new THREE.LineBasicMaterial({
+          color: isLightSurface ? '#94a3b8' : '#475569',
+          transparent: true,
+          opacity: 0.55,
+        });
+        group.add(new THREE.LineSegments(dotGeo, dotMat));
+      } else {
+        const linePoints: THREE.Vector3[] = [];
+        const baseColStep = colEnd - colStart > 140 ? 4 : colEnd - colStart > 70 ? 2 : 1;
+        const baseRowStep = rowEnd - rowStart > 90 ? 4 : rowEnd - rowStart > 45 ? 2 : 1;
+        const colStep =
+          backdropStyle === 'fine_millimeter' ? baseColStep : Math.max(baseColStep, stride);
+        const rowStep =
+          backdropStyle === 'fine_millimeter' ? baseRowStep : Math.max(baseRowStep, stride);
+
+        for (let x = colStart; x <= colEnd; x += colStep) {
+          linePoints.push(new THREE.Vector3(x, bounds.minY - 0.5, -2));
+          linePoints.push(new THREE.Vector3(x, bounds.maxY + 0.5, -2));
+        }
+        if (backdropStyle !== 'needle_columns') {
+          for (let y = rowStart; y <= rowEnd; y += rowStep) {
+            linePoints.push(new THREE.Vector3(bounds.minX - 0.5, y, -2));
+            linePoints.push(new THREE.Vector3(bounds.maxX + 0.5, y, -2));
+          }
+        }
+        const gridGeo = new THREE.BufferGeometry().setFromPoints(linePoints);
+        const gridMat = new THREE.LineBasicMaterial({
+          color: isLightSurface ? '#cbd5e1' : '#334155',
+          transparent: true,
+          opacity: backdropStyle === 'fine_millimeter' ? 0.52 : 0.36,
+        });
+        group.add(new THREE.LineSegments(gridGeo, gridMat));
+      }
     }
-    const rowStart = Math.floor(bounds.minY);
-    const rowEnd = Math.ceil(bounds.maxY);
-    const rowStep = rowEnd - rowStart > 90 ? 4 : rowEnd - rowStart > 45 ? 2 : 1;
-    for (let y = rowStart; y <= rowEnd; y += rowStep) {
-      linePoints.push(new THREE.Vector3(bounds.minX - 0.5, y, -2));
-      linePoints.push(new THREE.Vector3(bounds.maxX + 0.5, y, -2));
-    }
-    const gridGeo = new THREE.BufferGeometry().setFromPoints(linePoints);
-    const gridMat = new THREE.LineBasicMaterial({
-      color: lightBackdrop ? '#cbd5e1' : '#1e293b',
-      transparent: true,
-      opacity: 0.42,
-    });
-    group.add(new THREE.LineSegments(gridGeo, gridMat));
 
     // GPU Instanced Yarn Segments + Stitch Nodes per Guide Bar (100% of needles & courses!)
     const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 6, 1);
@@ -324,7 +358,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     });
     themeObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-wk-theme'],
+      attributeFilter: ['data-wk-theme', 'data-wk-mode'],
     });
 
     captureCbRef.current?.(() => {
@@ -348,7 +382,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
       disposeObject3D(scene);
       renderer.dispose();
     };
-  }, [built, lightBackdrop, gpuInfo]);
+  }, [built, lightBackdrop, backdropStyle, stepInterval, gpuInfo]);
 
   if (!gpuInfo.supported || contextLost) {
     return (

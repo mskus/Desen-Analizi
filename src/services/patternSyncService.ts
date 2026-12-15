@@ -164,6 +164,17 @@ export function normalizePatternData(raw: unknown): PatternData | null {
     version:
       typeof p.version === 'number' && p.version >= 1 ? Math.floor(p.version) : 1,
     versionNote: typeof p.versionNote === 'string' ? p.versionNote : '',
+    tags: Array.isArray(p.tags)
+      ? Array.from(
+          new Set(
+            p.tags
+              .filter((t): t is string => typeof t === 'string')
+              .map((t) => t.trim().slice(0, 32))
+              .filter(Boolean)
+          )
+        ).slice(0, 16)
+      : [],
+    isFavorite: Boolean(p.isFavorite),
     ownerUid: typeof p.ownerUid === 'string' ? p.ownerUid : undefined,
     ownerEmail: typeof p.ownerEmail === 'string' ? p.ownerEmail : undefined,
   };
@@ -289,6 +300,8 @@ export async function savePatternToCloud(
       ...(resolvedOwnerEmail ? { ownerEmail: resolvedOwnerEmail } : {}),
       version: nextVersion,
       versionNote: resolvedVersionNote,
+      tags: Array.isArray(pattern.tags) ? pattern.tags.slice(0, 16) : [],
+      isFavorite: Boolean(pattern.isFavorite),
       createdAt: pattern.createdAt || nowIso,
       ...(effectiveUpdatedAt ? { updatedAt: effectiveUpdatedAt } : {}),
     };
@@ -300,6 +313,8 @@ export async function savePatternToCloud(
       ...(resolvedOwnerEmail ? { ownerEmail: resolvedOwnerEmail } : {}),
       version: nextVersion,
       versionNote: resolvedVersionNote,
+      tags: patternToSave.tags || [],
+      isFavorite: Boolean(patternToSave.isFavorite),
       title: patternToSave.title,
       category: patternToSave.category || 'Halı & Zemin',
       description: patternToSave.description || '',
@@ -368,6 +383,26 @@ export async function savePatternToCloud(
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
   }
+}
+
+export async function updatePatternMetadataInCloud(
+  pattern: PatternData,
+  updates: { isFavorite?: boolean; tags?: string[] },
+  userCtx?: PatternSyncUserContext | null
+): Promise<PatternData> {
+  return savePatternToCloud(
+    {
+      ...pattern,
+      ...(updates.isFavorite !== undefined ? { isFavorite: updates.isFavorite } : {}),
+      ...(updates.tags !== undefined ? { tags: updates.tags } : {}),
+    },
+    userCtx,
+    {
+      preserveTimestamp: true,
+      preserveVersion: true,
+      skipVersionSnapshot: true,
+    }
+  );
 }
 
 export async function fetchPatternVersions(patternId: string): Promise<PatternVersionEntry[]> {

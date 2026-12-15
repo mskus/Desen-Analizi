@@ -1,4 +1,4 @@
-import { GuideBarConfig, GuideBarId, PatternData } from '../../types';
+import { CanvasBackdropStyle, GuideBarConfig, GuideBarId, PatternData } from '../../types';
 import { getActiveCanvasColorHex, hexToNormalizedRgb } from '../../utils/themePalettes';
 
 export type Gpu2DBackendType = 'webgpu' | 'webgl2' | 'none';
@@ -281,6 +281,8 @@ export interface WebGpu2DDrawParams {
   showNeedleDots: boolean;
   showPoreMesh: boolean;
   paperTheme: 'dark' | 'white';
+  canvasBackdropStyle?: CanvasBackdropStyle;
+  canvasStepInterval?: 1 | 2 | 4 | 8;
 }
 
 export interface WebGpu2DRenderResult {
@@ -327,6 +329,204 @@ function pushDashedLine(
       kind,
     });
     pos += dashLen + gapLen;
+  }
+}
+
+function pushBackdropInstances(
+  instances: GpuSegmentInstance[],
+  params: {
+    backdropStyle: CanvasBackdropStyle;
+    stepInterval: 1 | 2 | 4 | 8;
+    totalNeedles: number;
+    totalCourses: number;
+    padX: number;
+    startY: number;
+    needlePitch: number;
+    coursePitch: number;
+    showNeedleDots: boolean;
+    isWhite: boolean;
+  }
+): void {
+  const {
+    backdropStyle,
+    stepInterval,
+    totalNeedles,
+    totalCourses,
+    padX,
+    startY,
+    needlePitch,
+    coursePitch,
+    showNeedleDots,
+    isWhite,
+  } = params;
+
+  if (backdropStyle === 'clean_solid') {
+    return;
+  }
+
+  const stride = Math.max(1, stepInterval);
+  const topY = startY + 2;
+  const botY = startY + totalCourses * coursePitch + 10;
+  const leftX = padX - 8;
+  const rightX = padX + Math.max(0, totalNeedles - 1) * needlePitch + 8;
+
+  const minorColor = isWhite ? [0.22, 0.28, 0.36, 0.14] : [0.85, 0.9, 0.96, 0.08];
+  const majorColor = isWhite ? [0.22, 0.28, 0.36, 0.24] : [0.85, 0.9, 0.96, 0.16];
+  const stripeColor = isWhite ? [0.06, 0.1, 0.16, 0.04] : [1.0, 1.0, 1.0, 0.03];
+
+  if (backdropStyle === 'needle_columns') {
+    const bandHalfW = Math.max(1, (needlePitch * stride) * 0.5);
+    for (let n = 0; n < totalNeedles; n += stride * 2) {
+      const cx = padX + n * needlePitch + (stride - 1) * needlePitch * 0.5;
+      instances.push({
+        x0: cx,
+        y0: topY,
+        x1: cx,
+        y1: botY,
+        r: stripeColor[0],
+        g: stripeColor[1],
+        b: stripeColor[2],
+        a: stripeColor[3],
+        halfWidth: bandHalfW,
+        kind: 1,
+      });
+    }
+    for (let c = 0; c <= totalCourses; c += stride) {
+      const y = startY + c * coursePitch;
+      instances.push({
+        x0: leftX,
+        y0: y,
+        x1: rightX,
+        y1: y,
+        r: minorColor[0],
+        g: minorColor[1],
+        b: minorColor[2],
+        a: minorColor[3],
+        halfWidth: 0.65,
+        kind: 1,
+      });
+    }
+  } else if (backdropStyle === 'fine_millimeter') {
+    const colStep = totalNeedles > 220 ? 2 : 1;
+    for (let n = 0; n < totalNeedles; n += colStep) {
+      const x = padX + n * needlePitch;
+      instances.push({
+        x0: x,
+        y0: topY,
+        x1: x,
+        y1: botY,
+        r: minorColor[0],
+        g: minorColor[1],
+        b: minorColor[2],
+        a: minorColor[3],
+        halfWidth: 0.65,
+        kind: 1,
+      });
+    }
+    for (let c = 0; c <= totalCourses; c++) {
+      const y = startY + c * coursePitch;
+      instances.push({
+        x0: leftX,
+        y0: y,
+        x1: rightX,
+        y1: y,
+        r: minorColor[0],
+        g: minorColor[1],
+        b: minorColor[2],
+        a: minorColor[3],
+        halfWidth: 0.65,
+        kind: 1,
+      });
+    }
+    const majorEvery = stride === 1 ? 4 : stride;
+    for (let n = 0; n < totalNeedles; n += majorEvery) {
+      const x = padX + n * needlePitch;
+      instances.push({
+        x0: x,
+        y0: topY,
+        x1: x,
+        y1: botY,
+        r: majorColor[0],
+        g: majorColor[1],
+        b: majorColor[2],
+        a: majorColor[3],
+        halfWidth: 0.85,
+        kind: 1,
+      });
+    }
+    for (let c = 0; c <= totalCourses; c += majorEvery) {
+      const y = startY + c * coursePitch;
+      instances.push({
+        x0: leftX,
+        y0: y,
+        x1: rightX,
+        y1: y,
+        r: majorColor[0],
+        g: majorColor[1],
+        b: majorColor[2],
+        a: majorColor[3],
+        halfWidth: 0.85,
+        kind: 1,
+      });
+    }
+  } else if (backdropStyle === 'dots_grid') {
+    const colStep = totalNeedles > 220 ? Math.max(2, stride) : stride;
+    for (let n = 0; n < totalNeedles; n += colStep) {
+      const x = padX + n * needlePitch;
+      instances.push({
+        x0: x,
+        y0: topY,
+        x1: x,
+        y1: botY,
+        r: minorColor[0],
+        g: minorColor[1],
+        b: minorColor[2],
+        a: minorColor[3],
+        halfWidth: 0.65,
+        kind: 1,
+      });
+    }
+    for (let c = 0; c <= totalCourses; c += stride) {
+      const y = startY + c * coursePitch;
+      instances.push({
+        x0: leftX,
+        y0: y,
+        x1: rightX,
+        y1: y,
+        r: minorColor[0],
+        g: minorColor[1],
+        b: minorColor[2],
+        a: minorColor[3],
+        halfWidth: 0.65,
+        kind: 1,
+      });
+    }
+  }
+
+  if (
+    showNeedleDots &&
+    (backdropStyle === 'dots_grid' || backdropStyle === 'dots_only') &&
+    totalNeedles * totalCourses <= 26000
+  ) {
+    const dotColor = isWhite ? [0.32, 0.39, 0.49, 0.36] : [0.64, 0.72, 0.82, 0.28];
+    for (let c = 0; c < totalCourses; c += stride) {
+      const cy = startY + c * coursePitch + coursePitch * 0.5;
+      for (let n = 0; n < totalNeedles; n += stride) {
+        const nx = padX + n * needlePitch;
+        instances.push({
+          x0: nx,
+          y0: cy,
+          x1: nx,
+          y1: cy,
+          r: dotColor[0],
+          g: dotColor[1],
+          b: dotColor[2],
+          a: dotColor[3],
+          halfWidth: 2.0,
+          kind: 2,
+        });
+      }
+    }
   }
 }
 
@@ -569,27 +769,22 @@ export class WebGpu2DRenderer {
       const totalCourses = rows.length * repeatY;
       const instances: GpuSegmentInstance[] = [];
       const isWhite = paperTheme === 'white';
+      const backdropStyle = params.canvasBackdropStyle || 'dots_grid';
+      const stepInterval = params.canvasStepInterval || 1;
 
-      // 1. Vertical needle guide lines (matching Canvas 2D visual hierarchy)
-      const guideLineColor = isWhite ? [0.76, 0.82, 0.89, 0.45] : [1.0, 1.0, 1.0, 0.08];
-      const topY = startY + 2;
-      const botY = startY + totalCourses * coursePitch + 10;
-      const colStep = totalNeedles > 220 ? 2 : 1;
-      for (let n = 0; n < totalNeedles; n += colStep) {
-        const x = padX + n * needlePitch;
-        instances.push({
-          x0: x,
-          y0: topY,
-          x1: x,
-          y1: botY,
-          r: guideLineColor[0],
-          g: guideLineColor[1],
-          b: guideLineColor[2],
-          a: guideLineColor[3],
-          halfWidth: 0.65,
-          kind: 1,
-        });
-      }
+      // 1. Theme-synced CAD backdrop (dots, millimeter grid, columns, or solid)
+      pushBackdropInstances(instances, {
+        backdropStyle,
+        stepInterval,
+        totalNeedles,
+        totalCourses,
+        padX,
+        startY,
+        needlePitch,
+        coursePitch,
+        showNeedleDots,
+        isWhite,
+      });
 
       // 2. Pore mesh indicators on empty stitch cells (matching Canvas 2D's showPoreMesh)
       if (showPoreMesh && totalNeedles * totalCourses <= 32000) {
@@ -632,29 +827,6 @@ export class WebGpu2DRenderer {
               { x0: cx - 3, y0: cy, x1: cx + 3, y1: cy, r: 0.22, g: 0.74, b: 0.97, a: 0.35, halfWidth: 0.7, kind: 1 },
               { x0: cx, y0: cy - 3, x1: cx, y1: cy + 3, r: 0.22, g: 0.74, b: 0.97, a: 0.35, halfWidth: 0.7, kind: 1 }
             );
-          }
-        }
-      }
-
-      // 3. Background needle dots across the grid
-      if (showNeedleDots && totalNeedles * totalCourses <= 26000) {
-        const dotColor = isWhite ? [0.48, 0.55, 0.66, 0.4] : [0.58, 0.64, 0.72, 0.24];
-        for (let c = 0; c < totalCourses; c++) {
-          const cy = startY + c * coursePitch + coursePitch * 0.5;
-          for (let n = 0; n < totalNeedles; n++) {
-            const nx = padX + n * needlePitch;
-            instances.push({
-              x0: nx,
-              y0: cy,
-              x1: nx,
-              y1: cy,
-              r: dotColor[0],
-              g: dotColor[1],
-              b: dotColor[2],
-              a: dotColor[3],
-              halfWidth: 2.0,
-              kind: 2,
-            });
           }
         }
       }
@@ -844,10 +1016,10 @@ export class WebGpu2DRenderer {
 
       const view = texture.createView();
       const encoder = this.device.createCommandEncoder();
-      const themeRgb = hexToNormalizedRgb(getActiveCanvasColorHex());
-      const clearColor = isWhite
-        ? { r: 0.96, g: 0.97, b: 0.99, a: 1.0 }
-        : { r: themeRgb.r, g: themeRgb.g, b: themeRgb.b, a: 1.0 };
+      const themeRgb = hexToNormalizedRgb(
+        getActiveCanvasColorHex(isWhite ? '#F5F5F5' : '#222831')
+      );
+      const clearColor = { r: themeRgb.r, g: themeRgb.g, b: themeRgb.b, a: 1.0 };
 
       const pass = encoder.beginRenderPass({
         colorAttachments: [
@@ -941,27 +1113,22 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
   const totalCourses = rows.length * repeatY;
   const instances: GpuSegmentInstance[] = [];
   const isWhite = paperTheme === 'white';
+  const backdropStyle = params.canvasBackdropStyle || 'dots_grid';
+  const stepInterval = params.canvasStepInterval || 1;
 
-  // 1. Vertical needle guide lines
-  const guideLineColor = isWhite ? [0.76, 0.82, 0.89, 0.45] : [1.0, 1.0, 1.0, 0.08];
-  const topY = startY + 2;
-  const botY = startY + totalCourses * coursePitch + 10;
-  const colStep = totalNeedles > 220 ? 2 : 1;
-  for (let n = 0; n < totalNeedles; n += colStep) {
-    const x = padX + n * needlePitch;
-    instances.push({
-      x0: x,
-      y0: topY,
-      x1: x,
-      y1: botY,
-      r: guideLineColor[0],
-      g: guideLineColor[1],
-      b: guideLineColor[2],
-      a: guideLineColor[3],
-      halfWidth: 0.65,
-      kind: 1,
-    });
-  }
+  // 1. Theme-synced CAD backdrop
+  pushBackdropInstances(instances, {
+    backdropStyle,
+    stepInterval,
+    totalNeedles,
+    totalCourses,
+    padX,
+    startY,
+    needlePitch,
+    coursePitch,
+    showNeedleDots,
+    isWhite,
+  });
 
   // 2. Pore mesh indicators
   if (showPoreMesh && totalNeedles * totalCourses <= 32000) {
@@ -1003,29 +1170,6 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
           { x0: cx - 3, y0: cy, x1: cx + 3, y1: cy, r: 0.22, g: 0.74, b: 0.97, a: 0.35, halfWidth: 0.7, kind: 1 },
           { x0: cx, y0: cy - 3, x1: cx, y1: cy + 3, r: 0.22, g: 0.74, b: 0.97, a: 0.35, halfWidth: 0.7, kind: 1 }
         );
-      }
-    }
-  }
-
-  // 3. Background needle dots
-  if (showNeedleDots && totalNeedles * totalCourses <= 26000) {
-    const dotColor = isWhite ? [0.48, 0.55, 0.66, 0.4] : [0.58, 0.64, 0.72, 0.24];
-    for (let c = 0; c < totalCourses; c++) {
-      const cy = startY + c * coursePitch + coursePitch * 0.5;
-      for (let n = 0; n < totalNeedles; n++) {
-        const nx = padX + n * needlePitch;
-        instances.push({
-          x0: nx,
-          y0: cy,
-          x1: nx,
-          y1: cy,
-          r: dotColor[0],
-          g: dotColor[1],
-          b: dotColor[2],
-          a: dotColor[3],
-          halfWidth: 2.0,
-          kind: 2,
-        });
       }
     }
   }
@@ -1426,12 +1570,10 @@ export class WebGl2DFilamentRenderer {
       gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-      if (isWhite) {
-        gl.clearColor(0.96, 0.97, 0.99, 1.0);
-      } else {
-        const themeRgb = hexToNormalizedRgb(getActiveCanvasColorHex());
-        gl.clearColor(themeRgb.r, themeRgb.g, themeRgb.b, 1.0);
-      }
+      const themeRgb = hexToNormalizedRgb(
+        getActiveCanvasColorHex(isWhite ? '#F5F5F5' : '#222831')
+      );
+      gl.clearColor(themeRgb.r, themeRgb.g, themeRgb.b, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT);
 
       if (instanceCount > 0) {

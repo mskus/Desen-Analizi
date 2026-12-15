@@ -37,6 +37,7 @@ import {
   getDeletedPatternIds,
   sortPatternsBySaveTime,
   normalizePatternData,
+  updatePatternMetadataInCloud,
   PatternSyncUserContext,
 } from './services/patternSyncService';
 import {
@@ -227,6 +228,7 @@ export default function App() {
   const [modalMode, setModalMode] = useState<'export' | 'import' | null>(null);
   const [isSafetyModalOpen, setIsSafetyModalOpen] = useState<boolean>(false);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState<boolean>(false);
+  const [saveModalMode, setSaveModalMode] = useState<'save' | 'new'>('save');
   const [versionHistoryPattern, setVersionHistoryPattern] = useState<PatternData | null>(null);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [shareLoadedNotice, setShareLoadedNotice] = useState<string | null>(null);
@@ -944,7 +946,7 @@ export default function App() {
     [applySelectedPattern]
   );
 
-  const handleOpenSaveModal = () => {
+  const handleOpenSaveModal = (mode: 'save' | 'new' = 'save') => {
     if (isDemoActive || !userProfile?.permissions?.canSavePatterns) {
       showGuardToast(
         isDemoActive
@@ -953,8 +955,42 @@ export default function App() {
       );
       return;
     }
+    setSaveModalMode(mode);
     setIsSaveModalOpen(true);
   };
+
+  const handleUpdatePatternMetadata = useCallback(
+    (pattern: PatternData, updates: { isFavorite?: boolean; tags?: string[] }) => {
+      if (isDemoActive || !userProfile?.permissions?.canSavePatterns) {
+        showGuardToast('Demo modunda desen etiketleri veya favoriler buluta kaydedilemez.');
+        return;
+      }
+      const optimistic: PatternData = {
+        ...pattern,
+        ...(updates.isFavorite !== undefined ? { isFavorite: updates.isFavorite } : {}),
+        ...(updates.tags !== undefined ? { tags: updates.tags } : {}),
+      };
+      if (currentPatternRef.current.id === pattern.id) {
+        setCurrentPattern(optimistic);
+      }
+      setCustomPatterns((prev) =>
+        sortPatternsBySaveTime([optimistic, ...prev.filter((p) => p.id !== optimistic.id)])
+      );
+      updatePatternMetadataInCloud(pattern, updates, patternUserCtx)
+        .then((saved) => {
+          setCustomPatterns((prev) =>
+            sortPatternsBySaveTime([saved, ...prev.filter((p) => p.id !== saved.id)])
+          );
+          if (currentPatternRef.current.id === saved.id) {
+            setCurrentPattern((curr) => (curr.id === saved.id ? saved : curr));
+          }
+        })
+        .catch(() => {
+          showGuardToast('Desen etiketi/favorisi güncellenemedi.');
+        });
+    },
+    [isDemoActive, userProfile?.permissions?.canSavePatterns, patternUserCtx, showGuardToast]
+  );
 
   const handleSavePatternToLibrary = (newPattern: PatternData, versionNote?: string) => {
     if (isDemoActive || !userProfile?.permissions?.canSavePatterns) {
@@ -1352,7 +1388,8 @@ export default function App() {
         }}
         onOpenImport={() => setModalMode('import')}
         onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
-        onOpenSaveToLibrary={handleOpenSaveModal}
+        onOpenSaveToLibrary={() => handleOpenSaveModal('save')}
+        onOpenSaveAsNew={() => handleOpenSaveModal('new')}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         onToggleFullscreen={toggleAppFullscreen}
         isFullscreen={isFullscreen}
@@ -1466,9 +1503,10 @@ export default function App() {
               isSuperAdmin={isSuperAdmin}
               currentUserEmail={firebaseUser?.email || userProfile?.email || ''}
               onSelectPattern={handleSelectPattern}
-              onSaveCurrentToLibrary={handleOpenSaveModal}
+              onSaveCurrentToLibrary={() => handleOpenSaveModal('save')}
               onDeletePattern={handleDeleteCustomPattern}
               onOpenVersionHistory={(pat) => setVersionHistoryPattern(pat)}
+              onUpdatePatternMetadata={handleUpdatePatternMetadata}
             />
           )}
 
@@ -1603,6 +1641,7 @@ export default function App() {
           <SavePatternModal
             isOpen={isSaveModalOpen}
             onClose={() => setIsSaveModalOpen(false)}
+            mode={saveModalMode}
             currentPattern={currentPattern}
             allPatterns={allPatterns}
             currentUserUid={firebaseUser?.uid || ''}

@@ -46,7 +46,11 @@ import {
   SUPPORT_STATUS_LABELS,
   updateSupportTicketStatus,
 } from '../../services/supportService';
-import { logActivityEvent } from '../../services/loggingService';
+import {
+  AccessLogItem,
+  logActivityEvent,
+  subscribeToAccessLogs,
+} from '../../services/loggingService';
 import { AccessLogsTab } from '../AccessLogsTab';
 import { CadWorkspaceLayout, CadSidebarSection } from '../ui/StudioPrimitives';
 import {
@@ -69,6 +73,7 @@ import {
   Save,
   LifeBuoy,
   MessageSquare,
+  BarChart3,
 } from 'lucide-react';
 
 interface AdminConsoleTabProps {
@@ -78,7 +83,7 @@ interface AdminConsoleTabProps {
   onForceLogoutAll?: () => Promise<void>;
 }
 
-type AdminSection = 'users' | 'support' | 'gmail' | 'billing' | 'logs';
+type AdminSection = 'users' | 'stats' | 'support' | 'gmail' | 'billing' | 'logs';
 
 const ROLE_LABELS: Record<UserRole, string> = {
   super_admin: 'Süper Yönetici',
@@ -169,6 +174,11 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
   const [replyDraft, setReplyDraft] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
 
+  // Usage statistics & activity history feed
+  const [accessLogs, setAccessLogs] = useState<AccessLogItem[]>([]);
+  const [statsActivitySearch, setStatsActivitySearch] = useState('');
+  const [statsActivityTypeFilter, setStatsActivityTypeFilter] = useState<'all' | 'patterns' | 'auth' | 'admin'>('all');
+
   useEffect(() => {
     setCatalogDraft(pricingCatalog);
   }, [pricingCatalog]);
@@ -179,6 +189,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
     const unsubReqs = subscribeToSubscriptionRequests(setRequests);
     const unsubDemos = subscribeToDemoSessions(setDemoSessions);
     const unsubMails = subscribeToMailLogs(setMailLogs);
+    const unsubLogs = subscribeToAccessLogs(setAccessLogs, 200);
     const unsubSupport = isSuperAdminAccount
       ? subscribeToAllSupportTickets(setSupportTickets)
       : () => {};
@@ -188,6 +199,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
       unsubReqs();
       unsubDemos();
       unsubMails();
+      unsubLogs();
       unsubSupport();
     };
   }, [isSuperAdminAccount]);
@@ -489,6 +501,12 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                 label: 'Kullanıcılar & Yetki',
                 icon: Users,
                 count: users.length,
+              },
+              {
+                id: 'stats',
+                label: 'Kullanım & İstatistik',
+                icon: BarChart3,
+                count: accessLogs.length > 0 ? accessLogs.length : undefined,
               },
               {
                 id: 'support',
@@ -1092,6 +1110,280 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
           </div>
         </div>
       )}
+
+      {/* SECTION: USAGE STATISTICS & ACTIVITY HISTORY */}
+      {section === 'stats' && (() => {
+        const nowMs = Date.now();
+        const dayAgoMs = nowMs - 24 * 60 * 60 * 1000;
+        const activeUsersCount = users.filter((u) => u.status === 'active').length;
+        const activeDemoCount = demoSessions.filter((d) => d.expiresAtMs > nowMs).length;
+        const last24hLogs = accessLogs.filter(
+          (l) => new Date(l.timestamp).getTime() >= dayAgoMs
+        );
+
+        const planOrder: PlanTier[] = ['demo', 'atolye', 'pro', 'kurumsal'];
+        const planCounts: Record<PlanTier, number> = {
+          demo: users.filter((u) => u.plan === 'demo').length,
+          atolye: users.filter((u) => u.plan === 'atolye').length,
+          pro: users.filter((u) => u.plan === 'pro').length,
+          kurumsal: users.filter((u) => u.plan === 'kurumsal').length,
+        };
+
+        const roleCounts = (Object.keys(ROLE_LABELS) as UserRole[]).map((role) => ({
+          role,
+          label: ROLE_LABELS[role],
+          count: users.filter((u) => u.role === role).length,
+        }));
+
+        const actionCounts = {
+          patternSaved: accessLogs.filter((l) => l.type === 'pattern_saved').length,
+          patternOpened: accessLogs.filter((l) => l.type === 'pattern_opened').length,
+          patternExported: accessLogs.filter((l) => l.type === 'pattern_exported').length,
+          patternEdited: accessLogs.filter((l) => l.type === 'pattern_edited').length,
+          demoStarted: accessLogs.filter((l) => l.type === 'demo_started').length,
+          machineSaved: accessLogs.filter((l) => l.type === 'machine_saved').length,
+        };
+
+        const filteredActivities = accessLogs.filter((l) => {
+          if (
+            statsActivityTypeFilter === 'patterns' &&
+            !['pattern_saved', 'pattern_deleted', 'pattern_opened', 'pattern_edited', 'pattern_exported', 'pattern_imported'].includes(l.type)
+          ) {
+            return false;
+          }
+          if (
+            statsActivityTypeFilter === 'auth' &&
+            !['visit', 'login_success', 'login_failed', 'demo_started', 'demo_expired', 'manual_logout', 'account_registered'].includes(l.type)
+          ) {
+            return false;
+          }
+          if (
+            statsActivityTypeFilter === 'admin' &&
+            !['role_changed', 'subscription_approved', 'gmail_sent', 'forced_logout', 'machine_saved'].includes(l.type)
+          ) {
+            return false;
+          }
+          const q = statsActivitySearch.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            (l.actionTitle || '').toLowerCase().includes(q) ||
+            (l.details || '').toLowerCase().includes(q) ||
+            (l.patternTitle || '').toLowerCase().includes(q) ||
+            (l.tabName || '').toLowerCase().includes(q) ||
+            (l.location?.displayLocation || '').toLowerCase().includes(q)
+          );
+        });
+
+        return (
+          <div className="space-y-4">
+            {/* Top 4 KPI Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-4">
+                <div className="text-[#7C90AA]">Aktif / Toplam Hesap</div>
+                <div className="text-2xl font-mono font-bold text-[#E0FBFC] mt-1 tabular-nums">
+                  {activeUsersCount} / {users.length}
+                </div>
+                <div className="text-[11px] text-emerald-300 mt-1">
+                  %{users.length > 0 ? Math.round((activeUsersCount / users.length) * 100) : 0} aktif oran
+                </div>
+              </div>
+              <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-4">
+                <div className="text-[#7C90AA]">Demo Oturumları</div>
+                <div className="text-2xl font-mono font-bold text-[#EE6C4D] mt-1 tabular-nums">
+                  {activeDemoCount} aktif
+                </div>
+                <div className="text-[11px] text-[#A7B7CC] mt-1 tabular-nums">
+                  Toplam {demoSessions.length} demo başlatıldı
+                </div>
+              </div>
+              <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-4">
+                <div className="text-[#7C90AA]">Son 24 Saat Aktivite</div>
+                <div className="text-2xl font-mono font-bold text-[#98C1D9] mt-1 tabular-nums">
+                  {last24hLogs.length}
+                </div>
+                <div className="text-[11px] text-[#A7B7CC] mt-1 tabular-nums">
+                  Son {accessLogs.length} kayıt içinde
+                </div>
+              </div>
+              <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-4">
+                <div className="text-[#7C90AA]">Desen &amp; Dışa Aktarım</div>
+                <div className="text-2xl font-mono font-bold text-[#F1F5F9] mt-1 tabular-nums">
+                  {actionCounts.patternSaved + actionCounts.patternExported}
+                </div>
+                <div className="text-[11px] text-[#A7B7CC] mt-1 tabular-nums">
+                  {actionCounts.patternSaved} kayıt · {actionCounts.patternExported} çıktı
+                </div>
+              </div>
+            </div>
+
+            {/* Distributions Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+              <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 space-y-3">
+                <h3 className="text-sm font-bold text-[#F1F5F9]">Paket Dağılımı</h3>
+                <div className="space-y-2.5">
+                  {planOrder.map((pId) => {
+                    const count = planCounts[pId];
+                    const pct = users.length > 0 ? Math.round((count / users.length) * 100) : 0;
+                    return (
+                      <div key={pId} className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#CBD5E1] font-medium">{PLAN_LABELS[pId]}</span>
+                          <span className="font-mono text-[#E0FBFC] tabular-nums">
+                            {count} (%{pct})
+                          </span>
+                        </div>
+                        <div className="h-2 bg-[#151B26] rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-[#98C1D9] rounded-full"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 space-y-3">
+                <h3 className="text-sm font-bold text-[#F1F5F9]">Rol Dağılımı</h3>
+                <div className="space-y-2">
+                  {roleCounts.map((r) => (
+                    <div
+                      key={r.role}
+                      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#151B26] border border-[#253042]"
+                    >
+                      <span className="text-[#CBD5E1]">{r.label}</span>
+                      <span className="font-mono font-bold text-[#E0FBFC] tabular-nums">
+                        {r.count}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 space-y-3">
+                <h3 className="text-sm font-bold text-[#F1F5F9]">Modül İşlem Özeti</h3>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { label: 'Desen Kaydetme', val: actionCounts.patternSaved },
+                    { label: 'Desen Açma', val: actionCounts.patternOpened },
+                    { label: 'Desen Düzenleme', val: actionCounts.patternEdited },
+                    { label: 'PDF / Çıktı', val: actionCounts.patternExported },
+                    { label: 'Makine Profili', val: actionCounts.machineSaved },
+                    { label: 'Demo Başlatma', val: actionCounts.demoStarted },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="p-2.5 rounded-lg bg-[#151B26] border border-[#253042]"
+                    >
+                      <div className="text-[11px] text-[#7C90AA]">{item.label}</div>
+                      <div className="text-base font-mono font-bold text-[#F1F5F9] tabular-nums mt-0.5">
+                        {item.val}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Activity History Feed */}
+            <div className="bg-[#1D2432] border border-[#324056] rounded-xl overflow-hidden">
+              <div className="p-4 border-b border-[#253042] flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-[#F1F5F9]">
+                    Sistem Aktivite Geçmişi ({filteredActivities.length})
+                  </h3>
+                  <p className="text-[11px] text-[#7C90AA]">
+                    Desen, makine, demo ve yetki işlemlerinin zaman sıralı kaydı
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {(
+                    [
+                      ['all', 'Tümü'],
+                      ['patterns', 'Desenler'],
+                      ['auth', 'Giriş & Demo'],
+                      ['admin', 'Yönetim & Makine'],
+                    ] as const
+                  ).map(([tId, lbl]) => (
+                    <button
+                      key={tId}
+                      type="button"
+                      onClick={() => setStatsActivityTypeFilter(tId)}
+                      className={`px-2.5 py-1 rounded-md border font-semibold cursor-pointer transition-colors ${
+                        statsActivityTypeFilter === tId
+                          ? 'bg-[#3D5A80] border-[#98C1D9]/50 text-[#E0FBFC]'
+                          : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#7C90AA] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={statsActivitySearch}
+                      onChange={(e) => setStatsActivitySearch(e.target.value)}
+                      placeholder="İşlem, desen veya konum ara..."
+                      className="h-7.5 w-52 bg-[#151B26] border border-[#324056] rounded-lg pl-8 pr-2.5 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-[#151B26] border-b border-[#324056] text-[#A7B7CC]">
+                    <tr>
+                      <th className="py-2.5 px-3 font-semibold">Zaman</th>
+                      <th className="py-2.5 px-3 font-semibold">İşlem</th>
+                      <th className="py-2.5 px-3 font-semibold">Modül / Desen</th>
+                      <th className="py-2.5 px-3 font-semibold">Detay</th>
+                      <th className="py-2.5 px-3 font-semibold">Cihaz / Konum</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#253042]">
+                    {filteredActivities.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-[#7C90AA]">
+                          Eşleşen aktivite kaydı bulunmuyor.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredActivities.slice(0, 100).map((log) => (
+                        <tr key={log.id} className="hover:bg-[#293241]/45">
+                          <td className="py-2 px-3 font-mono text-[11px] text-[#98C1D9] whitespace-nowrap tabular-nums">
+                            {new Date(log.timestamp).toLocaleString('tr-TR')}
+                          </td>
+                          <td className="py-2 px-3 font-semibold text-[#F1F5F9]">
+                            {log.actionTitle || log.type}
+                          </td>
+                          <td className="py-2 px-3 text-[#E0FBFC]">
+                            {log.patternTitle ? (
+                              <span className="font-mono">{log.patternTitle}</span>
+                            ) : (
+                              <span className="text-[#7C90AA]">{log.tabName || '-'}</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-[#A7B7CC] max-w-xs truncate" title={log.details}>
+                            {log.details || '-'}
+                          </td>
+                          <td className="py-2 px-3 text-[11px] text-[#7C90AA] whitespace-nowrap">
+                            {log.device?.deviceModel || log.device?.os} · {log.location?.city || '-'}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* SECTION 2: SUPPORT TICKETS & SUPER ADMIN REPLIES */}
       {section === 'support' && (
@@ -1917,7 +2209,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                         </span>
                       </div>
                       <div className="text-[11px] text-[#A7B7CC] truncate">
-                        GPU: {ds.gpuRenderer || 'Standart'}
+                        Donanım: {ds.gpuRenderer || 'Standart'}
                       </div>
                       <div className="text-[10px] text-[#7C90AA] font-mono tabular-nums">
                         Başlangıç: {new Date(ds.startedAtMs).toLocaleString('tr-TR')}

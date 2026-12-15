@@ -24,6 +24,12 @@ import {
   ArrowRightLeft,
   ArrowUpDown,
   Activity,
+  Play,
+  Pause,
+  SkipBack,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
 } from 'lucide-react';
 
 const Gpu2DFabricViewport = lazy(() =>
@@ -120,6 +126,103 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
   const repeatX = Math.max(1, Math.min(4, simPrefs.repeatX || 1));
   const repeatY = Math.max(1, Math.min(4, simPrefs.repeatY || 2));
   const playbackSpeed = simPrefs.playbackSpeed || 1;
+
+  const totalBaseCourses = Math.max(1, pattern.rows.length);
+  const [isCoursePlaying, setIsCoursePlaying] = useState(false);
+
+  const clampedCourseLimit = useMemo(() => {
+    if (simPrefs.playbackCourseStep === null || simPrefs.playbackCourseStep === undefined) {
+      return null;
+    }
+    if (simPrefs.playbackCourseStep >= totalBaseCourses) return null;
+    return Math.max(1, Math.min(totalBaseCourses, Math.round(simPrefs.playbackCourseStep)));
+  }, [simPrefs.playbackCourseStep, totalBaseCourses]);
+
+  const effectivePattern = useMemo(() => {
+    if (clampedCourseLimit === null) return pattern;
+    return {
+      ...pattern,
+      rows: pattern.rows.slice(0, clampedCourseLimit),
+    };
+  }, [pattern, clampedCourseLimit]);
+
+  const effectiveRepeatY = clampedCourseLimit !== null ? 1 : repeatY;
+
+  useEffect(() => {
+    if (!isCoursePlaying) return;
+    const stepMs = Math.max(180, Math.round(650 / Math.max(0.25, playbackSpeed)));
+    const timer = window.setInterval(() => {
+      const current =
+        simPrefs.playbackCourseStep === null || simPrefs.playbackCourseStep === undefined
+          ? 0
+          : Math.max(0, Math.min(totalBaseCourses, Math.round(simPrefs.playbackCourseStep)));
+      const next = current >= totalBaseCourses ? 1 : current + 1;
+      onChangeSimPrefs({ playbackCourseStep: next });
+    }, stepMs);
+    return () => window.clearInterval(timer);
+  }, [
+    isCoursePlaying,
+    playbackSpeed,
+    simPrefs.playbackCourseStep,
+    totalBaseCourses,
+    onChangeSimPrefs,
+  ]);
+
+  const handleRewindCourses = () => {
+    setIsCoursePlaying(false);
+    onChangeSimPrefs({
+      playbackCourseStep: 1,
+      ...(engineMode === 'kinematics_3d' ? { kinematics3dPlaying: false } : {}),
+    });
+  };
+
+  const handleStepBackCourse = () => {
+    setIsCoursePlaying(false);
+    const current = clampedCourseLimit ?? totalBaseCourses;
+    onChangeSimPrefs({
+      playbackCourseStep: Math.max(1, current - 1),
+      ...(engineMode === 'kinematics_3d' ? { kinematics3dPlaying: false } : {}),
+    });
+  };
+
+  const handleToggleCoursePlay = () => {
+    const nextPlaying = !isCoursePlaying;
+    setIsCoursePlaying(nextPlaying);
+    if (nextPlaying) {
+      if (
+        simPrefs.playbackCourseStep === null ||
+        simPrefs.playbackCourseStep === undefined ||
+        simPrefs.playbackCourseStep >= totalBaseCourses
+      ) {
+        onChangeSimPrefs({
+          playbackCourseStep: 1,
+          ...(engineMode === 'kinematics_3d' ? { kinematics3dPlaying: true } : {}),
+        });
+      } else if (engineMode === 'kinematics_3d') {
+        onChangeSimPrefs({ kinematics3dPlaying: true });
+      }
+    } else if (engineMode === 'kinematics_3d') {
+      onChangeSimPrefs({ kinematics3dPlaying: false });
+    }
+  };
+
+  const handleStepForwardCourse = () => {
+    setIsCoursePlaying(false);
+    const current = clampedCourseLimit ?? 0;
+    const next = Math.min(totalBaseCourses, current + 1);
+    onChangeSimPrefs({
+      playbackCourseStep: next,
+      ...(engineMode === 'kinematics_3d' ? { kinematics3dPlaying: false } : {}),
+    });
+  };
+
+  const handleShowAllCourses = () => {
+    setIsCoursePlaying(false);
+    onChangeSimPrefs({
+      playbackCourseStep: null,
+      ...(engineMode === 'kinematics_3d' ? { kinematics3dPlaying: false } : {}),
+    });
+  };
 
   useEffect(() => {
     if (engineMode === 'standard_2d') {
@@ -256,11 +359,11 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
       <Suspense fallback={<GpuLoader />}>
         {engineMode === 'gpu_2d' && (
           <Gpu2DFabricViewport
-            pattern={pattern}
+            pattern={effectivePattern}
             visibleBars={visibleBars}
             onToggleBar={handleToggleGuideBarPassive}
             repeatX={repeatX}
-            repeatY={repeatY}
+            repeatY={effectiveRepeatY}
             onChangeRepeatX={(v) => onChangeSimPrefs({ repeatX: v })}
             onChangeRepeatY={(v) => onChangeSimPrefs({ repeatY: v })}
             simPrefs={simPrefs}
@@ -270,11 +373,11 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
         )}
         {engineMode === 'fabric_3d' && (
           <Fabric3DViewer
-            pattern={pattern}
+            pattern={effectivePattern}
             visibleBars={visibleBars}
             onToggleBar={handleToggleGuideBarPassive}
             repeatX={repeatX}
-            repeatY={repeatY}
+            repeatY={effectiveRepeatY}
             onChangeRepeatX={(v) => onChangeSimPrefs({ repeatX: v })}
             onChangeRepeatY={(v) => onChangeSimPrefs({ repeatY: v })}
             simPrefs={simPrefs}
@@ -294,6 +397,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
             simPrefs={simPrefs}
             onChangeSimPrefs={onChangeSimPrefs}
             onRegisterCanvasCapture={registerCanvasCapture}
+            externalCourseStep={clampedCourseLimit}
           />
         )}
       </Suspense>
@@ -432,6 +536,85 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* 2.5 Course-by-course Playback (Kurs Akışı) */}
+      <div className="p-3 space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-[#98C1D9]">Kurs Akışı</span>
+          <span className="font-mono text-[11px] text-[#E0FBFC] tabular-nums">
+            {clampedCourseLimit !== null
+              ? `K ${clampedCourseLimit} / ${totalBaseCourses}`
+              : `Tümü (${totalBaseCourses}K)`}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-5 gap-1">
+          <button
+            type="button"
+            onClick={handleRewindCourses}
+            title="İlk kursa sar (K1)"
+            className="h-8 rounded-lg bg-[#293241] border border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96] flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <SkipBack className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleStepBackCourse}
+            title="Önceki kurs (-1K)"
+            className="h-8 rounded-lg bg-[#293241] border border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96] flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleCoursePlay}
+            title={isCoursePlaying ? 'Durdur' : 'Kurs kurs oynat'}
+            className={`h-8 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+              isCoursePlaying
+                ? 'bg-[#EE6C4D] border-[#EE6C4D] text-white'
+                : 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC] hover:bg-[#4A6C96]'
+            }`}
+          >
+            {isCoursePlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={handleStepForwardCourse}
+            title="Sonraki kurs (+1K)"
+            className="h-8 rounded-lg bg-[#293241] border border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96] flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleShowAllCourses}
+            title="Tüm kursları göster"
+            className={`h-8 rounded-lg border flex items-center justify-center cursor-pointer transition-colors text-[10px] font-semibold ${
+              clampedCourseLimit === null && !isCoursePlaying
+                ? 'bg-[#3D5A80]/60 border-[#98C1D9]/50 text-[#E0FBFC]'
+                : 'bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
+            }`}
+          >
+            <RotateCcw className="w-3 h-3" />
+          </button>
+        </div>
+
+        <input
+          type="range"
+          min={1}
+          max={totalBaseCourses}
+          value={clampedCourseLimit ?? totalBaseCourses}
+          onChange={(e) => {
+            setIsCoursePlaying(false);
+            const val = Number(e.target.value);
+            onChangeSimPrefs({
+              playbackCourseStep: val >= totalBaseCourses ? null : val,
+            });
+          }}
+          aria-label="Kurs adımı"
+          className="w-full h-1.5 accent-[#98C1D9] cursor-pointer"
+        />
       </div>
 
       {/* 3. Unified Active Guide Bars List (Single-click = Edit, Double-click = Passive/Active) */}

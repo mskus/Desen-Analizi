@@ -7,6 +7,7 @@ import { loadPatternTableExtras, savePatternTableExtras } from '../utils/pattern
 interface SavePatternModalProps {
   isOpen: boolean;
   onClose: () => void;
+  mode?: 'save' | 'new';
   currentPattern: PatternData;
   allPatterns: PatternData[];
   currentUserUid?: string;
@@ -18,6 +19,7 @@ interface SavePatternModalProps {
 export const SavePatternModal: React.FC<SavePatternModalProps> = ({
   isOpen,
   onClose,
+  mode = 'save',
   currentPattern,
   allPatterns,
   currentUserUid,
@@ -33,31 +35,56 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
   const [difficulty, setDifficulty] = useState<PatternData['difficulty']>(
     currentPattern.difficulty || 'Orta'
   );
+  const [tagsText, setTagsText] = useState((currentPattern.tags || []).join(', '));
   const [versionNote, setVersionNote] = useState('');
   const [successMode, setSuccessMode] = useState<'new' | 'overwrite' | null>(null);
 
   useEffect(() => {
     if (isOpen) {
-      setTitle(currentPattern.title || '');
+      const baseTitle = currentPattern.title || '';
+      setTitle(
+        mode === 'new'
+          ? baseTitle.toLowerCase().includes('(kopya)')
+            ? baseTitle
+            : `${baseTitle} (Kopya)`
+          : baseTitle
+      );
       setCategory(currentPattern.category || 'Teknik');
       setDescription(currentPattern.description || '');
       setDifficulty(currentPattern.difficulty || 'Orta');
+      setTagsText((currentPattern.tags || []).join(', '));
       setVersionNote('');
       setSuccessMode(null);
     }
-  }, [isOpen, currentPattern]);
+  }, [isOpen, mode, currentPattern]);
 
   if (!isOpen) return null;
 
+  const isCreateNewMode = mode === 'new';
   const normalizedInputTitle = title.trim().toLocaleLowerCase('tr-TR');
-  const existingMatch = normalizedInputTitle
-    ? (allPatterns || []).find(
-        (p) => (p.title || '').trim().toLocaleLowerCase('tr-TR') === normalizedInputTitle
+
+  const isCurrentCustom = Boolean(
+    currentPattern.id &&
+      currentPattern.id !== 'default' &&
+      (allPatterns || []).some(
+        (p) => p.id === currentPattern.id && (Boolean(p.ownerUid) || p.id.startsWith('pat-'))
       )
-    : undefined;
+  );
+
+  const existingMatch = isCreateNewMode
+    ? undefined
+    : (isCurrentCustom
+        ? (allPatterns || []).find((p) => p.id === currentPattern.id)
+        : undefined) ||
+      (normalizedInputTitle
+        ? (allPatterns || []).find(
+            (p) => (p.title || '').trim().toLocaleLowerCase('tr-TR') === normalizedInputTitle
+          )
+        : undefined);
 
   const isEditingOtherOwner = Boolean(
-    isSuperAdmin &&
+    !isCreateNewMode &&
+      isSuperAdmin &&
       existingMatch?.ownerEmail &&
       currentUserEmail &&
       existingMatch.ownerEmail.toLowerCase() !== currentUserEmail.toLowerCase()
@@ -93,13 +120,25 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
     const thumbnail = generatePatternThumbnail(currentPattern);
 
     const resolvedOwnerUid =
-      isSuperAdmin && existingMatch?.ownerUid && existingMatch.ownerUid !== 'common_library'
+      !isCreateNewMode &&
+      isSuperAdmin &&
+      existingMatch?.ownerUid &&
+      existingMatch.ownerUid !== 'common_library'
         ? existingMatch.ownerUid
         : currentUserUid || currentPattern.ownerUid || 'local_user';
     const resolvedOwnerEmail =
-      isSuperAdmin && existingMatch?.ownerEmail
+      !isCreateNewMode && isSuperAdmin && existingMatch?.ownerEmail
         ? existingMatch.ownerEmail
         : currentUserEmail || currentPattern.ownerEmail;
+
+    const parsedTags = Array.from(
+      new Set(
+        tagsText
+          .split(',')
+          .map((t) => t.trim().slice(0, 32))
+          .filter(Boolean)
+      )
+    ).slice(0, 16);
 
     const cleanNote =
       versionNote.trim() ||
@@ -113,6 +152,8 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
       ...(resolvedOwnerEmail ? { ownerEmail: resolvedOwnerEmail } : {}),
       version: existingMatch ? existingMatch.version || 1 : 0,
       versionNote: cleanNote,
+      tags: parsedTags,
+      isFavorite: existingMatch ? Boolean(existingMatch.isFavorite) : false,
       thumbnail,
       title: title.trim(),
       category,
@@ -156,7 +197,7 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
           <div className="flex items-center gap-2">
             <Lock className="w-4 h-4 text-[#98C1D9] shrink-0" />
             <h3 className="font-display text-base font-bold text-white">
-              Deseni Hesabıma Kaydet
+              {isCreateNewMode ? 'Yeni Desen Olarak Kaydet' : 'Deseni Hesabıma Kaydet'}
             </h3>
             <span className="px-1.5 py-0.5 rounded bg-[#3D5A80]/60 border border-[#98C1D9]/40 font-mono text-[10px] font-bold text-[#E0FBFC]">
               v{nextVersionNumber}
@@ -173,7 +214,9 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
         </div>
 
         <p className="text-xs text-[#A7B7CC] leading-relaxed">
-          Bu desen yalnızca sizin hesabınıza özel olarak bulutta saklanır ve her kayıtta otomatik sürüm geçmişi (v1, v2...) oluşturulur.
+          {isCreateNewMode
+            ? 'Aktif desen mevcut kaydın üzerine yazılmadan kütüphaneye bağımsız yeni bir desen (v1) olarak eklenecektir.'
+            : 'Bu desen yalnızca sizin hesabınıza özel olarak bulutta saklanır ve her kayıtta otomatik sürüm geçmişi (v1, v2...) oluşturulur.'}
         </p>
 
         {isEditingOtherOwner && existingMatch?.ownerEmail && (
@@ -210,7 +253,7 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
               <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-950/50 border border-amber-600/60 text-amber-200 text-xs">
                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <span>
-                  Aynı isimde desen mevcut — kaydedildiğinde <strong>v{nextVersionNumber}</strong> olarak güncellenecek ve önceki sürüm geçmişte korunacaktır.
+                  Mevcut desen güncelleniyor — kaydedildiğinde <strong>v{nextVersionNumber}</strong> olarak kaydedilecek ve önceki sürüm geçmişte korunacaktır.
                 </span>
               </div>
             )}
@@ -261,6 +304,19 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
                 onChange={(e) => setDescription(e.target.value)}
                 className="w-full h-10 bg-[#151B26] border border-[#3B4C66] rounded-lg px-3 text-xs text-white placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
                 placeholder="Desen hakkında teknik not..."
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#E2ECF5] mb-1.5">
+                Etiketler (Virgülle Ayırın)
+              </label>
+              <input
+                type="text"
+                value={tagsText}
+                onChange={(e) => setTagsText(e.target.value)}
+                className="w-full h-9 bg-[#151B26] border border-[#3B4C66] rounded-lg px-3 text-xs text-white placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
+                placeholder="Örn: bukle, e22, otomotiv, 6-tarak"
               />
             </div>
 

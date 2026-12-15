@@ -5,10 +5,17 @@ import {
   GuideBarId,
   ActiveTab,
   SimulationWorkspacePrefs,
+  CanvasBackdropStyle,
 } from '../types';
 import { NumericInput } from './common/NumericInput';
 import { CadWorkspaceLayout, CadSidebarSection } from './ui/StudioPrimitives';
 import { WebGl2DFilamentRenderer } from './gpu/webgpu2dRenderer';
+import {
+  CANVAS_BACKDROP_OPTIONS,
+  CANVAS_STEP_INTERVAL_OPTIONS,
+  drawCanvasBackdrop,
+} from '../utils/canvasBackdrop';
+import { getActiveCanvasColorHex, isActiveThemeLight } from '../utils/themePalettes';
 import {
   Plus,
   Minus,
@@ -21,8 +28,6 @@ import {
   ClipboardPaste,
   ShieldCheck,
   Check,
-  Maximize2,
-  Minimize2,
   Dices,
   GripVertical,
   Eye,
@@ -31,7 +36,6 @@ import {
   FlipVertical,
   CopyPlus,
   Hand,
-  Cpu,
 } from 'lucide-react';
 import { calculateGuideBarMetrics, GuideBarCalcBadge } from '../utils/fabricCalculator';
 import { ALL_GB_IDS } from '../utils/patternTableCalc';
@@ -89,6 +93,20 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
   const previewGpuRendererRef = useRef<WebGl2DFilamentRenderer | null>(null);
   const previewGpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [previewGpuReady, setPreviewGpuReady] = useState(false);
+  const [themeVersion, setThemeVersion] = useState(0);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const obs = new MutationObserver(() => setThemeVersion((v) => v + 1));
+    obs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-wk-theme', 'data-wk-mode'],
+    });
+    return () => obs.disconnect();
+  }, []);
+
+  const backdropStyle: CanvasBackdropStyle = simPrefs?.canvasBackdropStyle || 'dots_grid';
+  const stepInterval: 1 | 2 | 4 | 8 = simPrefs?.canvasStepInterval || 1;
 
   const toggleFullscreen = (ref: React.RefObject<HTMLDivElement | null>, isTable = false) => {
     if (onToggleFullscreen) {
@@ -184,6 +202,9 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
 
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [copiedRow, setCopiedRow] = useState<PatternRow | null>(null);
+  const [copiedBatchRows, setCopiedBatchRows] = useState<PatternRow[]>([]);
+  const [selectedRowIndices, setSelectedRowIndices] = useState<number[]>([]);
+  const [lastSelectedRowIdx, setLastSelectedRowIdx] = useState<number | null>(null);
   const [draggedRowIndex, setDraggedRowIndex] = useState<number | null>(null);
 
   const [internalPreviewRepeatX, setInternalPreviewRepeatX] = useState<number>(
@@ -533,10 +554,24 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    ctx.fillStyle = '#080d1a';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const { isLight } = drawCanvasBackdrop({
+      ctx,
+      width: canvas.width,
+      height: canvas.height,
+      style: backdropStyle,
+      stepInterval,
+      originX: startX,
+      originY: startY,
+      colStepPx: needlePitch,
+      rowStepPx: coursePitch,
+      cols: needleCols,
+      rows: rows.length,
+    });
 
     const currentDrag = draggingRef.current || draggingNode;
+    const labelColor = isLight ? '#475569' : '#94a3b8';
+    const subtleCourseStroke = isLight ? 'rgba(51, 65, 85, 0.10)' : 'rgba(148, 163, 184, 0.08)';
+    const dotFill = isLight ? 'rgba(51, 65, 85, 0.30)' : 'rgba(148, 163, 184, 0.25)';
 
     ctx.font = 'bold 11px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
@@ -547,29 +582,33 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
         (currentDrag && currentDrag.currentNeedle === n) ||
         (hoverInfo && hoverInfo.needle === n);
 
-      ctx.fillStyle = isHovered ? '#38bdf8' : '#94a3b8';
+      ctx.fillStyle = isHovered ? (isLight ? '#0284c7' : '#38bdf8') : labelColor;
       ctx.fillText(`İ${n}`, nx, startY - 18);
 
-      ctx.strokeStyle = isHovered ? '#0284c7' : '#1e293b';
-      ctx.lineWidth = isHovered ? 1.5 : 1;
-      ctx.beginPath();
-      ctx.moveTo(nx, startY - 8);
-      ctx.lineTo(nx, startY + rows.length * coursePitch + 8);
-      ctx.stroke();
+      if (isHovered) {
+        ctx.strokeStyle = isLight ? 'rgba(2, 132, 199, 0.55)' : 'rgba(56, 189, 248, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(nx, startY - 8);
+        ctx.lineTo(nx, startY + rows.length * coursePitch + 8);
+        ctx.stroke();
+      }
     }
 
     for (let c = 0; c <= rows.length; c++) {
       const cy = startY + c * coursePitch;
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(startX - 10, cy);
-      ctx.lineTo(startX + (needleCols - 1) * needlePitch + 10, cy);
-      ctx.stroke();
+      if (backdropStyle !== 'clean_solid') {
+        ctx.strokeStyle = subtleCourseStroke;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(startX - 10, cy);
+        ctx.lineTo(startX + (needleCols - 1) * needlePitch + 10, cy);
+        ctx.stroke();
+      }
 
       // Draw Course labels on both left and right for visual symmetry
       if (c < rows.length) {
-        ctx.fillStyle = '#94a3b8';
+        ctx.fillStyle = labelColor;
         ctx.font = 'bold 10px "JetBrains Mono", monospace';
         ctx.textAlign = 'right';
         ctx.fillText(`K${c + 1}`, startX - 12, cy + coursePitch / 2 + 4);
@@ -582,17 +621,20 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
       }
     }
 
-    ctx.fillStyle = '#334155';
-    ctx.beginPath();
-    for (let c = 0; c < rows.length; c++) {
-      const cy = startY + c * coursePitch + coursePitch / 2;
-      for (let n = 0; n < needleCols; n++) {
-        const nx = startX + n * needlePitch;
-        ctx.moveTo(nx + 2.5, cy);
-        ctx.arc(nx, cy, 2.5, 0, Math.PI * 2);
+    if (backdropStyle !== 'clean_solid') {
+      ctx.fillStyle = dotFill;
+      ctx.beginPath();
+      for (let c = 0; c < rows.length; c++) {
+        const cy = startY + c * coursePitch + coursePitch / 2;
+        for (let n = 0; n < needleCols; n++) {
+          if (n % stepInterval !== 0) continue;
+          const nx = startX + n * needlePitch;
+          ctx.moveTo(nx + 2.2, cy);
+          ctx.arc(nx, cy, 2.2, 0, Math.PI * 2);
+        }
       }
+      ctx.fill();
     }
-    ctx.fill();
 
     activeBars.forEach((gbId) => {
       const gb = pattern.guideBars[gbId];
@@ -616,7 +658,6 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
         const py = startY + rIdx * coursePitch + coursePitch / 2;
         const prevX = startX + prevVal * needlePitch;
         const prevY = startY + (rIdx - 1) * coursePitch + coursePitch / 2;
-        const cpY = (prevY + py) / 2;
 
         const isSkipped = row.skips?.[gbId] ?? false;
 
@@ -631,7 +672,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
         ctx.restore();
       }
 
-      // 2. Draw Nodes / Circles (with clean white border & specular highlight dot)
+      // 2. Draw Nodes / Circles (with clean border & specular highlight dot)
       rows.forEach((row, rIdx) => {
         let needleVal = row[gbId] || 0;
         const isDraggingThis = currentDrag && currentDrag.courseIdx === rIdx && currentDrag.gbId === gbId;
@@ -650,7 +691,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
         ctx.fillStyle = gb.color;
         ctx.fill();
 
-        ctx.strokeStyle = isDraggingThis ? '#38bdf8' : '#ffffff';
+        ctx.strokeStyle = isDraggingThis ? '#38bdf8' : isLight ? '#0f172a' : '#ffffff';
         ctx.lineWidth = isDraggingThis ? 2.5 : 1.2;
         ctx.stroke();
 
@@ -674,6 +715,9 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     startY,
     hoverInfo,
     pattern.guideBars,
+    backdropStyle,
+    stepInterval,
+    themeVersion,
   ]);
 
   // Mini Floating Preview Window: Full-Pattern Auto-Fit GPU Fabric Surface Simulation
@@ -719,7 +763,9 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
         coursePitch: Math.max(2, pitchYPrev),
         showNeedleDots: false,
         showPoreMesh: false,
-        paperTheme: 'dark',
+        paperTheme: isActiveThemeLight() ? 'white' : 'dark',
+        canvasBackdropStyle: backdropStyle,
+        canvasStepInterval: stepInterval,
       });
       if (res.rendered) return;
     }
@@ -730,7 +776,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     if (!ctx) return;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#070b14';
+    ctx.fillStyle = getActiveCanvasColorHex();
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     if (rows.length === 0 || activeBars.length === 0) return;
@@ -792,7 +838,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
 
     // Subtle vertical needle wale guides across full fitted span
     const waleStep = Math.max(1, Math.ceil(spanX / 24));
-    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    ctx.strokeStyle = isActiveThemeLight() ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.05)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let n = Math.ceil(minXNeedle); n <= Math.floor(maxXNeedle); n += waleStep) {
@@ -874,6 +920,9 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     previewGpuReady,
     previewWindow.width,
     previewWindow.height,
+    backdropStyle,
+    stepInterval,
+    themeVersion,
   ]);
 
   const drawLiveFabricCanvas = useCallback(() => {
@@ -885,10 +934,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    const bg = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    bg.addColorStop(0, '#0a0f1e');
-    bg.addColorStop(1, '#05070d');
-    ctx.fillStyle = bg;
+    ctx.fillStyle = getActiveCanvasColorHex();
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     if (rows.length === 0 || activeBars.length === 0) return;
@@ -995,7 +1041,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
       ctx.stroke();
       ctx.restore();
     });
-  }, [rows, activeBars, draggingNode, showLiveFabricCard, needleCols, pattern.guideBars, pattern.safety?.maxAllowedNeedleNumber]);
+  }, [rows, activeBars, draggingNode, showLiveFabricCard, needleCols, pattern.guideBars, pattern.safety?.maxAllowedNeedleNumber, themeVersion]);
 
   useEffect(() => {
     const animId = requestAnimationFrame(() => {
@@ -1327,6 +1373,116 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     });
     onChangeRows(updated);
     showMsg(`${mirrorGbId} tarağı zincir kodu dikey aynalandı.`);
+  };
+
+  // Multi-row selection & batch editing helpers
+  const validSelectedIndices = useMemo(
+    () => selectedRowIndices.filter((idx) => idx >= 0 && idx < rows.length).sort((a, b) => a - b),
+    [selectedRowIndices, rows.length]
+  );
+
+  const toggleRowSelection = (idx: number, shiftKey: boolean) => {
+    if (shiftKey && lastSelectedRowIdx !== null) {
+      const start = Math.min(lastSelectedRowIdx, idx);
+      const end = Math.max(lastSelectedRowIdx, idx);
+      const range: number[] = [];
+      for (let i = start; i <= end; i++) range.push(i);
+      setSelectedRowIndices((prev) => Array.from(new Set([...prev, ...range])));
+    } else {
+      setSelectedRowIndices((prev) =>
+        prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
+      );
+    }
+    setLastSelectedRowIdx(idx);
+  };
+
+  const toggleSelectAllRows = () => {
+    if (validSelectedIndices.length === rows.length) {
+      setSelectedRowIndices([]);
+    } else {
+      setSelectedRowIndices(rows.map((_, i) => i));
+    }
+  };
+
+  const handleBatchShiftSelected = (delta: number) => {
+    if (validSelectedIndices.length === 0) return;
+    const selSet = new Set(validSelectedIndices);
+    const updated = rows.map((r, idx) => {
+      if (!selSet.has(idx)) return r;
+      const cur = r[activeGbId] ?? 0;
+      return {
+        ...r,
+        [activeGbId]: Math.max(0, Math.min(needleCols - 1, cur + delta)),
+      };
+    });
+    onChangeRows(updated);
+    showMsg(`${validSelectedIndices.length} satır ${activeGbId} için ${delta > 0 ? `+${delta}` : delta} kaydırıldı.`);
+  };
+
+  const handleBatchToggleSkipSelected = () => {
+    if (validSelectedIndices.length === 0) return;
+    const selSet = new Set(validSelectedIndices);
+    const allSkipped = validSelectedIndices.every((idx) => Boolean(rows[idx]?.skips?.[activeGbId]));
+    const nextSkipState = !allSkipped;
+    const updated = rows.map((r, idx) => {
+      if (!selSet.has(idx)) return r;
+      return {
+        ...r,
+        skips: {
+          ...(r.skips || {}),
+          [activeGbId]: nextSkipState,
+        },
+      };
+    });
+    onChangeRows(updated);
+    showMsg(
+      `${validSelectedIndices.length} satırda ${activeGbId} atlama ${nextSkipState ? 'açıldı' : 'kapatıldı'}.`
+    );
+  };
+
+  const handleBatchCopySelected = () => {
+    if (validSelectedIndices.length === 0) return;
+    const copied = validSelectedIndices.map((idx) => ({
+      ...rows[idx],
+      skips: rows[idx].skips ? { ...rows[idx].skips } : undefined,
+    }));
+    setCopiedBatchRows(copied);
+    showMsg(`${copied.length} satır panoya kopyalandı.`);
+  };
+
+  const handleBatchPasteRows = () => {
+    if (copiedBatchRows.length === 0) return;
+    const insertAt =
+      validSelectedIndices.length > 0
+        ? validSelectedIndices[validSelectedIndices.length - 1] + 1
+        : rows.length;
+    const cloned = copiedBatchRows.map((r, k) => ({
+      ...r,
+      skips: r.skips ? { ...r.skips } : undefined,
+      id: `bp-${Date.now()}-${k}-${Math.random().toString(36).slice(2, 6)}`,
+    }));
+    const updated = [...rows.slice(0, insertAt), ...cloned, ...rows.slice(insertAt)].map((r, i) => ({
+      ...r,
+      courseIndex: i + 1,
+      stepIndex: i + 1,
+    }));
+    onChangeRows(updated);
+    showMsg(`${cloned.length} satır K${insertAt + 1} konumundan yapıştırıldı.`);
+  };
+
+  const handleBatchDeleteSelected = () => {
+    if (validSelectedIndices.length === 0) return;
+    if (validSelectedIndices.length >= rows.length) {
+      showMsg('En az 1 kurs satırı kalmalıdır.');
+      return;
+    }
+    const selSet = new Set(validSelectedIndices);
+    const updated = rows
+      .filter((_, idx) => !selSet.has(idx))
+      .map((r, i) => ({ ...r, courseIndex: i + 1, stepIndex: i + 1 }));
+    onChangeRows(updated);
+    setSelectedRowIndices([]);
+    showMsg(`${selSet.size} satır silindi.`);
   };
 
   const toggleCellSkip = (rowIndex: number, gbId: GuideBarId) => {
@@ -1676,6 +1832,47 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               <MoveVertical className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {/* Canvas Backdrop & Step Interval */}
+          <div className="space-y-1.5 pt-1 border-t border-[#253042]">
+            <label className="block text-[11px] font-medium text-[#A7B7CC]">
+              Tuval Zemini
+              <select
+                value={backdropStyle}
+                onChange={(e) =>
+                  onChangeSimPrefs?.({ canvasBackdropStyle: e.target.value as CanvasBackdropStyle })
+                }
+                className="mt-1 w-full bg-[#151B26] border border-[#324056] rounded-lg px-2 py-1.5 text-xs text-[#F1F5F9] font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer"
+              >
+                {CANVAS_BACKDROP_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="flex items-center justify-between gap-1 bg-[#151B26] px-2 py-1 rounded-lg border border-[#324056]">
+              <span className="text-[11px] font-medium text-[#A7B7CC]">Adım</span>
+              <div className="flex items-center gap-0.5">
+                {CANVAS_STEP_INTERVAL_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onChangeSimPrefs?.({ canvasStepInterval: opt.value })}
+                    title={opt.label}
+                    className={`min-w-[24px] h-6 px-1.5 rounded text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
+                      stepInterval === opt.value
+                        ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                        : 'text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
+                    }`}
+                  >
+                    {opt.value}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
       </CadSidebarSection>
 
@@ -1802,7 +1999,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
           </div>
         )}
 
-        {/* SECTION 1: LIVE DRAG-AND-DROP POINT PAPER CANVAS */}
+        {/* SECTION 1: SEAMLESS LIVE DRAG-AND-DROP POINT PAPER CANVAS */}
         <section
           ref={canvasCardRef}
           onPointerLeave={() => {
@@ -1810,7 +2007,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             draggingRef.current = null;
             setDraggingNode(null);
           }}
-          className="bg-[#1D2432] border border-[#324056] rounded-xl relative overflow-hidden"
+          className="bg-transparent relative overflow-hidden"
         >
           {isNavMode && (
             <div className="px-3 py-1.5 bg-[#EE6C4D]/15 border-b border-[#EE6C4D]/40 text-xs font-medium text-[#FDE8E2] flex items-center justify-between gap-2">
@@ -1828,7 +2025,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             </div>
           )}
 
-          {/* Canvas Viewport */}
+          {/* Canvas Viewport — blends directly into active simulation backdrop */}
           <div
             ref={containerRef}
             onTouchStart={handleTouchStart}
@@ -1842,7 +2039,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                 setZoom((z) => Math.max(0.35, Math.min(2.2, Math.round((z + delta) * 100) / 100)));
               }
             }}
-            className={`p-1 bg-[#10151F] flex justify-center select-none touch-pan-x touch-pan-y ${
+            className={`p-1 bg-transparent flex justify-center select-none touch-pan-x touch-pan-y ${
               isNavMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
             } ${
               isFullscreen || isCanvasFullscreen
@@ -1873,7 +2070,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                   onPointerUp={handlePointerUp}
                   onPointerCancel={handlePointerUp}
                   onDoubleClick={handleDoubleClickCanvas}
-                  className={`rounded border border-[#253042] bg-[#0b101b] block ${
+                  className={`bg-transparent block ${
                     isNavMode ? 'touch-pan-x touch-pan-y cursor-grab' : 'touch-none cursor-pointer'
                   }`}
                 />
@@ -1926,7 +2123,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               >
                 <span className="flex items-center gap-1 shrink-0">
                   <GripVertical className="w-3.5 h-3.5 text-[#7C90AA] shrink-0" />
-                  <Cpu className="w-3 h-3 text-[#98C1D9] shrink-0" />
+                  <Eye className="w-3 h-3 text-[#98C1D9] shrink-0" />
                   <span>Canlı Önizleme</span>
                 </span>
 
@@ -1971,7 +2168,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                 </button>
               </div>
 
-              <div className="relative flex-1 w-full overflow-hidden flex items-center justify-center my-1 bg-[#10151F] rounded border border-[#253042]">
+              <div className="relative flex-1 w-full overflow-hidden flex items-center justify-center my-1 bg-transparent rounded border border-[#253042]">
                 <canvas
                   ref={previewGpuCanvasRef}
                   style={{
@@ -2010,20 +2207,104 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
           ref={tableCardRef}
           className="bg-[#1D2432] border border-[#324056] rounded-xl p-2 space-y-2"
         >
-          <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs">
-            <span className="font-bold text-[#F1F5F9] font-mono tabular-nums">
-              Desen Zinciri ({rows.length} Kurs)
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-[#F1F5F9] font-mono tabular-nums">
+                Desen Zinciri ({rows.length} Kurs)
+              </span>
+              {validSelectedIndices.length > 0 && (
+                <span className="text-[11px] font-semibold text-[#E0FBFC] bg-[#3D5A80]/60 px-2 py-0.5 rounded tabular-nums">
+                  {validSelectedIndices.length} satır seçili
+                </span>
+              )}
+            </div>
             <span className="text-[11px] text-[#7C90AA]">
-              Satırları sürükleyerek sıralayabilirsiniz
+              Çoklu seçim için kutuları veya Shift+Tık kullanın · Sürükle-bırak sıralama aktif
             </span>
           </div>
+
+          {(validSelectedIndices.length > 0 || copiedBatchRows.length > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 py-2 text-xs">
+              {validSelectedIndices.length > 0 && (
+                <>
+                  <span className="text-[11px] font-semibold text-[#98C1D9] mr-1">
+                    {activeGbId} Toplu:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleBatchShiftSelected(-1)}
+                    className="h-7 px-2 rounded bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] font-mono font-semibold cursor-pointer"
+                  >
+                    -1 İğne
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBatchShiftSelected(1)}
+                    className="h-7 px-2 rounded bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] font-mono font-semibold cursor-pointer"
+                  >
+                    +1 İğne
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBatchToggleSkipSelected}
+                    className="h-7 px-2 rounded bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-amber-300 font-semibold cursor-pointer"
+                  >
+                    Atla Aç/Kapa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBatchCopySelected}
+                    className="h-7 px-2.5 rounded bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>Kopyala</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBatchDeleteSelected}
+                    disabled={validSelectedIndices.length >= rows.length}
+                    className="h-7 px-2.5 rounded bg-rose-950/60 hover:bg-rose-900/70 border border-rose-700/70 text-rose-200 disabled:opacity-40 font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Sil</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRowIndices([])}
+                    className="h-7 px-2 rounded text-[#A7B7CC] hover:text-white cursor-pointer"
+                  >
+                    Seçimi Temizle
+                  </button>
+                </>
+              )}
+
+              {copiedBatchRows.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleBatchPasteRows}
+                  className="h-7 px-2.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold flex items-center gap-1 cursor-pointer ml-auto"
+                >
+                  <ClipboardPaste className="w-3 h-3" />
+                  <span>{copiedBatchRows.length} Satır Yapıştır</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {/* High-Density Formal Data Grid */}
           <div className="overflow-x-auto max-h-[420px] rounded-lg border border-[#324056] bg-[#10151F]">
           <table className="w-full text-left text-xs font-mono border-collapse tabular-nums">
             <thead className="bg-[#1D2432] sticky top-0 z-10 border-b border-[#324056]">
               <tr>
+                <th className="py-2 px-1.5 text-center w-8 border-r border-[#253042]">
+                  <input
+                    type="checkbox"
+                    checked={rows.length > 0 && validSelectedIndices.length === rows.length}
+                    onChange={toggleSelectAllRows}
+                    title="Tüm Satırları Seç / Bırak"
+                    className="w-3.5 h-3.5 rounded accent-[#98C1D9] cursor-pointer"
+                  />
+                </th>
                 <th className="py-2 px-2 text-[#A7B7CC] text-center w-12 sm:w-16 border-r border-[#253042] font-semibold">
                   Kurs
                 </th>
@@ -2063,7 +2344,9 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#253042]">
-              {rows.map((row, rIdx) => (
+              {rows.map((row, rIdx) => {
+                const isRowSelected = validSelectedIndices.includes(rIdx);
+                return (
                 <tr
                   key={row.id || rIdx}
                   draggable
@@ -2082,9 +2365,25 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                     setDraggedRowIndex(null);
                   }}
                   className={`hover:bg-[#1D2432]/70 transition-colors select-none ${
+                    isRowSelected ? 'bg-[#3D5A80]/20' : ''
+                  } ${
                     draggedRowIndex === rIdx ? 'opacity-40 bg-[#3D5A80]/30' : ''
                   }`}
                 >
+                  <td className="py-1 px-1.5 text-center border-r border-[#253042] bg-[#151B26]/60">
+                    <input
+                      type="checkbox"
+                      checked={isRowSelected}
+                      onChange={(e) =>
+                        toggleRowSelection(
+                          rIdx,
+                          Boolean((e.nativeEvent as MouseEvent | undefined)?.shiftKey)
+                        )
+                      }
+                      aria-label={`K${row.courseIndex} seç`}
+                      className="w-3.5 h-3.5 rounded accent-[#98C1D9] cursor-pointer"
+                    />
+                  </td>
                   <td
                     className="py-1 px-1.5 text-center font-bold text-[#F1F5F9] border-r border-[#253042] bg-[#151B26]/80 cursor-grab active:cursor-grabbing"
                     title="Sürükle"
@@ -2185,7 +2484,8 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
           </div>

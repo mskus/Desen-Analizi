@@ -2,12 +2,14 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   ActiveTab,
+  CanvasBackdropStyle,
   Fabric3DCameraPreset,
   Fabric3DRenderStyle,
   GuideBarId,
   Kinematics3DCameraPreset,
   MachineWorkspacePrefs,
   PatternData,
+  SavedGuideBarProfile,
   SimulationWorkspacePrefs,
   UserWorkspaceState,
 } from '../types';
@@ -77,6 +79,9 @@ export const DEFAULT_SIMULATION_PREFS: SimulationWorkspacePrefs = {
   editorZoom: 1,
   editorPreviewRepeatX: 1,
   editorPreviewRepeatY: 1,
+  canvasBackdropStyle: 'dots_grid',
+  canvasStepInterval: 1,
+  playbackCourseStep: null,
 };
 
 export const DEFAULT_MACHINE_PREFS: MachineWorkspacePrefs = {
@@ -90,6 +95,7 @@ export const DEFAULT_MACHINE_PREFS: MachineWorkspacePrefs = {
   preventCourseOverlap: true,
   overlapMargin: 0,
   saveMachineName: '',
+  savedGuideBarProfiles: [],
 };
 
 export function createDefaultWorkspaceState(
@@ -144,6 +150,13 @@ const VALID_GB_IDS: GuideBarId[] = ['GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6'];
 const VALID_3D_STYLES: Fabric3DRenderStyle[] = ['realistic', 'topology', 'wireframe'];
 const VALID_3D_PRESETS: Fabric3DCameraPreset[] = ['front', 'back', 'iso', 'side', 'macro'];
 const VALID_KIN_PRESETS: Kinematics3DCameraPreset[] = ['front', 'knitting', 'section', 'macro', 'top'];
+const VALID_BACKDROP_STYLES: CanvasBackdropStyle[] = [
+  'dots_grid',
+  'fine_millimeter',
+  'dots_only',
+  'needle_columns',
+  'clean_solid',
+];
 
 function clampNum(v: unknown, min: number, max: number, fallback: number): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
@@ -293,6 +306,20 @@ export function mergeWithWorkspaceDefaults(
       editorZoom: clampNum(simRaw.editorZoom, 0.25, 3, base.simulation.editorZoom),
       editorPreviewRepeatX: clampScale(simRaw.editorPreviewRepeatX, base.simulation.editorPreviewRepeatX),
       editorPreviewRepeatY: clampScale(simRaw.editorPreviewRepeatY, base.simulation.editorPreviewRepeatY),
+      canvasBackdropStyle:
+        simRaw.canvasBackdropStyle && VALID_BACKDROP_STYLES.includes(simRaw.canvasBackdropStyle)
+          ? simRaw.canvasBackdropStyle
+          : base.simulation.canvasBackdropStyle,
+      canvasStepInterval:
+        simRaw.canvasStepInterval === 2 || simRaw.canvasStepInterval === 4 || simRaw.canvasStepInterval === 8
+          ? simRaw.canvasStepInterval
+          : 1,
+      playbackCourseStep:
+        typeof simRaw.playbackCourseStep === 'number' &&
+        Number.isFinite(simRaw.playbackCourseStep) &&
+        simRaw.playbackCourseStep >= 1
+          ? Math.round(simRaw.playbackCourseStep)
+          : null,
     },
     machinePrefs: {
       subTab:
@@ -333,6 +360,14 @@ export function mergeWithWorkspaceDefaults(
         typeof machineRaw.saveMachineName === 'string'
           ? machineRaw.saveMachineName.slice(0, 120)
           : '',
+      savedGuideBarProfiles: Array.isArray(machineRaw.savedGuideBarProfiles)
+        ? (machineRaw.savedGuideBarProfiles
+            .filter(
+              (prof): prof is SavedGuideBarProfile =>
+                Boolean(prof && typeof prof === 'object' && prof.id && prof.name && prof.guideBars)
+            )
+            .slice(0, 30) as SavedGuideBarProfile[])
+        : [],
     },
     ...(raw.uiTheme ? { uiTheme: normalizeThemeId(raw.uiTheme) } : {}),
     ...(raw.uiScale ? { uiScale: normalizeUiScale(raw.uiScale) } : {}),

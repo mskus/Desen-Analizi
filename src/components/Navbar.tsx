@@ -43,6 +43,7 @@ interface NavbarProps {
   onOpenImport: () => void;
   onOpenSafetySettings: () => void;
   onOpenSaveToLibrary: () => void;
+  onOpenSaveAsNew?: () => void;
   onOpenCommandPalette?: () => void;
   onToggleFullscreen?: () => void;
   isFullscreen?: boolean;
@@ -78,7 +79,7 @@ export const CAD_MODULE_TABS: CadNavTabDef[] = [
   { id: 'table', label: 'Desen Tablosu', shortLabel: 'Tablo', icon: Table2 },
 ];
 
-type CadTopMenuId = 'file' | 'view' | 'tools' | 'account' | null;
+type CadTopMenuId = 'file' | 'view' | 'account' | null;
 
 export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
@@ -90,6 +91,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenImport,
   onOpenSafetySettings,
   onOpenSaveToLibrary,
+  onOpenSaveAsNew,
   onOpenCommandPalette,
   onToggleFullscreen,
   isFullscreen = false,
@@ -236,8 +238,21 @@ export const Navbar: React.FC<NavbarProps> = ({
                       className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
                     >
                       <BookmarkPlus className="w-3.5 h-3.5 text-[#98C1D9]" />
-                      <span>Kütüphaneye Farklı Kaydet</span>
+                      <span>Kütüphaneye Kaydet</span>
                     </button>
+                    {onOpenSaveAsNew && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          onOpenSaveAsNew();
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                      >
+                        <BookmarkPlus className="w-3.5 h-3.5 text-[#EE6C4D]" />
+                        <span>Yeni Desen Olarak Kaydet</span>
+                      </button>
+                    )}
                     <div className="my-1 border-t border-[#253042]" />
                     <button
                       type="button"
@@ -268,6 +283,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                           type="button"
                           onClick={() => {
                             setOpenMenu(null);
+                            onOpenPortal('pricing');
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-[#A7B7CC] hover:text-white hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                        >
+                          <CreditCard className="w-3.5 h-3.5 text-[#98C1D9]" />
+                          <span>Paketler &amp; Lisans</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenu(null);
                             onOpenPortal('landing');
                           }}
                           className="w-full px-3 py-2 text-left text-xs text-[#A7B7CC] hover:text-white hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
@@ -277,24 +303,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                         </button>
                       </>
                     )}
-                    {onLogout && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenMenu(null);
-                          onLogout();
-                        }}
-                        className="w-full px-3 py-2 text-left text-xs font-medium text-rose-300 hover:bg-rose-950/50 flex items-center gap-2 cursor-pointer"
-                      >
-                        <LogOut className="w-3.5 h-3.5" />
-                        <span>Oturumu Kapat</span>
-                      </button>
-                    )}
                   </div>
                 )}
               </div>
 
-              {/* GÖRÜNÜM (All GPU View Modes) */}
+              {/* GÖRÜNÜM */}
               <div className="relative">
                 <button
                   type="button"
@@ -378,130 +391,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 )}
               </div>
-
-              {/* ARAÇLAR */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => toggleMenu('tools')}
-                  aria-expanded={openMenu === 'tools'}
-                  className={`h-8 px-3 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                    openMenu === 'tools'
-                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                      : 'text-[#D6E3F0] hover:bg-[#323E52] hover:text-white'
-                  }`}
-                >
-                  <span>Araçlar</span>
-                  <ChevronDown className="w-3.5 h-3.5 opacity-80" />
-                </button>
-                {openMenu === 'tools' && (
-                  <div className="absolute left-0 top-full mt-1 w-60 bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl py-1.5 z-50 wk-animate-fade">
-                    <div className="px-3 py-1 text-[11px] font-semibold text-[#7C90AA]">
-                      CAD Çalışma Modülleri
-                    </div>
-                    {CAD_MODULE_TABS.map((mod) => {
-                      const ModIcon = mod.icon;
-                      const isCurrent = activeTab === mod.id;
-                      return (
-                        <button
-                          key={mod.id}
-                          type="button"
-                          onClick={() => {
-                            setOpenMenu(null);
-                            setActiveTab(mod.id);
-                          }}
-                          className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
-                            isCurrent
-                              ? 'bg-[#3D5A80]/40 text-[#E0FBFC] font-semibold'
-                              : 'text-[#F1F5F9] hover:bg-[#293241]'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2">
-                            <ModIcon className="w-3.5 h-3.5 text-[#98C1D9]" />
-                            <span>{mod.label}</span>
-                          </span>
-                          {isCurrent && <Check className="w-3.5 h-3.5 text-[#E0FBFC]" />}
-                        </button>
-                      );
-                    })}
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenMenu(null);
-                          setActiveTab('admin');
-                        }}
-                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
-                          activeTab === 'admin'
-                            ? 'bg-[#3D5A80]/40 text-[#E0FBFC] font-semibold'
-                            : 'text-[#F1F5F9] hover:bg-[#293241]'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2">
-                          <ShieldCheck className="w-3.5 h-3.5 text-[#98C1D9]" />
-                          <span>Yönetici Konsolu</span>
-                        </span>
-                        {activeTab === 'admin' && <Check className="w-3.5 h-3.5 text-[#E0FBFC]" />}
-                      </button>
-                    )}
-                    <div className="my-1 border-t border-[#253042]" />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenu(null);
-                        onOpenSafetySettings();
-                      }}
-                      className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
-                    >
-                      <ShieldAlert className="w-3.5 h-3.5 text-[#EE6C4D]" />
-                      <span>Emniyet &amp; İğne Sınırları</span>
-                    </button>
-                    {onOpenPortal && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenu(null);
-                            onOpenPortal('wiki');
-                          }}
-                          className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
-                        >
-                          <BookOpen className="w-3.5 h-3.5 text-[#98C1D9]" />
-                          <span>Kullanım Kılavuzu</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenu(null);
-                            onOpenPortal('pricing');
-                          }}
-                          className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
-                        >
-                          <CreditCard className="w-3.5 h-3.5 text-[#98C1D9]" />
-                          <span>Paketler &amp; Lisans</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Direct AYARLAR button */}
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  setActiveTab('settings');
-                }}
-                className={`h-8 px-3 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                  activeTab === 'settings'
-                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                    : 'text-[#D6E3F0] hover:bg-[#323E52] hover:text-white'
-                }`}
-              >
-                <Settings className="w-3.5 h-3.5" />
-                <span>Ayarlar</span>
-              </button>
             </nav>
 
             {/* Active Module Breadcrumb Tag */}
@@ -587,7 +476,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>{saveLabel}</span>
             </span>
 
-            {/* Manual Save CTA (Strictly manual save only) */}
+            {/* Manual Save CTA + Save As New CTA */}
             {onSaveWorkspace && (
               <button
                 type="button"
@@ -610,6 +499,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <Save className="w-3.5 h-3.5 shrink-0" />
                 )}
                 <span>Kaydet</span>
+              </button>
+            )}
+
+            {onOpenSaveAsNew && (
+              <button
+                type="button"
+                onClick={onOpenSaveAsNew}
+                title="Aktif deseni mevcut kaydı ezmeden kütüphaneye yeni desen olarak kaydet"
+                className="h-7.5 px-2.5 rounded-md bg-[#1D2432] hover:bg-[#323E52] border border-[#324056] text-xs font-semibold text-[#E0FBFC] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+                <span className="hidden md:inline">Yeni Kaydet</span>
               </button>
             )}
 
@@ -707,7 +608,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       setOpenMenu(null);
                       setActiveTab('settings');
                     }}
-                    className="w-full px-3 py-2.5 text-left text-xs font-semibold text-[#E0FBFC] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                    className="sm:hidden w-full px-3 py-2.5 text-left text-xs font-semibold text-[#E0FBFC] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
                   >
                     <Settings className="w-4 h-4 text-[#EE6C4D]" />
                     <span>Ayarlar, Temalar &amp; Hesap</span>
@@ -718,7 +619,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       setOpenMenu(null);
                       onOpenSaveToLibrary();
                     }}
-                    className="w-full px-3 py-2.5 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                    className="sm:hidden w-full px-3 py-2.5 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
                   >
                     <BookmarkPlus className="w-4 h-4 text-[#98C1D9]" />
                     <span>Kütüphaneye Kaydet</span>
@@ -729,7 +630,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       setOpenMenu(null);
                       onOpenSafetySettings();
                     }}
-                    className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                    className="sm:hidden w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
                   >
                     <ShieldAlert className="w-3.5 h-3.5 text-[#EE6C4D]" />
                     <span>Emniyet &amp; İğne Sınırları</span>
@@ -740,7 +641,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       setOpenMenu(null);
                       onOpenImport();
                     }}
-                    className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                    className="sm:hidden w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5 text-[#98C1D9]" />
                     <span>İçe Aktar (JSON/CSV)</span>
@@ -751,7 +652,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       setOpenMenu(null);
                       onOpenExport();
                     }}
-                    className="w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                    className="sm:hidden w-full px-3 py-2 text-left text-xs text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5 text-[#98C1D9]" />
                     <span>Dışa Aktar</span>
@@ -764,7 +665,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         setOpenMenu(null);
                         setActiveTab('admin');
                       }}
-                      className="w-full px-3 py-2 text-left text-xs text-[#E0FBFC] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                      className="sm:hidden w-full px-3 py-2 text-left text-xs text-[#E0FBFC] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
                     >
                       <ShieldCheck className="w-3.5 h-3.5 text-[#98C1D9]" />
                       <span>Yönetici Konsolu</span>
@@ -773,14 +674,13 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                   {onOpenPortal && (
                     <>
-                      <div className="my-1 border-t border-[#253042]" />
                       <button
                         type="button"
                         onClick={() => {
                           setOpenMenu(null);
                           onOpenPortal('wiki');
                         }}
-                        className="w-full px-3 py-2 text-left text-xs text-[#A7B7CC] hover:text-white hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
+                        className="sm:hidden w-full px-3 py-2 text-left text-xs text-[#A7B7CC] hover:text-white hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
                       >
                         <BookOpen className="w-3.5 h-3.5 text-[#98C1D9]" />
                         <span>Kullanım Kılavuzu</span>
@@ -800,20 +700,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                   )}
 
                   {onLogout && (
-                    <>
-                      <div className="my-1 border-t border-[#253042]" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenMenu(null);
-                          onLogout();
-                        }}
-                        className="w-full px-3 py-2 text-left text-xs font-medium text-rose-300 hover:bg-rose-950/50 flex items-center gap-2 cursor-pointer"
-                      >
-                        <LogOut className="w-3.5 h-3.5" />
-                        <span>Oturumu Kapat</span>
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onLogout();
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-medium text-rose-300 hover:bg-rose-950/50 flex items-center gap-2 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Oturumu Kapat</span>
+                    </button>
                   )}
                 </div>
               )}
