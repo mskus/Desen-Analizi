@@ -1,5 +1,13 @@
-import { CanvasBackdropStyle, GuideBarConfig, GuideBarId, PatternData } from '../../types';
+import {
+  CanvasBackdropStyle,
+  GuideBarConfig,
+  GuideBarId,
+  PatternData,
+  StitchLoopMode,
+  StitchVisualStyle,
+} from '../../types';
 import { getActiveCanvasColorHex, hexToNormalizedRgb } from '../../utils/themePalettes';
+import { buildFourStepCourseBundles, resolveStitchLoopTopology } from './gpuUtils';
 
 export type Gpu2DBackendType = 'webgpu' | 'webgl2' | 'none';
 
@@ -284,6 +292,8 @@ export interface WebGpu2DDrawParams {
   canvasBackdropStyle?: CanvasBackdropStyle;
   canvasStepInterval?: 1 | 2 | 4 | 8;
   yarnThicknessScale?: number;
+  stitchVisualStyle?: StitchVisualStyle;
+  activeCourseProgress?: number | null;
 }
 
 export interface WebGpu2DRenderResult {
@@ -722,24 +732,7 @@ export class WebGpu2DRenderer {
     }
 
     const t0 = performance.now();
-    const {
-      pattern,
-      guideBars,
-      barsToDisplay,
-      editingGbId,
-      needleCols,
-      repeatX,
-      repeatY,
-      canvasWidth,
-      canvasHeight,
-      padX,
-      startY,
-      needlePitch,
-      coursePitch,
-      showNeedleDots,
-      showPoreMesh,
-      paperTheme,
-    } = params;
+    const { canvasWidth, canvasHeight, paperTheme } = params;
 
     if (canvasWidth <= 0 || canvasHeight <= 0) {
       return { rendered: false, segmentCount: 0, drawMs: 0, error: 'Geçersiz tuval boyutu' };
@@ -765,230 +758,8 @@ export class WebGpu2DRenderer {
         this.configureSurface(texW, texH);
       }
 
-      const rows = pattern.rows || [];
-      const totalNeedles = needleCols * repeatX;
-      const totalCourses = rows.length * repeatY;
-      const instances: GpuSegmentInstance[] = [];
       const isWhite = paperTheme === 'white';
-      const backdropStyle = params.canvasBackdropStyle || 'dots_grid';
-      const stepInterval = params.canvasStepInterval || 1;
-
-      // 1. Theme-synced CAD backdrop (dots, millimeter grid, columns, or solid)
-      pushBackdropInstances(instances, {
-        backdropStyle,
-        stepInterval,
-        totalNeedles,
-        totalCourses,
-        padX,
-        startY,
-        needlePitch,
-        coursePitch,
-        showNeedleDots,
-        isWhite,
-      });
-
-      // 2. Pore mesh indicators on empty stitch cells (matching Canvas 2D's showPoreMesh)
-      if (showPoreMesh && totalNeedles * totalCourses <= 32000) {
-        const yarnPresent = new Uint8Array(totalCourses * totalNeedles);
-        for (const gbId of barsToDisplay) {
-          const gb = guideBars[gbId];
-          if (!gb) continue;
-          const tArr = gb.threadingArray;
-          for (let rep = 0; rep < repeatY; rep++) {
-            for (let rIdx = 0; rIdx < rows.length; rIdx++) {
-              const c = rep * rows.length + rIdx;
-              const shift = rows[rIdx][gbId] || 0;
-              for (let g = 0; g < totalNeedles; g++) {
-                const baseG = g % needleCols;
-                const isTh =
-                  tArr && typeof tArr[baseG] === 'boolean' ? tArr[baseG] : baseG % 2 === 0;
-                if (!isTh) continue;
-                const actualNeedle = g + shift;
-                if (actualNeedle >= 0 && actualNeedle < totalNeedles) {
-                  yarnPresent[c * totalNeedles + actualNeedle] = 1;
-                }
-              }
-            }
-          }
-        }
-
-        const rxPore = Math.max(2.5, needlePitch * 0.34);
-        const ryPore = Math.max(2.5, coursePitch * 0.28);
-        for (let c = 0; c < totalCourses; c++) {
-          const cy = startY + c * coursePitch + coursePitch * 0.5;
-          for (let n = 0; n < totalNeedles; n++) {
-            if (yarnPresent[c * totalNeedles + n]) continue;
-            const cx = padX + n * needlePitch;
-            // Diamond outline + subtle center cross for open pore visibility
-            instances.push(
-              { x0: cx, y0: cy - ryPore, x1: cx + rxPore, y1: cy, r: 0.22, g: 0.74, b: 0.97, a: 0.42, halfWidth: 0.75, kind: 1 },
-              { x0: cx + rxPore, y0: cy, x1: cx, y1: cy + ryPore, r: 0.22, g: 0.74, b: 0.97, a: 0.42, halfWidth: 0.75, kind: 1 },
-              { x0: cx, y0: cy + ryPore, x1: cx - rxPore, y1: cy, r: 0.22, g: 0.74, b: 0.97, a: 0.42, halfWidth: 0.75, kind: 1 },
-              { x0: cx - rxPore, y0: cy, x1: cx, y1: cy - ryPore, r: 0.22, g: 0.74, b: 0.97, a: 0.42, halfWidth: 0.75, kind: 1 },
-              { x0: cx - 3, y0: cy, x1: cx + 3, y1: cy, r: 0.22, g: 0.74, b: 0.97, a: 0.35, halfWidth: 0.7, kind: 1 },
-              { x0: cx, y0: cy - 3, x1: cx, y1: cy + 3, r: 0.22, g: 0.74, b: 0.97, a: 0.35, halfWidth: 0.7, kind: 1 }
-            );
-          }
-        }
-      }
-
-      // 4. Warp-knitting yarns & sculpted loop nodes per guide bar (back-to-front by zIndex, editing bar on top)
-      const sortedBars = [...barsToDisplay].sort((a, b) => {
-        if (editingGbId && a === editingGbId) return 1;
-        if (editingGbId && b === editingGbId) return -1;
-        const zA = guideBars[a]?.zIndex ?? (parseInt(a.replace('GB', ''), 10) || 1);
-        const zB = guideBars[b]?.zIndex ?? (parseInt(b.replace('GB', ''), 10) || 1);
-        return zA - zB;
-      });
-
-      const loopHalfW = Math.min(needlePitch * 0.27, 5.4);
-      const loopH = Math.min(coursePitch * 0.32, 6.4);
-
-      const yarnScale = Math.max(0.2, Math.min(2.0, params.yarnThicknessScale ?? 0.55));
-      for (const gbId of sortedBars) {
-        const gb = guideBars[gbId];
-        if (!gb) continue;
-        const isEdited = editingGbId === gbId;
-        const barOpacity = Math.max(0.15, Math.min(1.0, gb.opacity ?? 1.0));
-        const yarnRadius = Math.max(
-          0.65,
-          Math.min(4.2, (0.85 + (gb.dtex || 150) / 140 + (isEdited ? 0.3 : 0)) * yarnScale)
-        );
-        const halfW = yarnRadius * 0.85;
-        const lineStyle = gb.lineStyle || 'solid';
-        const [r, g, b, a] = hexToRgba(gb.color, barOpacity);
-
-        for (let n = 0; n < totalNeedles; n++) {
-          const baseN = n % needleCols;
-          const isThreaded =
-            gb.threadingArray && typeof gb.threadingArray[baseN] === 'boolean'
-              ? gb.threadingArray[baseN]
-              : baseN % 2 === 0;
-          if (!isThreaded) continue;
-
-          for (let rep = 0; rep < repeatY; rep++) {
-            for (let rIdx = 0; rIdx < rows.length; rIdx++) {
-              const row = rows[rIdx];
-              const c = rep * rows.length + rIdx;
-              const shift = typeof row[gbId] === 'number' ? row[gbId] : 0;
-              const targetNeedle = n + shift;
-              if (targetNeedle < 0 || targetNeedle >= totalNeedles) continue;
-
-              const px = padX + targetNeedle * needlePitch;
-              const py = startY + c * coursePitch + coursePitch * 0.5;
-              const isSkip = Boolean(row.skips?.[gbId]);
-
-              // Connect from previous course
-              if (c > 0) {
-                const prevRow = rIdx === 0 ? rows[rows.length - 1] : rows[rIdx - 1];
-                const prevShift = typeof prevRow[gbId] === 'number' ? prevRow[gbId] : 0;
-                const prevNeedle = n + prevShift;
-                if (prevNeedle >= 0 && prevNeedle < totalNeedles) {
-                  const prevX = padX + prevNeedle * needlePitch;
-                  const prevY = startY + (c - 1) * coursePitch + coursePitch * 0.5;
-
-                  const segHalfW = isSkip ? Math.max(0.5, halfW * 0.56) : halfW;
-                  const segAlpha = isSkip ? 0.36 : a;
-
-                  // Subtle drop shadow for crisp layered yarn separation
-                  if (!isSkip && !isWhite) {
-                    instances.push({
-                      x0: prevX + 1.1,
-                      y0: prevY + 1.2,
-                      x1: px + 1.1,
-                      y1: py + 1.2,
-                      r: 0.02,
-                      g: 0.03,
-                      b: 0.06,
-                      a: 0.42 * barOpacity,
-                      halfWidth: segHalfW * 1.12,
-                      kind: 1,
-                    });
-                  }
-
-                  if (isSkip) {
-                    pushDashedLine(instances, prevX, prevY, px, py, r, g, b, segAlpha, segHalfW, 5, 4, 0);
-                  } else if (lineStyle === 'dashed') {
-                    pushDashedLine(instances, prevX, prevY, px, py, r, g, b, segAlpha, segHalfW, 10, 7, 0);
-                  } else if (lineStyle === 'long-dash') {
-                    pushDashedLine(instances, prevX, prevY, px, py, r, g, b, segAlpha, segHalfW, 18, 9, 0);
-                  } else if (lineStyle === 'dotted') {
-                    pushDashedLine(instances, prevX, prevY, px, py, r, g, b, segAlpha, segHalfW, 3, 7, 0);
-                  } else {
-                    instances.push({
-                      x0: prevX,
-                      y0: prevY,
-                      x1: px,
-                      y1: py,
-                      r,
-                      g,
-                      b,
-                      a: segAlpha,
-                      halfWidth: segHalfW,
-                      kind: 0,
-                    });
-                  }
-                }
-              }
-
-              // Sculpted omega stitch crown on knitted stitches
-              if (!isSkip && needlePitch >= 12) {
-                const lx0 = px - loopHalfW;
-                const rx0 = px + loopHalfW;
-                const baseLy = py + loopH * 0.35;
-                const midLy = py - loopH * 0.45;
-                const topLy = py - loopH * 0.85;
-                const crownW = Math.max(0.55, halfW * 0.68);
-                instances.push(
-                  { x0: lx0, y0: baseLy, x1: px - loopHalfW * 0.75, y1: midLy, r, g, b, a: a * 0.95, halfWidth: crownW, kind: 0 },
-                  { x0: px - loopHalfW * 0.75, y0: midLy, x1: px - loopHalfW * 0.3, y1: topLy, r, g, b, a, halfWidth: crownW, kind: 0 },
-                  { x0: px - loopHalfW * 0.3, y0: topLy, x1: px + loopHalfW * 0.3, y1: topLy, r, g, b, a, halfWidth: crownW * 1.05, kind: 0 },
-                  { x0: px + loopHalfW * 0.3, y0: topLy, x1: px + loopHalfW * 0.75, y1: midLy, r, g, b, a, halfWidth: crownW, kind: 0 },
-                  { x0: px + loopHalfW * 0.75, y0: midLy, x1: rx0, y1: baseLy, r, g, b, a: a * 0.95, halfWidth: crownW, kind: 0 }
-                );
-              }
-
-              // Active stitch circular needle node dot (when showNeedleDots is enabled)
-              if (showNeedleDots) {
-                const nodeRadius = Math.max(1.5, Math.min(3.4, yarnRadius * 0.88));
-                instances.push({
-                  x0: px,
-                  y0: py,
-                  x1: px,
-                  y1: py,
-                  r: isEdited ? Math.min(1, r + 0.12) : r,
-                  g: isEdited ? Math.min(1, g + 0.12) : g,
-                  b: isEdited ? Math.min(1, b + 0.12) : b,
-                  a: isSkip ? 0.35 : a,
-                  halfWidth: nodeRadius,
-                  kind: 2,
-                });
-              }
-            }
-          }
-        }
-      }
-
-      const instanceCount = instances.length;
-      const floatsPerInstance = 12; // p0(2), p1(2), color(4), meta(4)
-      const data = new Float32Array(Math.max(1, instanceCount) * floatsPerInstance);
-
-      for (let i = 0; i < instanceCount; i++) {
-        const seg = instances[i];
-        const off = i * floatsPerInstance;
-        data[off] = seg.x0;
-        data[off + 1] = seg.y0;
-        data[off + 2] = seg.x1;
-        data[off + 3] = seg.y1;
-        data[off + 4] = seg.r;
-        data[off + 5] = seg.g;
-        data[off + 6] = seg.b;
-        data[off + 7] = seg.a;
-        data[off + 8] = seg.halfWidth;
-        data[off + 9] = seg.kind;
-        data[off + 10] = 0;
-        data[off + 11] = 0;
-      }
+      const { data, instanceCount } = buildGpu2DInstanceArray(params);
 
       const requiredBytes = Math.max(48, data.byteLength);
       if (!this.segmentBuffer || this.segmentCapacity < requiredBytes) {
@@ -1113,9 +884,10 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
     paperTheme,
   } = params;
 
-  const rows = pattern.rows || [];
+  const { bundles, barModes } = buildFourStepCourseBundles(pattern);
+  const baseCourses = bundles.length;
   const totalNeedles = needleCols * repeatX;
-  const totalCourses = rows.length * repeatY;
+  const totalCourses = Math.max(1, baseCourses * repeatY);
   const instances: GpuSegmentInstance[] = [];
   const isWhite = paperTheme === 'white';
   const backdropStyle = params.canvasBackdropStyle || 'dots_grid';
@@ -1136,16 +908,25 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
   });
 
   // 2. Pore mesh indicators
-  if (showPoreMesh && totalNeedles * totalCourses <= 32000) {
+  if (showPoreMesh && baseCourses > 0 && totalNeedles * totalCourses <= 32000) {
     const yarnPresent = new Uint8Array(totalCourses * totalNeedles);
     for (const gbId of barsToDisplay) {
       const gb = guideBars[gbId];
       if (!gb) continue;
       const tArr = gb.threadingArray;
+      const mode: StitchLoopMode = barModes[gbId] || 'double_bed';
       for (let rep = 0; rep < repeatY; rep++) {
-        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
-          const c = rep * rows.length + rIdx;
-          const shift = rows[rIdx][gbId] || 0;
+        for (let bIdx = 0; bIdx < baseCourses; bIdx++) {
+          const c = rep * baseCourses + bIdx;
+          const b = bundles[bIdx];
+          const s1 = b.s1[gbId] ?? 0;
+          const s2 = b.s2[gbId] ?? s1;
+          const s3 = b.s3[gbId] ?? s2;
+          const s4 = b.s4[gbId] ?? s3;
+          const shift =
+            mode === 'back_bed'
+              ? Math.round((s3 + s4) * 0.5)
+              : Math.round((s1 + s2) * 0.5);
           for (let g = 0; g < totalNeedles; g++) {
             const baseG = g % needleCols;
             const isTh =
@@ -1190,6 +971,12 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
 
   const loopHalfW = Math.min(needlePitch * 0.27, 5.4);
   const loopH = Math.min(coursePitch * 0.32, 6.4);
+  const visualStyle: StitchVisualStyle = params.stitchVisualStyle || 'realistic_twist';
+  const hasRevealClip =
+    typeof params.activeCourseProgress === 'number' && Number.isFinite(params.activeCourseProgress);
+  const clipMaxY = hasRevealClip
+    ? startY + Math.max(0, params.activeCourseProgress as number) * coursePitch
+    : Infinity;
 
   const yarnScale = Math.max(0.2, Math.min(2.0, params.yarnThicknessScale ?? 0.55));
   for (const gbId of sortedBars) {
@@ -1205,6 +992,20 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
     const lineStyle = gb.lineStyle || 'solid';
     const [r, g, b, a] = hexToRgba(gb.color, barOpacity);
 
+    // Precompute style accent colors
+    const axisR = Math.min(1, r * 0.5 + 0.5);
+    const axisG = Math.min(1, g * 0.5 + 0.5);
+    const axisB = Math.min(1, b * 0.5 + 0.5);
+    const openR = Math.min(1, r * 0.65 + 0.28);
+    const openG = Math.min(1, g * 0.65 + 0.34);
+    const openB = Math.min(1, b * 0.65 + 0.4);
+    const inlayR = Math.min(1, r * 0.6 + 0.38);
+    const inlayG = Math.min(1, g * 0.6 + 0.25);
+    const inlayB = Math.min(1, b * 0.6 + 0.04);
+
+    const barMode: StitchLoopMode = barModes[gbId] || 'double_bed';
+    if (baseCourses === 0) continue;
+
     for (let n = 0; n < totalNeedles; n++) {
       const baseN = n % needleCols;
       const isThreaded =
@@ -1213,95 +1014,370 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
           : baseN % 2 === 0;
       if (!isThreaded) continue;
 
+      let prevAnchorX: number | null = null;
+      let prevAnchorY: number | null = null;
+
       for (let rep = 0; rep < repeatY; rep++) {
-        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
-          const row = rows[rIdx];
-          const c = rep * rows.length + rIdx;
-          const shift = typeof row[gbId] === 'number' ? row[gbId] : 0;
-          const targetNeedle = n + shift;
-          if (targetNeedle < 0 || targetNeedle >= totalNeedles) continue;
+        for (let bIdx = 0; bIdx < baseCourses; bIdx++) {
+          const bundle = bundles[bIdx];
+          const nextBundle = bundles[(bIdx + 1) % baseCourses];
+          const c = rep * baseCourses + bIdx;
+
+          const s1 = bundle.s1[gbId] ?? 0;
+          const s2 = bundle.s2[gbId] ?? s1;
+          const s3 = bundle.s3[gbId] ?? s2;
+          const s4 = bundle.s4[gbId] ?? s3;
+          const nextS1 = nextBundle.s1[gbId] ?? s1;
+          const nextS3 = nextBundle.s3[gbId] ?? nextS1;
+
+          const topo = resolveStitchLoopTopology(barMode, s1, s2, s3, s4, nextS1, nextS3);
+          const isSkip = topo.isInlayOrSkip;
+          const isClosed = topo.hasFrontOverlap ? topo.isFrontClosed : topo.isBackClosed;
+
+          const primaryShift = topo.hasFrontOverlap
+            ? topo.frontCenterStep
+            : topo.hasBackOverlap
+            ? topo.backCenterStep
+            : (topo.inlayStartStep + topo.inlayEndStep) * 0.5;
+          const targetNeedle = n + primaryShift;
+          if (targetNeedle < -1 || targetNeedle > totalNeedles) {
+            prevAnchorX = null;
+            prevAnchorY = null;
+            continue;
+          }
 
           const px = padX + targetNeedle * needlePitch;
           const py = startY + c * coursePitch + coursePitch * 0.5;
-          const isSkip = Boolean(row.skips?.[gbId]);
 
-          if (c > 0) {
-            const prevRow = rIdx === 0 ? rows[rows.length - 1] : rows[rIdx - 1];
-            const prevShift = typeof prevRow[gbId] === 'number' ? prevRow[gbId] : 0;
-            const prevNeedle = n + prevShift;
-            if (prevNeedle >= 0 && prevNeedle < totalNeedles) {
-              const prevX = padX + prevNeedle * needlePitch;
-              const prevY = startY + (c - 1) * coursePitch + coursePitch * 0.5;
-              const segHalfW = isSkip ? Math.max(0.5, halfW * 0.56) : halfW;
-              const segAlpha = isSkip ? 0.36 : a;
+          // Draw underlap / inlay connector from previous course anchor to current course anchor
+          if (prevAnchorX !== null && prevAnchorY !== null) {
+            const prevX = prevAnchorX;
+            const prevY = prevAnchorY;
 
-              if (!isSkip && !isWhite) {
+            if (prevY < clipMaxY) {
+              let endX = px;
+              let endY = py;
+              if (py > clipMaxY && py > prevY) {
+                const tClip = Math.max(0, Math.min(1, (clipMaxY - prevY) / (py - prevY)));
+                endX = prevX + (px - prevX) * tClip;
+                endY = clipMaxY;
+              }
+
+              let segHalfW = isSkip ? Math.max(0.5, halfW * 0.56) : halfW;
+              let segAlpha = isSkip ? 0.42 : a;
+              let sr = r;
+              let sg = g;
+              let sb = b;
+              let segKind = 0;
+
+              if (visualStyle === 'technical_centerline') {
+                segAlpha = isSkip ? 0.22 : 0.35 * barOpacity;
+              } else if (visualStyle === 'inlay_focus') {
+                if (isSkip) {
+                  segAlpha = 1.0;
+                  segHalfW = Math.max(1.25, halfW * 1.32);
+                  sr = Math.min(1, r + 0.14);
+                  sg = Math.min(1, g + 0.14);
+                  sb = Math.min(1, b + 0.14);
+                } else {
+                  segAlpha = 0.25 * barOpacity;
+                }
+              } else if (visualStyle === 'xray_wireframe') {
+                segHalfW = Math.max(0.45, halfW * 0.44);
+                segAlpha = isSkip ? 0.42 : 0.86 * barOpacity;
+                segKind = 1;
+              } else if (visualStyle === 'loop_topology') {
+                if (isSkip) {
+                  sr = inlayR;
+                  sg = inlayG;
+                  sb = inlayB;
+                  segAlpha = 0.88;
+                } else if (!isClosed) {
+                  sr = openR;
+                  sg = openG;
+                  sb = openB;
+                }
+              }
+
+              // Soft drop shadow beneath solid yarns for crisp 2D depth separation
+              const drawShadow =
+                (visualStyle === 'realistic_twist' || visualStyle === 'loop_topology') &&
+                !isSkip &&
+                !isWhite;
+              if (drawShadow) {
                 instances.push({
-                  x0: prevX + 1.1,
-                  y0: prevY + 1.2,
-                  x1: px + 1.1,
-                  y1: py + 1.2,
+                  x0: prevX + 1.25,
+                  y0: prevY + 1.35,
+                  x1: endX + 1.25,
+                  y1: endY + 1.35,
                   r: 0.02,
                   g: 0.03,
                   b: 0.06,
-                  a: 0.42 * barOpacity,
-                  halfWidth: segHalfW * 1.12,
+                  a: 0.48 * barOpacity,
+                  halfWidth: segHalfW * 1.15,
                   kind: 1,
                 });
               }
 
-              if (isSkip) {
-                pushDashedLine(instances, prevX, prevY, px, py, r, g, b, segAlpha, segHalfW, 5, 4, 0);
+              // Soft highlight halo behind inlaid/skipped yarn in inlay_focus mode
+              if (visualStyle === 'inlay_focus' && isSkip) {
+                instances.push({
+                  x0: prevX,
+                  y0: prevY,
+                  x1: endX,
+                  y1: endY,
+                  r: sr,
+                  g: sg,
+                  b: sb,
+                  a: 0.28,
+                  halfWidth: segHalfW * 1.9,
+                  kind: 1,
+                });
+              }
+
+              if (isSkip && visualStyle !== 'inlay_focus') {
+                pushDashedLine(
+                  instances,
+                  prevX,
+                  prevY,
+                  endX,
+                  endY,
+                  sr,
+                  sg,
+                  sb,
+                  segAlpha,
+                  segHalfW,
+                  5,
+                  4,
+                  segKind
+                );
               } else if (lineStyle === 'dashed') {
-                pushDashedLine(instances, prevX, prevY, px, py, r, g, b, segAlpha, segHalfW, 10, 7, 0);
+                pushDashedLine(
+                  instances,
+                  prevX,
+                  prevY,
+                  endX,
+                  endY,
+                  sr,
+                  sg,
+                  sb,
+                  segAlpha,
+                  segHalfW,
+                  10,
+                  7,
+                  segKind
+                );
               } else if (lineStyle === 'long-dash') {
-                pushDashedLine(instances, prevX, prevY, px, py, r, g, b, segAlpha, segHalfW, 18, 9, 0);
+                pushDashedLine(
+                  instances,
+                  prevX,
+                  prevY,
+                  endX,
+                  endY,
+                  sr,
+                  sg,
+                  sb,
+                  segAlpha,
+                  segHalfW,
+                  18,
+                  9,
+                  segKind
+                );
               } else if (lineStyle === 'dotted') {
-                pushDashedLine(instances, prevX, prevY, px, py, r, g, b, segAlpha, segHalfW, 3, 7, 0);
+                pushDashedLine(
+                  instances,
+                  prevX,
+                  prevY,
+                  endX,
+                  endY,
+                  sr,
+                  sg,
+                  sb,
+                  segAlpha,
+                  segHalfW,
+                  3,
+                  7,
+                  segKind
+                );
               } else {
                 instances.push({
                   x0: prevX,
                   y0: prevY,
-                  x1: px,
-                  y1: py,
-                  r,
-                  g,
-                  b,
+                  x1: endX,
+                  y1: endY,
+                  r: sr,
+                  g: sg,
+                  b: sb,
                   a: segAlpha,
                   halfWidth: segHalfW,
-                  kind: 0,
+                  kind: segKind,
+                });
+              }
+
+              // Crisp bright centerline axis right down the yarn center in technical_centerline mode
+              if (visualStyle === 'technical_centerline') {
+                instances.push({
+                  x0: prevX,
+                  y0: prevY,
+                  x1: endX,
+                  y1: endY,
+                  r: axisR,
+                  g: axisG,
+                  b: axisB,
+                  a: isSkip ? 0.55 : 0.96,
+                  halfWidth: 0.62,
+                  kind: 1,
                 });
               }
             }
           }
 
-          if (!isSkip && needlePitch >= 12) {
-            const lx0 = px - loopHalfW;
-            const rx0 = px + loopHalfW;
-            const baseLy = py + loopH * 0.35;
-            const midLy = py - loopH * 0.45;
-            const topLy = py - loopH * 0.85;
-            const crownW = Math.max(0.55, halfW * 0.68);
-            instances.push(
-              { x0: lx0, y0: baseLy, x1: px - loopHalfW * 0.75, y1: midLy, r, g, b, a: a * 0.95, halfWidth: crownW, kind: 0 },
-              { x0: px - loopHalfW * 0.75, y0: midLy, x1: px - loopHalfW * 0.3, y1: topLy, r, g, b, a, halfWidth: crownW, kind: 0 },
-              { x0: px - loopHalfW * 0.3, y0: topLy, x1: px + loopHalfW * 0.3, y1: topLy, r, g, b, a, halfWidth: crownW * 1.05, kind: 0 },
-              { x0: px + loopHalfW * 0.3, y0: topLy, x1: px + loopHalfW * 0.75, y1: midLy, r, g, b, a, halfWidth: crownW, kind: 0 },
-              { x0: px + loopHalfW * 0.75, y0: midLy, x1: rx0, y1: baseLy, r, g, b, a: a * 0.95, halfWidth: crownW, kind: 0 }
-            );
+          prevAnchorX = px;
+          prevAnchorY = py;
+
+          if (py > clipMaxY) continue;
+
+          // Pure inlay horizontal weft segment across s1 -> s4 (no loop crown)
+          if (isSkip && Math.abs(topo.inlayEndStep - topo.inlayStartStep) > 0.05) {
+            const ix0 = padX + (n + topo.inlayStartStep) * needlePitch;
+            const ix1 = padX + (n + topo.inlayEndStep) * needlePitch;
+            instances.push({
+              x0: ix0,
+              y0: py,
+              x1: ix1,
+              y1: py,
+              r: visualStyle === 'loop_topology' ? inlayR : r,
+              g: visualStyle === 'loop_topology' ? inlayG : g,
+              b: visualStyle === 'loop_topology' ? inlayB : b,
+              a: visualStyle === 'inlay_focus' ? 1.0 : 0.55 * barOpacity,
+              halfWidth: visualStyle === 'inlay_focus' ? Math.max(1.2, halfW * 1.25) : Math.max(0.55, halfW * 0.68),
+              kind: 0,
+            });
           }
 
-          if (showNeedleDots) {
-            const nodeRadius = Math.max(1.5, Math.min(3.4, yarnRadius * 0.88));
+          const push2DCrown = (
+            cx: number,
+            cy: number,
+            closedLoop: boolean,
+            widthMult: number,
+            heightMult: number,
+            alphaScale: number
+          ) => {
+            const hw = loopHalfW * widthMult;
+            const lh = loopH * heightMult;
+            const baseLy = cy + lh * 0.36;
+            const midLy = cy - lh * 0.44;
+            const topLy = cy - lh * 0.86;
+            // Closed loop legs cross inward at the neck; open loop legs stay parallel wide
+            const lx0 = closedLoop ? cx + hw * 0.34 : cx - hw;
+            const rx0 = closedLoop ? cx - hw * 0.34 : cx + hw;
+            const crownW = Math.max(0.55, halfW * 0.68);
+            const crownA =
+              (visualStyle === 'inlay_focus'
+                ? 0.25 * barOpacity
+                : visualStyle === 'technical_centerline'
+                ? 0.35 * barOpacity
+                : a) * alphaScale;
+            const cr = visualStyle === 'loop_topology' && !closedLoop ? openR : r;
+            const cg = visualStyle === 'loop_topology' && !closedLoop ? openG : g;
+            const cb = visualStyle === 'loop_topology' && !closedLoop ? openB : b;
+
+            instances.push(
+              { x0: lx0, y0: baseLy, x1: cx - hw * 0.78, y1: midLy, r: cr, g: cg, b: cb, a: crownA * 0.95, halfWidth: crownW, kind: 0 },
+              { x0: cx - hw * 0.78, y0: midLy, x1: cx - hw * 0.32, y1: topLy, r: cr, g: cg, b: cb, a: crownA, halfWidth: crownW, kind: 0 },
+              { x0: cx - hw * 0.32, y0: topLy, x1: cx + hw * 0.32, y1: topLy, r: cr, g: cg, b: cb, a: crownA, halfWidth: crownW * 1.05, kind: 0 },
+              { x0: cx + hw * 0.32, y0: topLy, x1: cx + hw * 0.78, y1: midLy, r: cr, g: cg, b: cb, a: crownA, halfWidth: crownW, kind: 0 },
+              { x0: cx + hw * 0.78, y0: midLy, x1: rx0, y1: baseLy, r: cr, g: cg, b: cb, a: crownA * 0.95, halfWidth: crownW, kind: 0 }
+            );
+
+            if (visualStyle === 'technical_centerline') {
+              instances.push(
+                { x0: lx0, y0: baseLy, x1: cx - hw * 0.78, y1: midLy, r: axisR, g: axisG, b: axisB, a: 0.92, halfWidth: 0.55, kind: 1 },
+                { x0: cx - hw * 0.78, y0: midLy, x1: cx - hw * 0.32, y1: topLy, r: axisR, g: axisG, b: axisB, a: 0.92, halfWidth: 0.55, kind: 1 },
+                { x0: cx - hw * 0.32, y0: topLy, x1: cx + hw * 0.32, y1: topLy, r: axisR, g: axisG, b: axisB, a: 0.92, halfWidth: 0.55, kind: 1 },
+                { x0: cx + hw * 0.32, y0: topLy, x1: cx + hw * 0.78, y1: midLy, r: axisR, g: axisG, b: axisB, a: 0.92, halfWidth: 0.55, kind: 1 },
+                { x0: cx + hw * 0.78, y0: midLy, x1: rx0, y1: baseLy, r: axisR, g: axisG, b: axisB, a: 0.92, halfWidth: 0.55, kind: 1 }
+              );
+            }
+          };
+
+          if (!isSkip && needlePitch >= 10 && visualStyle !== 'xray_wireframe') {
+            if (topo.hasFrontOverlap) {
+              const fPx = padX + (n + topo.frontCenterStep) * needlePitch;
+              const fPy = topo.hasBackOverlap ? py - coursePitch * 0.1 : py;
+              push2DCrown(
+                fPx,
+                fPy,
+                topo.isFrontClosed,
+                topo.widthScale,
+                barMode === 'pillar' ? 1.12 : 1.0,
+                1.0
+              );
+
+              // Terry / Pile protruding taller surface loop arch
+              if (topo.pileAmplitude > 0) {
+                push2DCrown(
+                  fPx,
+                  fPy - loopH * 0.28,
+                  true,
+                  1.14,
+                  1.35 + topo.pileAmplitude * 0.12,
+                  0.88
+                );
+              }
+            }
+
+            if (topo.hasBackOverlap) {
+              const bPx = padX + (n + topo.backCenterStep) * needlePitch;
+              const bPy = topo.hasFrontOverlap ? py + coursePitch * 0.16 : py;
+              push2DCrown(
+                bPx,
+                bPy,
+                topo.isBackClosed,
+                topo.widthScale * 0.92,
+                0.92,
+                topo.hasFrontOverlap ? 0.68 : 0.95
+              );
+            }
+          }
+
+          const shouldDrawNode =
+            showNeedleDots ||
+            visualStyle === 'xray_wireframe' ||
+            visualStyle === 'loop_topology';
+          if (shouldDrawNode) {
+            const nodeRadius =
+              visualStyle === 'xray_wireframe'
+                ? Math.max(2.0, Math.min(3.8, yarnRadius * 0.95))
+                : Math.max(1.5, Math.min(3.4, yarnRadius * 0.88));
+            let nr = isEdited ? Math.min(1, r + 0.12) : r;
+            let ng = isEdited ? Math.min(1, g + 0.12) : g;
+            let nb = isEdited ? Math.min(1, b + 0.12) : b;
+            let na = isSkip ? 0.35 : a;
+
+            if (visualStyle === 'loop_topology') {
+              if (isSkip) {
+                nr = 0.96; ng = 0.62; nb = 0.04; na = 0.95;
+              } else if (isClosed) {
+                nr = 0.2; ng = 0.83; nb = 0.6; na = 0.95;
+              } else {
+                nr = 0.56; ng = 0.85; nb = 0.98; na = 0.85;
+              }
+            } else if (visualStyle === 'inlay_focus') {
+              na = isSkip ? 0.96 : 0.25;
+            } else if (visualStyle === 'technical_centerline') {
+              na = 0.42;
+            }
+
             instances.push({
               x0: px,
               y0: py,
               x1: px,
               y1: py,
-              r: isEdited ? Math.min(1, r + 0.12) : r,
-              g: isEdited ? Math.min(1, g + 0.12) : g,
-              b: isEdited ? Math.min(1, b + 0.12) : b,
-              a: isSkip ? 0.35 : a,
+              r: nr,
+              g: ng,
+              b: nb,
+              a: na,
               halfWidth: nodeRadius,
               kind: 2,
             });
@@ -1309,6 +1385,38 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
         }
       }
     }
+  }
+
+  // 5. Crisp glowing horizontal active-course scanline when course playback is active
+  if (hasRevealClip && Number.isFinite(clipMaxY)) {
+    const leftScanX = Math.max(6, padX - 18);
+    const rightScanX = padX + (totalNeedles - 1) * needlePitch + 18;
+    // Soft luminous glow band
+    instances.push({
+      x0: leftScanX,
+      y0: clipMaxY - 4,
+      x1: rightScanX,
+      y1: clipMaxY - 4,
+      r: 0.22,
+      g: 0.74,
+      b: 0.97,
+      a: 0.22,
+      halfWidth: 7.5,
+      kind: 1,
+    });
+    // Crisp core scan line
+    instances.push({
+      x0: leftScanX,
+      y0: clipMaxY,
+      x1: rightScanX,
+      y1: clipMaxY,
+      r: 0.35,
+      g: 0.85,
+      b: 1.0,
+      a: 0.95,
+      halfWidth: 1.35,
+      kind: 1,
+    });
   }
 
   const instanceCount = instances.length;

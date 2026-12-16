@@ -40,6 +40,7 @@ import {
   MessageSquare,
   Loader2,
   AlertCircle,
+  BookOpen,
 } from 'lucide-react';
 
 interface SettingsTabProps {
@@ -497,6 +498,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('library')}
+                    className="h-9 px-3.5 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-xs font-semibold text-[#E0FBFC] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <BookOpen className="w-4 h-4 text-[#98C1D9]" />
+                    <span>Kütüphane / Desenler</span>
+                  </button>
                   {onOpenPortal && (
                     <button
                       type="button"

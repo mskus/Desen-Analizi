@@ -7,6 +7,7 @@ import {
   SafetyConfig,
   PatternRow,
   MachineWorkspacePrefs,
+  ActiveTab,
 } from '../types';
 
 interface CombsYarnsTabProps {
@@ -23,6 +24,7 @@ interface CombsYarnsTabProps {
   machinePrefs?: MachineWorkspacePrefs;
   onChangeMachinePrefs?: (partial: Partial<MachineWorkspacePrefs>) => void;
   maxActiveGuideBars?: number;
+  onNavigateTab?: (tab: ActiveTab) => void;
 }
 
 export const CombsYarnsTab: React.FC<CombsYarnsTabProps> = (props) => (

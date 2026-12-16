@@ -174,7 +174,7 @@ export const WIKI_ARTICLES: WikiArticle[] = [
         heading: 'Kişiye Özel Desen İzolasyonu ve Sürüm Geçmişi',
         body: 'WARPKNITT üzerinde kaydettiğiniz her özel desen yalnızca kendi hesabınıza tanımlanır ve diğer kullanıcılar tarafından görülmez. Aynı desen üzerinde yeni bir revizyon kaydettiğinizde otomatik olarak v1, v2, v3 şeklinde sürüm numarası artar.',
         bullets: [
-          'Sürümler Penceresi: Kütüphane veya Ayarlar > Kaydettiğim Desenler bölümünden "Sürümler" düğmesine basarak önceki herhangi bir tarihteki versiyona tek tıkla geri dönebilirsiniz.',
+          'Sürümler Penceresi: Kütüphane (Desenler) ekranındaki "Kayıtlılarım" filtresinden "Sürümler" düğmesine basarak önceki herhangi bir tarihteki versiyona tek tıkla geri dönebilirsiniz.',
           'Göz Dostu 8 Çalışma Teması: Ayarlar bölümünden uzun mesailerde gözü yormayan 8 farklı koyu/aydınlık tema (Antrasit Stüdyo, VS Code Dark+, Nord Polar Night, Quiet Light vb.) arasından seçim yapabilirsiniz.',
         ],
       },

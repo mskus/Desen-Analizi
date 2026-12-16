@@ -1606,6 +1606,7 @@ export default function App() {
               machinePrefs={machinePrefs}
               onChangeMachinePrefs={handleChangeMachinePrefs}
               maxActiveGuideBars={isDemoConstrained ? 2 : 6}
+              onNavigateTab={setActiveTab}
             />
           )}
 
@@ -1624,6 +1625,7 @@ export default function App() {
               machinePrefs={machinePrefs}
               onChangeMachinePrefs={handleChangeMachinePrefs}
               maxActiveGuideBars={isDemoConstrained ? 2 : 6}
+              onNavigateTab={setActiveTab}
             />
           )}
 
@@ -1642,6 +1644,7 @@ export default function App() {
               machinePrefs={machinePrefs}
               onChangeMachinePrefs={handleChangeMachinePrefs}
               maxActiveGuideBars={isDemoConstrained ? 2 : 6}
+              onNavigateTab={setActiveTab}
             />
           )}
 

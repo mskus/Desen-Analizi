@@ -37,10 +37,11 @@ import {
   DescendingStartMode,
   ComputedStepRow,
   CustomTableStepRow,
+  TableCalcSettings,
   computeGuideBarFourStepSeries,
   extractPatternTableExtrasData,
   buildFinalFourStepRows,
-  loadSavedTableSettings,
+  resolvePatternTableSettings,
   saveTableSettings,
   loadPatternTableExtras,
   savePatternTableExtras,
@@ -64,18 +65,280 @@ interface PatternTableTabProps {
   ) => void;
 }
 
-const MODE_LABELS: Record<StitchLoopMode, string> = {
-  double_bed: 'Çift Ray İlmek',
-  front_bed: 'Ön Ray İlmek',
-  back_bed: 'Arka Ray İlmek',
-  inlay: 'Atkı / Sabit',
+interface StitchModeMeta {
+  label: string;
+  shortCode: string;
+  formula: string;
+  description: string;
+  badgeClass: string;
+}
+
+const MODE_LABELS: Record<StitchLoopMode, StitchModeMeta> = {
+  closed_lap: {
+    label: 'Kapalı İlmek',
+    shortCode: 'KP',
+    formula: "N · N+w · N'+w · N'",
+    description: 'Overlap ve Underlap zıt yönlü (çapraz bacaklı kapalı boyun)',
+    badgeClass: 'bg-sky-950/80 text-sky-200 border-sky-700/70',
+  },
+  open_lap: {
+    label: 'Açık İlmek',
+    shortCode: 'AÇ',
+    formula: "N · N+w · N' · N'+w",
+    description: 'Overlap ve Underlap aynı yönlü (paralel açık bacak)',
+    badgeClass: 'bg-teal-950/80 text-teal-200 border-teal-700/70',
+  },
+  pillar: {
+    label: 'Zincir (Pillar)',
+    shortCode: 'ZN',
+    formula: 'N · N+w · N+w · N',
+    description: 'Tek iğne ekseninde yanal kaymasız dikey zincir kolonu',
+    badgeClass: 'bg-indigo-950/80 text-indigo-200 border-indigo-700/70',
+  },
+  tricot: {
+    label: 'Triko (1×1)',
+    shortCode: 'TR',
+    formula: 'N · N+1 · N+2 · N+1',
+    description: '1 iğne atlamalı standart çözgülü triko zikzak örgüsü',
+    badgeClass: 'bg-emerald-950/80 text-emerald-200 border-emerald-700/70',
+  },
+  cord: {
+    label: 'Kord (2×1)',
+    shortCode: 'KR',
+    formula: 'N · N+1 · N+3 · N+2',
+    description: '2 iğne atlamalı geniş yatırımlı kord stabilizasyon örgüsü',
+    badgeClass: 'bg-cyan-950/80 text-cyan-200 border-cyan-700/70',
+  },
+  atlas: {
+    label: 'Atlas (Merdiven)',
+    shortCode: 'AT',
+    formula: 'Açık İlerleme · Kapalı Dönüş',
+    description: 'Çok kurslu kademeli ilerleme ve dönüş tepesinde kapalı kilit',
+    badgeClass: 'bg-violet-950/80 text-violet-200 border-violet-700/70',
+  },
+  double_bed: {
+    label: 'Çift Ray İlmek',
+    shortCode: 'ÇR',
+    formula: 'N · N+w · N · N+w',
+    description: 'Ön ve arka iğne yatağında çift plaka ilmek oluşumu',
+    badgeClass: 'bg-[#293241] text-[#E0FBFC] border-[#3D5A80]',
+  },
+  front_bed: {
+    label: 'Ön Ray İlmek',
+    shortCode: 'ÖR',
+    formula: 'N · N+w · N+w · N+w',
+    description: 'Yalnızca ön iğne yatağında ilmek, arka yatakta bekleme',
+    badgeClass: 'bg-blue-950/80 text-blue-200 border-blue-700/70',
+  },
+  back_bed: {
+    label: 'Arka Ray İlmek',
+    shortCode: 'AR',
+    formula: 'N · N · N · N+w',
+    description: 'Yalnızca arka iğne yatağında ilmek, ön yatakta geçiş',
+    badgeClass: 'bg-slate-800/90 text-slate-200 border-slate-600/70',
+  },
+  inlay: {
+    label: 'Atkı / Sabit (Inlay)',
+    shortCode: 'TK',
+    formula: 'N · N · N · N',
+    description: 'İlmek başı oluşturmadan düz atkı / dolgu yatırması',
+    badgeClass: 'bg-amber-950/80 text-amber-200 border-amber-700/70',
+  },
+  terry_pile: {
+    label: 'Havlu / Bukle',
+    shortCode: 'HV',
+    formula: "N · N+w · N+3w · N'",
+    description: 'Yüzeyde hav halkası oluşturacak yüksek salınımlı bukle adımı',
+    badgeClass: 'bg-rose-950/80 text-rose-200 border-rose-700/70',
+  },
 };
 
-const MODE_SHORT_FORMULAS: Record<StitchLoopMode, string> = {
-  double_bed: 'N · N+1 · N · N+1',
-  front_bed: 'N · N+1 · N+1 · N+1',
-  back_bed: 'N · N · N · N+1',
-  inlay: 'N · N · N · N',
+const STEP_PHASE_META: Record<
+  1 | 2 | 3 | 4,
+  { code: string; label: string; badgeClass: string }
+> = {
+  1: {
+    code: 'ÖN',
+    label: 'Adım 1 · İğne Önü Başlangıç',
+    badgeClass: 'bg-sky-950/80 text-sky-300 border-sky-700/60',
+  },
+  2: {
+    code: 'OV',
+    label: 'Adım 2 · Overlap (İğne Önü Yatırma)',
+    badgeClass: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60',
+  },
+  3: {
+    code: 'AR',
+    label: 'Adım 3 · İğne Arkası Dönüş',
+    badgeClass: 'bg-indigo-950/80 text-indigo-300 border-indigo-700/60',
+  },
+  4: {
+    code: 'UN',
+    label: 'Adım 4 · Underlap (İğne Arkası Geçiş)',
+    badgeClass: 'bg-amber-950/75 text-amber-300 border-amber-700/60',
+  },
+};
+
+const StitchModeSvgIcon: React.FC<{
+  mode: StitchLoopMode;
+  color?: string;
+  className?: string;
+}> = ({ mode, color = '#98C1D9', className = 'w-7 h-6' }) => {
+  const stroke = color;
+  const muted = '#4F617B';
+
+  return (
+    <svg
+      viewBox="0 0 28 24"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      {mode === 'closed_lap' && (
+        <>
+          <circle cx="14" cy="6" r="1.4" fill={muted} />
+          <path
+            d="M 8 21 C 11 16, 17 13, 18 8 C 18.5 4.2, 16.5 2.5, 14 2.5 C 11.5 2.5, 9.5 4.2, 10 8 C 11 13, 17 16, 20 21"
+            stroke={stroke}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {mode === 'open_lap' && (
+        <>
+          <circle cx="14" cy="6.5" r="1.4" fill={muted} />
+          <path
+            d="M 7 21 C 8.5 14, 9.5 11, 9.5 7.5 C 9.5 4, 11.5 2.5, 14 2.5 C 16.5 2.5, 18.5 4, 18.5 7.5 C 18.5 11, 19.5 14, 21 21"
+            stroke={stroke}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {mode === 'pillar' && (
+        <>
+          <line x1="14" y1="2" x2="14" y2="22" stroke={muted} strokeWidth="1" strokeDasharray="2 2" />
+          <path
+            d="M 11 10 C 10 6, 11.2 3, 14 3 C 16.8 3, 18 6, 17 10 C 16 13, 12 13, 11 16 C 10 19, 11.5 21.5, 14 21.5 C 16.5 21.5, 18 19, 17 16"
+            stroke={stroke}
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {mode === 'tricot' && (
+        <>
+          <circle cx="8" cy="6" r="1.2" fill={muted} />
+          <circle cx="20" cy="6" r="1.2" fill={muted} />
+          <circle cx="8" cy="18" r="1.2" fill={muted} />
+          <circle cx="20" cy="18" r="1.2" fill={muted} />
+          <path
+            d="M 6 20 C 5.5 16, 10.5 16, 10 20 L 18 7 C 17.5 3.2, 22.5 3.2, 22 7 L 10 18"
+            stroke={stroke}
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {mode === 'cord' && (
+        <>
+          <circle cx="5" cy="12" r="1.1" fill={muted} />
+          <circle cx="14" cy="12" r="1.1" fill={muted} />
+          <circle cx="23" cy="12" r="1.1" fill={muted} />
+          <path
+            d="M 4 19 C 3.5 15.5, 7 15.5, 6.5 19 L 21.5 6 C 21 2.8, 24.5 2.8, 24 6 L 6.5 19"
+            stroke={stroke}
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {mode === 'atlas' && (
+        <>
+          <circle cx="6" cy="19" r="1.1" fill={muted} />
+          <circle cx="14" cy="12" r="1.1" fill={muted} />
+          <circle cx="22" cy="5" r="1.1" fill={muted} />
+          <path
+            d="M 5 21 L 12 15 L 21 9 C 23.5 7.5, 23.5 4.5, 20.5 4.5 L 12 9 L 6 14"
+            stroke={stroke}
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {mode === 'double_bed' && (
+        <>
+          <line x1="3" y1="6" x2="25" y2="6" stroke={muted} strokeWidth="1.2" strokeDasharray="2 2" />
+          <line x1="3" y1="18" x2="25" y2="18" stroke={muted} strokeWidth="1.2" strokeDasharray="2 2" />
+          <path
+            d="M 6 9 C 6 3.5, 11.5 3.5, 11.5 9 L 16.5 15 C 16.5 20.5, 22 20.5, 22 15"
+            stroke={stroke}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {mode === 'front_bed' && (
+        <>
+          <line x1="3" y1="6" x2="25" y2="6" stroke={stroke} strokeOpacity="0.45" strokeWidth="1.2" />
+          <line x1="3" y1="18" x2="25" y2="18" stroke={muted} strokeWidth="1" strokeDasharray="2 2" />
+          <path
+            d="M 8 15 L 10 8 C 10.5 3.2, 17.5 3.2, 18 8 L 20 15"
+            stroke={stroke}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {mode === 'back_bed' && (
+        <>
+          <line x1="3" y1="6" x2="25" y2="6" stroke={muted} strokeWidth="1" strokeDasharray="2 2" />
+          <line x1="3" y1="18" x2="25" y2="18" stroke={stroke} strokeOpacity="0.45" strokeWidth="1.2" />
+          <path
+            d="M 8 9 L 10 16 C 10.5 20.8, 17.5 20.8, 18 16 L 20 9"
+            stroke={stroke}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {mode === 'inlay' && (
+        <>
+          <circle cx="7" cy="9" r="1.3" fill={muted} />
+          <circle cx="14" cy="15" r="1.3" fill={muted} />
+          <circle cx="21" cy="9" r="1.3" fill={muted} />
+          <path
+            d="M 3 12 L 25 12"
+            stroke={stroke}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+        </>
+      )}
+      {mode === 'terry_pile' && (
+        <>
+          <line x1="3" y1="19" x2="25" y2="19" stroke={muted} strokeWidth="1.2" strokeDasharray="2 2" />
+          <path
+            d="M 4 19 L 9 19 C 9.5 10, 10.5 3, 14 3 C 17.5 3, 18.5 10, 19 19 L 24 19"
+            stroke={stroke}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+    </svg>
+  );
 };
 
 const DESC_MODE_LABELS: Record<DescendingStartMode, string> = {
@@ -108,7 +371,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
   userEmail,
   onUpdateTableExtras,
 }) => {
-  const initialSettings = useMemo(() => loadSavedTableSettings(), []);
+  const initialSettings = useMemo(() => resolvePatternTableSettings(pattern), [pattern.id]);
   const [barModes, setBarModes] = useState<Record<GuideBarId, StitchLoopMode>>(initialSettings.barModes);
   const [skipBehaviors, setSkipBehaviors] = useState<Record<GuideBarId, SkipBehaviorMode>>(
     initialSettings.skipBehaviors
@@ -180,6 +443,11 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
     if (lastLoadedPatternIdRef.current !== pattern.id) {
       lastLoadedPatternIdRef.current = pattern.id;
       const next = loadPatternTableExtras(pattern);
+      const nextSettings = resolvePatternTableSettings(pattern);
+      setBarModes(nextSettings.barModes);
+      setSkipBehaviors(nextSettings.skipBehaviors);
+      setLoopWidth(nextSettings.loopWidth);
+      setDescendingStartModes(nextSettings.descendingStartModes);
       setMayDensity(next.mayDensity);
       setRackTensionRows(next.rackTensionRows);
       setIsRackManualOverride(next.isRackManualOverride);
@@ -228,6 +496,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
     tableSkipOverrides?: Record<string, boolean>;
     deletedStepKeys?: string[];
     insertedStepsAfter?: Record<string, CustomTableStepRow[]>;
+    settings?: TableCalcSettings;
   }) => {
     const nextMay = patch?.mayDensity ?? mayDensity;
     const nextRackRows = patch?.rackTensionRows ?? rackTensionRows;
@@ -239,6 +508,14 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
     const nextTableSkips = patch?.tableSkipOverrides ?? tableSkipOverrides;
     const nextDeletedKeys = patch?.deletedStepKeys ?? deletedStepKeys;
     const nextInsertedMap = patch?.insertedStepsAfter ?? insertedStepsAfter;
+    const nextSettings: TableCalcSettings = patch?.settings ?? {
+      barModes,
+      skipBehaviors,
+      skipBehavior: skipBehaviors.GB1,
+      loopWidth,
+      descendingStartModes,
+      descendingStartMode: descendingStartModes.GB1,
+    };
 
     const fullExtras = {
       mayDensity: nextMay,
@@ -251,8 +528,10 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
       tableSkipOverrides: nextTableSkips,
       deletedStepKeys: nextDeletedKeys,
       insertedStepsAfter: nextInsertedMap,
+      settings: nextSettings,
     };
 
+    saveTableSettings(nextSettings);
     savePatternTableExtras(pattern.id, fullExtras);
     onUpdateTableExtras?.(
       nextMay,
@@ -261,6 +540,26 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
       nextRackNote,
       extractPatternTableExtrasData(fullExtras)
     );
+  };
+
+  const applySettingsUpdate = (patch: Partial<TableCalcSettings>) => {
+    const nextBarModes = patch.barModes ?? barModes;
+    const nextSkipBehaviors = patch.skipBehaviors ?? skipBehaviors;
+    const nextLoopWidth = patch.loopWidth ?? loopWidth;
+    const nextDescendingModes = patch.descendingStartModes ?? descendingStartModes;
+    const nextSettings: TableCalcSettings = {
+      barModes: nextBarModes,
+      skipBehaviors: nextSkipBehaviors,
+      skipBehavior: nextSkipBehaviors.GB1,
+      loopWidth: nextLoopWidth,
+      descendingStartModes: nextDescendingModes,
+      descendingStartMode: nextDescendingModes.GB1,
+    };
+    if (patch.barModes) setBarModes(nextBarModes);
+    if (patch.skipBehaviors) setSkipBehaviors(nextSkipBehaviors);
+    if (patch.loopWidth !== undefined) setLoopWidth(nextLoopWidth);
+    if (patch.descendingStartModes) setDescendingStartModes(nextDescendingModes);
+    persistExtras({ settings: nextSettings });
   };
 
   const handleMayChange = (val: string) => {
@@ -1169,14 +1468,14 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
         <div className="space-y-1">
           <button
             type="button"
-            onClick={() => setBarModes({ ...DEFAULT_HRD6_MODES })}
+            onClick={() => applySettingsUpdate({ barModes: { ...DEFAULT_HRD6_MODES } })}
             className="w-full h-8 px-2.5 bg-[#3D5A80]/30 hover:bg-[#3D5A80]/50 text-[#E0FBFC] border border-[#3D5A80] rounded-lg text-xs font-semibold text-left cursor-pointer transition-colors"
           >
             HRD6-EL Karma (Ön/Arka/Çift)
           </button>
           <button
             type="button"
-            onClick={() => setBarModes({ ...ALL_DOUBLE_MODES })}
+            onClick={() => applySettingsUpdate({ barModes: { ...ALL_DOUBLE_MODES } })}
             className="w-full h-8 px-2.5 bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-white border border-[#324056] rounded-lg text-xs font-semibold text-left cursor-pointer transition-colors"
           >
             Tümü Çift Ray İlmek
@@ -1184,10 +1483,12 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
           <button
             type="button"
             onClick={() => {
-              setBarModes({ ...DEFAULT_HRD6_MODES });
-              setSkipBehaviors({ ...DEFAULT_SKIP_BEHAVIORS });
-              setLoopWidth(1);
-              setDescendingStartModes({ ...DEFAULT_DESCENDING_MODES });
+              applySettingsUpdate({
+                barModes: { ...DEFAULT_HRD6_MODES },
+                skipBehaviors: { ...DEFAULT_SKIP_BEHAVIORS },
+                loopWidth: 1,
+                descendingStartModes: { ...DEFAULT_DESCENDING_MODES },
+              });
               setSelectedDescendingTarget('ALL');
             }}
             className="w-full h-8 px-2.5 bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-white border border-[#324056] rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
@@ -1256,17 +1557,15 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => {
-                    setSkipBehaviors((prev) => {
-                      const updated = { ...prev };
-                      if (selectedDescendingTarget === 'ALL') {
-                        ALL_GB_IDS.forEach((id) => {
-                          updated[id] = opt.id;
-                        });
-                      } else {
-                        updated[selectedDescendingTarget] = opt.id;
-                      }
-                      return updated;
-                    });
+                    const updated = { ...skipBehaviors };
+                    if (selectedDescendingTarget === 'ALL') {
+                      ALL_GB_IDS.forEach((id) => {
+                        updated[id] = opt.id;
+                      });
+                    } else {
+                      updated[selectedDescendingTarget] = opt.id;
+                    }
+                    applySettingsUpdate({ skipBehaviors: updated });
                   }}
                   className={`w-full h-7 px-2 rounded text-[11px] font-mono font-semibold border text-left cursor-pointer transition-colors ${
                     isActiveSkip
@@ -1287,7 +1586,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 <button
                   key={w}
                   type="button"
-                  onClick={() => setLoopWidth(w)}
+                  onClick={() => applySettingsUpdate({ loopWidth: w })}
                   className={`h-7 rounded text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
                     loopWidth === w
                       ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
@@ -1301,17 +1600,15 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
             <button
               type="button"
               onClick={() => {
-                setDescendingStartModes((prev) => {
-                  const updated = { ...prev };
-                  if (selectedDescendingTarget === 'ALL') {
-                    ALL_GB_IDS.forEach((id) => {
-                      updated[id] = nextDescModeForControls;
-                    });
-                  } else {
-                    updated[selectedDescendingTarget] = nextDescModeForControls;
-                  }
-                  return updated;
-                });
+                const updated = { ...descendingStartModes };
+                if (selectedDescendingTarget === 'ALL') {
+                  ALL_GB_IDS.forEach((id) => {
+                    updated[id] = nextDescModeForControls;
+                  });
+                } else {
+                  updated[selectedDescendingTarget] = nextDescModeForControls;
+                }
+                applySettingsUpdate({ descendingStartModes: updated });
               }}
               className="w-full h-8 px-2 rounded-lg text-[11px] font-semibold border bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] border-[#3B4C66] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
@@ -1396,6 +1693,8 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
               const currentSkipMode = skipBehaviors[gbId];
               const isActive = gb?.active ?? true;
 
+              const modeMeta = MODE_LABELS[currentMode] || MODE_LABELS.double_bed;
+
               return (
                 <div
                   key={gbId}
@@ -1407,43 +1706,80 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                       : 'border-[#253042] opacity-60'
                   }`}
                 >
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center justify-between text-xs gap-1">
                     <span className="font-bold font-mono flex items-center gap-1.5" style={{ color: gbColor }}>
                       <span className="w-2 h-2 rounded-xs shrink-0" style={{ backgroundColor: gbColor }} />
                       <span>{gbId}</span>
                     </span>
-                    <span className="text-[10px] text-[#7C90AA] font-mono">
-                      {isActive ? 'Aktif' : 'Pasif'}
-                    </span>
+                    <div className="flex items-center gap-1">
+                      <span
+                        title={`${modeMeta.label}: ${modeMeta.description}`}
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border leading-none ${modeMeta.badgeClass}`}
+                      >
+                        {modeMeta.shortCode}
+                      </span>
+                      <span className="text-[10px] text-[#7C90AA] font-mono">
+                        {isActive ? 'Aktif' : 'Pasif'}
+                      </span>
+                    </div>
                   </div>
 
-                  <select
-                    value={currentMode}
-                    onChange={(e) =>
-                      setBarModes((prev) => ({
-                        ...prev,
-                        [gbId]: e.target.value as StitchLoopMode,
-                      }))
-                    }
-                    className="w-full bg-[#10151F] border border-[#324056] rounded px-1.5 py-1 text-[11px] font-semibold text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9] cursor-pointer"
-                  >
-                    <option value="double_bed">{MODE_LABELS.double_bed}</option>
-                    <option value="front_bed">{MODE_LABELS.front_bed}</option>
-                    <option value="back_bed">{MODE_LABELS.back_bed}</option>
-                    <option value="inlay">{MODE_LABELS.inlay}</option>
-                  </select>
+                  <div className="flex items-center gap-1.5">
+                    <div
+                      title={`${modeMeta.label} (${modeMeta.shortCode}) — ${modeMeta.description}`}
+                      className="w-8 h-7 rounded bg-[#10151F] border border-[#324056] flex items-center justify-center shrink-0"
+                    >
+                      <StitchModeSvgIcon mode={currentMode} color={gbColor} className="w-7 h-5" />
+                    </div>
+                    <select
+                      value={currentMode}
+                      onChange={(e) =>
+                        applySettingsUpdate({
+                          barModes: {
+                            ...barModes,
+                            [gbId]: e.target.value as StitchLoopMode,
+                          },
+                        })
+                      }
+                      aria-label={`${gbId} İlmek Türü`}
+                      className="min-w-0 flex-1 h-7 bg-[#10151F] border border-[#324056] rounded px-1.5 text-[11px] font-semibold text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9] cursor-pointer"
+                    >
+                      <optgroup label="Temel Örme İlmekleri">
+                        <option value="closed_lap">{MODE_LABELS.closed_lap.label} ({MODE_LABELS.closed_lap.shortCode})</option>
+                        <option value="open_lap">{MODE_LABELS.open_lap.label} ({MODE_LABELS.open_lap.shortCode})</option>
+                        <option value="pillar">{MODE_LABELS.pillar.label} ({MODE_LABELS.pillar.shortCode})</option>
+                      </optgroup>
+                      <optgroup label="Çözgülü Yapı Örgüleri">
+                        <option value="tricot">{MODE_LABELS.tricot.label} ({MODE_LABELS.tricot.shortCode})</option>
+                        <option value="cord">{MODE_LABELS.cord.label} ({MODE_LABELS.cord.shortCode})</option>
+                        <option value="atlas">{MODE_LABELS.atlas.label} ({MODE_LABELS.atlas.shortCode})</option>
+                      </optgroup>
+                      <optgroup label="Çift Plaka & Özel Yapılar">
+                        <option value="double_bed">{MODE_LABELS.double_bed.label} ({MODE_LABELS.double_bed.shortCode})</option>
+                        <option value="front_bed">{MODE_LABELS.front_bed.label} ({MODE_LABELS.front_bed.shortCode})</option>
+                        <option value="back_bed">{MODE_LABELS.back_bed.label} ({MODE_LABELS.back_bed.shortCode})</option>
+                        <option value="inlay">{MODE_LABELS.inlay.label} ({MODE_LABELS.inlay.shortCode})</option>
+                        <option value="terry_pile">{MODE_LABELS.terry_pile.label} ({MODE_LABELS.terry_pile.shortCode})</option>
+                      </optgroup>
+                    </select>
+                  </div>
 
-                  <div className="text-[10px] font-mono text-[#A7B7CC] text-center bg-[#1D2432] rounded py-0.5">
-                    {MODE_SHORT_FORMULAS[currentMode]}
+                  <div
+                    title={modeMeta.description}
+                    className="text-[10px] font-mono text-[#A7B7CC] text-center bg-[#1D2432] rounded py-0.5 px-1 truncate"
+                  >
+                    {modeMeta.formula}
                   </div>
 
                   <button
                     type="button"
                     onClick={() =>
-                      setDescendingStartModes((prev) => ({
-                        ...prev,
-                        [gbId]: getNextDescendingMode(prev[gbId]),
-                      }))
+                      applySettingsUpdate({
+                        descendingStartModes: {
+                          ...descendingStartModes,
+                          [gbId]: getNextDescendingMode(descendingStartModes[gbId]),
+                        },
+                      })
                     }
                     title={`${gbId} için tüm kurslarda geçiş/düşüş yönünü değiştir (Zincir ±1 / Düşükten / Yüksekten)`}
                     className={`w-full px-1.5 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors flex items-center justify-center gap-1 ${
@@ -1461,10 +1797,12 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      setSkipBehaviors((prev) => ({
-                        ...prev,
-                        [gbId]: getNextSkipBehavior(prev[gbId]),
-                      }))
+                      applySettingsUpdate({
+                        skipBehaviors: {
+                          ...skipBehaviors,
+                          [gbId]: getNextSkipBehavior(skipBehaviors[gbId]),
+                        },
+                      })
                     }
                     title={`${gbId} için atlama (skip) modunu değiştir (Ön Atla / Arka Atla / Tam Atla)`}
                     className="w-full px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border cursor-pointer transition-colors bg-amber-950/60 text-amber-200 border-amber-700/70 hover:bg-amber-900/70 truncate"
@@ -1799,17 +2137,20 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                       )}
                     </button>
                   </th>
-                  <th className="py-2 px-2 sm:px-3 w-16 sm:w-20 border-r font-bold text-xs border-[#253042] text-[#A7B7CC]">
-                    Kurs
+                  <th className="py-2 px-2 sm:px-3 w-24 sm:w-28 border-r font-bold text-xs border-[#253042] text-[#A7B7CC]">
+                    Kurs / Adım
                   </th>
                   {displayBars.map((gbId) => {
                     const gb = pattern.guideBars[gbId];
                     const gbColor = gb?.color || '#3D5A80';
                     const isDimmed = focusBarFilter !== 'ALL' && focusBarFilter !== gbId;
+                    const colMode = barModes[gbId] || 'double_bed';
+                    const colMeta = MODE_LABELS[colMode] || MODE_LABELS.double_bed;
                     return (
                       <th
                         key={gbId}
-                        className={`py-2 px-2 sm:px-4 border-r font-bold border-[#253042] transition-opacity ${
+                        title={`${gbId} · ${colMeta.label} (${colMeta.shortCode}): ${colMeta.description}`}
+                        className={`py-1.5 px-2 sm:px-3 border-r font-bold border-[#253042] transition-opacity ${
                           isDimmed ? 'opacity-40' : ''
                         }`}
                         style={{
@@ -1817,12 +2158,20 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                           borderBottom: `2px solid ${gbColor}`,
                         }}
                       >
-                        <div className="flex items-center justify-center gap-1.5">
-                          <span
-                            className="w-2 h-2 rounded-xs shrink-0"
-                            style={{ backgroundColor: gbColor }}
-                          />
-                          <span>{gbId}</span>
+                        <div className="flex flex-col items-center justify-center gap-0.5">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <span
+                              className="w-2 h-2 rounded-xs shrink-0"
+                              style={{ backgroundColor: gbColor }}
+                            />
+                            <span>{gbId}</span>
+                          </div>
+                          <div className="flex items-center justify-center gap-1">
+                            <StitchModeSvgIcon mode={colMode} color={gbColor} className="w-4 h-3.5 shrink-0" />
+                            <span className={`px-1 py-px rounded text-[9px] font-mono font-bold border leading-none ${colMeta.badgeClass}`}>
+                              {colMeta.shortCode}
+                            </span>
+                          </div>
                         </div>
                       </th>
                     );
@@ -1897,16 +2246,39 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                           )}
                         </button>
                       </td>
-                      <td className={`py-1 px-2 sm:px-3 ${cellBorderRight}`}>
-                        {isCourseStart ? (
-                          <span className="inline-block font-bold text-[#98C1D9]">
-                            {item.courseIndex}
+                      <td className={`py-1 px-1.5 sm:px-2 ${cellBorderRight}`}>
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center gap-1 min-w-0">
+                            {isCourseStart ? (
+                              <span className="inline-block font-bold text-[#98C1D9] tabular-nums">
+                                {item.courseIndex}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] select-none text-[#7C90AA] tabular-nums pl-1">
+                                ·{item.stepInCourse}
+                              </span>
+                            )}
+                            {item.isInserted && (
+                              <span
+                                title="Tabloya sonradan eklenen ekstra adım"
+                                className="px-1 py-px rounded text-[8px] font-sans font-bold bg-cyan-950/90 text-cyan-300 border border-cyan-700/70 leading-none"
+                              >
+                                EK
+                              </span>
+                            )}
+                            {isTableManualOverride && isCourseStart && (
+                              <span title="Elle sabitlenmiş tablo satırı" className="text-amber-400">
+                                <Lock className="w-2.5 h-2.5" />
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            title={STEP_PHASE_META[item.stepInCourse].label}
+                            className={`px-1 py-px rounded text-[9px] font-mono font-bold border leading-none shrink-0 ${STEP_PHASE_META[item.stepInCourse].badgeClass}`}
+                          >
+                            {STEP_PHASE_META[item.stepInCourse].code}
                           </span>
-                        ) : (
-                          <span className="text-[10px] select-none text-[#7C90AA]">
-                            ·{item.stepInCourse}
-                          </span>
-                        )}
+                        </div>
                       </td>
 
                       {displayBars.map((gbId) => {
@@ -1919,19 +2291,29 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                         const isEditingThis = editingCell?.key === cellKey;
                         const isSkipped = Boolean(item.skippedBars[gbId]);
                         const gbColor = pattern.guideBars[gbId]?.color || '#3D5A80';
+                        const cellBarMode = barModes[gbId] || 'double_bed';
+                        const isTerryPeakStep =
+                          cellBarMode === 'terry_pile' &&
+                          item.stepInCourse === 3 &&
+                          !isSkipped &&
+                          Math.abs(val - (item.sourceValues[gbId] ?? val)) >= 2;
 
                         const cellStateClass = isManuallyEdited
                           ? 'bg-[#3D5A80]/35 text-[#E0FBFC] font-bold'
                           : isSkipped
                           ? 'bg-amber-950/45 text-amber-300 font-bold'
+                          : isTerryPeakStep
+                          ? 'bg-rose-950/35 text-rose-200 font-bold'
                           : '';
 
                         return (
                           <td
                             key={gbId}
                             className={`p-0.5 sm:px-2 ${cellBorderRight} ${cellStateClass}`}
-                            title={`Kurs ${item.courseIndex} · Adım ${item.stepInCourse} · ${gbId}: ${val}${
-                              isManuallyEdited ? ' (ELLE DÜZENLENDİ)' : isSkipped ? ' (ATLAMA AKTİF)' : ''
+                            title={`Kurs ${item.courseIndex} · ${STEP_PHASE_META[item.stepInCourse].label} · ${gbId} (${MODE_LABELS[cellBarMode].label}): ${val}${
+                              isManuallyEdited ? ' · ELLE DÜZENLENDİ' : ''
+                            }${isSkipped ? ' · ATLAMA AKTİF' : ''}${
+                              isTerryPeakStep ? ' · YÜKSEK HAV SALINIMI' : ''
                             }`}
                           >
                             <div className="inline-flex items-center justify-center gap-1 w-full">
@@ -1996,6 +2378,22 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                                   ATLA
                                 </span>
                               )}
+                              {isManuallyEdited && !isEditingThis && (
+                                <span
+                                  title="Elle değiştirilmiş adım değeri"
+                                  className="text-[8px] px-1 py-px rounded font-mono font-bold bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/50 shrink-0 leading-none"
+                                >
+                                  EL
+                                </span>
+                              )}
+                              {isTerryPeakStep && !isManuallyEdited && (
+                                <span
+                                  title="Yüksek salınımlı havlu/bukle tepesi"
+                                  className="text-[8px] px-1 py-px rounded font-mono font-bold bg-rose-900/80 text-rose-200 border border-rose-600/60 shrink-0 leading-none"
+                                >
+                                  HAV
+                                </span>
+                              )}
                             </div>
                           </td>
                         );
@@ -2010,10 +2408,16 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
 
           {/* Footer Info Note */}
           <div className="px-3.5 py-2 border-t text-[11px] flex flex-wrap items-center justify-between gap-2 bg-[#1D2432] border-[#324056] text-[#A7B7CC]">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <Info className="w-3.5 h-3.5 shrink-0 text-[#98C1D9]" />
-              <span>
-                Her kurs numarası altında 4 makine adımı listelenir. Desen verisi korunur.
+              <span className="font-mono text-[10px]">
+                <strong className="text-sky-300">ÖN</strong> Ön Başlangıç ·{' '}
+                <strong className="text-emerald-300">OV</strong> Overlap ·{' '}
+                <strong className="text-indigo-300">AR</strong> Arka Dönüş ·{' '}
+                <strong className="text-amber-300">UN</strong> Underlap ·{' '}
+                <strong className="text-[#E0FBFC]">EL</strong> Elle ·{' '}
+                <strong className="text-[#EE6C4D]">ATLA</strong> Atlama ·{' '}
+                <strong className="text-cyan-300">EK</strong> Eklenen
               </span>
             </div>
             <span className="font-mono font-semibold text-[#E0FBFC]">

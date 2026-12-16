@@ -7,6 +7,7 @@ import {
   SafetyConfig,
   PatternRow,
   MachineWorkspacePrefs,
+  ActiveTab,
 } from '../types';
 
 interface WirePlannerTabProps {
@@ -23,6 +24,7 @@ interface WirePlannerTabProps {
   machinePrefs?: MachineWorkspacePrefs;
   onChangeMachinePrefs?: (partial: Partial<MachineWorkspacePrefs>) => void;
   maxActiveGuideBars?: number;
+  onNavigateTab?: (tab: ActiveTab) => void;
 }
 
 export const WirePlannerTab: React.FC<WirePlannerTabProps> = (props) => (

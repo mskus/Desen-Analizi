@@ -1,10 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { GuideBarId, PatternData, SimulationWorkspacePrefs } from '../../types';
+import {
+  GuideBarId,
+  PatternData,
+  SimulationWorkspacePrefs,
+  StitchVisualStyle,
+} from '../../types';
 import {
   buildBarYarnStrands,
   detectGpuCapability,
   disposeObject3D,
+  resolveStitchVisualStyle,
 } from './gpuUtils';
 import { Cpu, AlertTriangle } from 'lucide-react';
 import { getActiveCanvasColorHex, isActiveThemeLight } from '../../utils/themePalettes';
@@ -27,7 +33,18 @@ interface Gpu2DFabricViewportProps {
   onChangeSimPrefs?: (partial: Partial<SimulationWorkspacePrefs>) => void;
   onRegisterCanvasCapture?: (getter: (() => HTMLCanvasElement | null) | null) => void;
   actionsRef?: React.MutableRefObject<Gpu2DViewerActions | null>;
+  activeCourseProgress?: number | null;
 }
+
+const STYLE_LABELS: Record<StitchVisualStyle, string> = {
+  realistic_twist: 'Gerçekçi Bükümlü',
+  loop_topology: 'Açık / Kapalı İlmek',
+  technical_centerline: 'Teknik Merkez Çizgisi',
+  inlay_focus: 'Atlama / Yatırma Odak',
+  xray_wireframe: 'İskelet / Topoloji',
+};
+
+const PITCH_Y = 1.15;
 
 export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
   pattern,
@@ -40,6 +57,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
   onChangeSimPrefs,
   onRegisterCanvasCapture,
   actionsRef,
+  activeCourseProgress = null,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const captureCbRef = useRef(onRegisterCanvasCapture);
@@ -47,6 +65,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
   const [gpuInfo] = useState(() => detectGpuCapability());
   const [contextLost, setContextLost] = useState(false);
   const lightBackdrop = simPrefs?.gpu2dLightBackdrop ?? false;
+  const visualStyle: StitchVisualStyle = resolveStitchVisualStyle(simPrefs);
 
   const [internalRx] = useState(Math.max(1, Math.min(4, repeatX)));
   const [internalRy] = useState(Math.max(1, Math.min(4, repeatY)));
@@ -66,6 +85,9 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
   const zoomRef = useRef(zoomFactor);
   zoomRef.current = zoomFactor;
   const updateFrustumRef = useRef<(() => void) | null>(null);
+  const updateRevealRef = useRef<((progress: number | null) => void) | null>(null);
+  const activeCourseProgressRef = useRef<number | null>(activeCourseProgress);
+  activeCourseProgressRef.current = activeCourseProgress;
   const prevFitKeyRef = useRef<string>(`${pattern.id}_${rx}_${ry}`);
 
   const backdropStyle = simPrefs?.canvasBackdropStyle || 'dots_grid';
@@ -94,7 +116,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     };
   });
 
-  // Reset pan & zoom ONLY when pattern or repeats change after mount (NOT on tab return!)
+  // Reset pan & zoom ONLY when pattern or repeats change after mount
   useEffect(() => {
     const nextKey = `${pattern.id}_${rx}_${ry}`;
     if (prevFitKeyRef.current !== nextKey) {
@@ -113,6 +135,11 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     }
   }, [zoomFactor]);
 
+  // Apply smooth course playback reveal without rebuilding WebGL scene
+  useEffect(() => {
+    updateRevealRef.current?.(activeCourseProgress);
+  }, [activeCourseProgress]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container || !gpuInfo.supported) return;
@@ -127,6 +154,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
       preserveDrawingBuffer: true,
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.localClippingEnabled = true;
     renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, gpuInfo.isSoftwareRenderer ? 1 : 2)
     );
@@ -156,8 +184,8 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     camera.lookAt(bounds.centerX, bounds.centerY, 0);
 
     // Crisp bright 2D CAD illumination
-    scene.add(new THREE.HemisphereLight('#ffffff', '#334155', 1.0));
-    const dirLight = new THREE.DirectionalLight('#f8fafc', 0.72);
+    scene.add(new THREE.HemisphereLight('#ffffff', '#334155', 1.05));
+    const dirLight = new THREE.DirectionalLight('#f8fafc', 0.78);
     dirLight.position.set(bounds.centerX + 12, bounds.centerY + 20, 32);
     scene.add(dirLight);
 
@@ -219,55 +247,180 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
       }
     }
 
-    // GPU Instanced Yarn Segments + Stitch Nodes per Guide Bar (100% of needles & courses!)
-    const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 6, 1);
-    const unitNode = new THREE.SphereGeometry(1, 6, 6);
+    // Horizontal course reveal clipping plane & glowing scanline bar
+    const courseClipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);
+    const clipPlanes = [courseClipPlane];
+
+    const scanGroup = new THREE.Group();
+    scanGroup.visible = false;
+    const scanWidth = bounds.width + 2.0;
+    const scanCore = new THREE.Mesh(
+      new THREE.PlaneGeometry(scanWidth, 0.14),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.95 })
+    );
+    scanCore.position.set(0, 0, 6);
+    scanGroup.add(scanCore);
+    const scanGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(scanWidth, 0.85),
+      new THREE.MeshBasicMaterial({
+        color: '#5B9BD5',
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+      })
+    );
+    scanGlow.position.set(0, -0.35, 5.8);
+    scanGroup.add(scanGlow);
+    scanGroup.position.set(bounds.centerX, bounds.minY, 0);
+    scene.add(scanGroup);
+
+    // GPU Instanced Yarn Segments + Stitch Nodes per Guide Bar
+    const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 8, 1);
+    const unitNode = new THREE.SphereGeometry(1, 8, 8);
     const dummy = new THREE.Object3D();
     const upVec = new THREE.Vector3(0, 1, 0);
     const dirVec = new THREE.Vector3();
     const midVec = new THREE.Vector3();
     const p1 = new THREE.Vector3();
     const p2 = new THREE.Vector3();
+    const tmpColor = new THREE.Color();
 
     built.bars.forEach((bar) => {
-      let segCount = 0;
+      let knitSegCount = 0;
+      let inlaySegCount = 0;
       let nodeCount = 0;
       bar.strands.forEach((strand) => {
-        segCount += Math.max(0, strand.length - 1);
         nodeCount += strand.length;
+        for (let i = 0; i < strand.length - 1; i++) {
+          if (strand[i].isSkip || strand[i + 1].isSkip) inlaySegCount++;
+          else knitSegCount++;
+        }
       });
-      if (segCount === 0) return;
+      const totalSegs = knitSegCount + inlaySegCount;
+      if (totalSegs === 0) return;
 
-      const mat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(bar.color),
-        roughness: 0.58,
+      const baseColor = new THREE.Color(bar.color);
+      const isInlayFocus = visualStyle === 'inlay_focus';
+      const isCenterline = visualStyle === 'technical_centerline';
+      const isWireframe = visualStyle === 'xray_wireframe';
+      const isTopology = visualStyle === 'loop_topology';
+      const isRealistic = visualStyle === 'realistic_twist';
+
+      // Optional drop shadow layer in realistic_twist mode for tactile 2D depth
+      if (isRealistic && !lightBackdrop) {
+        const shadowMat = new THREE.MeshBasicMaterial({
+          color: '#060910',
+          transparent: true,
+          opacity: 0.36 * bar.opacity,
+          depthWrite: false,
+          clippingPlanes: clipPlanes,
+        });
+        const shadowMesh = new THREE.InstancedMesh(unitCyl, shadowMat, totalSegs);
+        shadowMesh.frustumCulled = false;
+        let shIdx = 0;
+        bar.strands.forEach((strand) => {
+          for (let i = 0; i < strand.length - 1; i++) {
+            const pt = strand[i];
+            const nxt = strand[i + 1];
+            p1.set(pt.x + 0.08, pt.y - 0.08, bar.zLayer * 0.45 - 0.14);
+            p2.set(nxt.x + 0.08, nxt.y - 0.08, bar.zLayer * 0.45 - 0.14);
+            dirVec.subVectors(p2, p1);
+            const len = dirVec.length();
+            midVec.addVectors(p1, p2).multiplyScalar(0.5);
+            dummy.position.copy(midVec);
+            if (len > 0.0001) dummy.quaternion.setFromUnitVectors(upVec, dirVec.normalize());
+            else dummy.quaternion.identity();
+            const segR = (pt.isSkip || nxt.isSkip ? bar.radius * 0.72 : bar.radius * 1.12);
+            dummy.scale.set(segR, Math.max(0.01, len), segR * 0.4);
+            dummy.updateMatrix();
+            shadowMesh.setMatrixAt(shIdx++, dummy.matrix);
+          }
+        });
+        shadowMesh.instanceMatrix.needsUpdate = true;
+        group.add(shadowMesh);
+      }
+
+      // Main knit / full segment mesh
+      const knitMat = new THREE.MeshStandardMaterial({
+        color: isTopology ? new THREE.Color('#ffffff') : baseColor,
+        roughness: isRealistic ? 0.56 : 0.48,
+        metalness: 0.04,
+        transparent: isInlayFocus || isCenterline || bar.opacity < 0.99,
+        opacity: isInlayFocus ? 0.25 : isCenterline ? 0.35 : bar.opacity,
+        depthWrite: !(isInlayFocus || isCenterline),
+        clippingPlanes: clipPlanes,
+      });
+
+      const segCountMain = isInlayFocus ? knitSegCount : totalSegs;
+      const segMesh =
+        segCountMain > 0 ? new THREE.InstancedMesh(unitCyl, knitMat, segCountMain) : null;
+      if (segMesh) segMesh.frustumCulled = false;
+
+      // Dedicated opaque accented inlay mesh in inlay_focus mode
+      let inlayMesh: THREE.InstancedMesh | null = null;
+      if (isInlayFocus && inlaySegCount > 0) {
+        const inlayMat = new THREE.MeshStandardMaterial({
+          color: baseColor.clone().lerp(new THREE.Color('#ffffff'), 0.15),
+          emissive: baseColor,
+          emissiveIntensity: 0.3,
+          roughness: 0.36,
+          metalness: 0.04,
+          clippingPlanes: clipPlanes,
+        });
+        inlayMesh = new THREE.InstancedMesh(unitCyl, inlayMat, inlaySegCount);
+        inlayMesh.frustumCulled = false;
+      }
+
+      const nodeMat = new THREE.MeshStandardMaterial({
+        color: isTopology ? new THREE.Color('#ffffff') : baseColor,
+        roughness: 0.45,
         metalness: 0.05,
-        transparent: bar.opacity < 0.99,
-        opacity: bar.opacity,
+        transparent: isInlayFocus || isCenterline || bar.opacity < 0.99,
+        opacity: isInlayFocus ? 0.28 : isCenterline ? 0.4 : bar.opacity,
+        depthWrite: !(isInlayFocus || isCenterline),
+        clippingPlanes: clipPlanes,
       });
-
-      const segMesh = new THREE.InstancedMesh(unitCyl, mat, segCount);
-      const nodeMesh = new THREE.InstancedMesh(unitNode, mat, nodeCount);
-      segMesh.frustumCulled = false;
+      const nodeMesh = new THREE.InstancedMesh(unitNode, nodeMat, nodeCount);
       nodeMesh.frustumCulled = false;
 
+      const centerlinePts: number[] = [];
+
       let sIdx = 0;
+      let iIdx = 0;
       let nIdx = 0;
+
+      const openTint = baseColor.clone().lerp(new THREE.Color('#bae6fd'), 0.38);
+      const inlayTint = baseColor.clone().lerp(new THREE.Color('#f59e0b'), 0.45);
+      const closedNodeColor = new THREE.Color('#34d399');
 
       bar.strands.forEach((strand) => {
         for (let i = 0; i < strand.length; i++) {
           const pt = strand[i];
-          dummy.position.set(pt.x, pt.y, bar.zLayer * 0.45 + (pt.isSkip ? -0.1 : 0.08));
+          dummy.position.set(pt.x, pt.y, bar.zLayer * 0.45 + (pt.isSkip ? -0.1 : 0.1));
           dummy.quaternion.identity();
-          const r = pt.isSkip ? bar.radius * 0.65 : bar.radius * 1.15;
+          const baseNodeR = pt.isSkip ? bar.radius * 0.65 : bar.radius * 1.15;
+          const r = isWireframe ? Math.max(0.085, bar.radius * 1.25) : baseNodeR;
           dummy.scale.set(r, r, r * 0.6);
           dummy.updateMatrix();
-          nodeMesh.setMatrixAt(nIdx++, dummy.matrix);
+          nodeMesh.setMatrixAt(nIdx, dummy.matrix);
+          if (isTopology) {
+            tmpColor.copy(
+              pt.isSkip ? inlayTint : pt.isClosed ? closedNodeColor : openTint
+            );
+            nodeMesh.setColorAt(nIdx, tmpColor);
+          }
+          nIdx++;
 
           if (i < strand.length - 1) {
             const nxt = strand[i + 1];
+            const isInlaySeg = pt.isSkip || nxt.isSkip;
             p1.set(pt.x, pt.y, bar.zLayer * 0.45);
             p2.set(nxt.x, nxt.y, bar.zLayer * 0.45);
+
+            if (isCenterline) {
+              centerlinePts.push(p1.x, p1.y, p1.z + 0.18, p2.x, p2.y, p2.z + 0.18);
+            }
+
             dirVec.subVectors(p2, p1);
             const len = dirVec.length();
             midVec.addVectors(p1, p2).multiplyScalar(0.5);
@@ -278,26 +431,79 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
             } else {
               dummy.quaternion.identity();
             }
-            const segR = pt.isSkip || nxt.isSkip ? bar.radius * 0.72 : bar.radius * 1.05;
-            dummy.scale.set(segR, Math.max(0.01, len), segR * 0.7);
-            dummy.updateMatrix();
-            segMesh.setMatrixAt(sIdx++, dummy.matrix);
+
+            if (isInlayFocus && isInlaySeg && inlayMesh) {
+              const segR = bar.radius * 1.25;
+              dummy.scale.set(segR, Math.max(0.01, len), segR * 0.7);
+              dummy.updateMatrix();
+              inlayMesh.setMatrixAt(iIdx++, dummy.matrix);
+            } else if (segMesh) {
+              const segR = isWireframe
+                ? Math.max(0.035, bar.radius * 0.46)
+                : isInlaySeg
+                ? bar.radius * 0.72
+                : bar.radius * 1.05;
+              dummy.scale.set(segR, Math.max(0.01, len), segR * 0.7);
+              dummy.updateMatrix();
+              segMesh.setMatrixAt(sIdx, dummy.matrix);
+              if (isTopology) {
+                tmpColor.copy(
+                  isInlaySeg ? inlayTint : pt.isClosed ? baseColor : openTint
+                );
+                segMesh.setColorAt(sIdx, tmpColor);
+              }
+              sIdx++;
+            }
           }
         }
       });
 
-      segMesh.instanceMatrix.needsUpdate = true;
+      if (segMesh) {
+        segMesh.instanceMatrix.needsUpdate = true;
+        if (segMesh.instanceColor) segMesh.instanceColor.needsUpdate = true;
+        group.add(segMesh);
+      }
+      if (inlayMesh) {
+        inlayMesh.instanceMatrix.needsUpdate = true;
+        group.add(inlayMesh);
+      }
       nodeMesh.instanceMatrix.needsUpdate = true;
-      group.add(segMesh);
+      if (nodeMesh.instanceColor) nodeMesh.instanceColor.needsUpdate = true;
       group.add(nodeMesh);
+
+      if (isCenterline && centerlinePts.length > 0) {
+        const lineGeo = new THREE.BufferGeometry();
+        lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(centerlinePts, 3));
+        const axisColor = baseColor.clone().lerp(new THREE.Color('#ffffff'), 0.5);
+        const lineMat = new THREE.LineBasicMaterial({
+          color: axisColor,
+          transparent: true,
+          opacity: 0.96,
+          clippingPlanes: clipPlanes,
+        });
+        group.add(new THREE.LineSegments(lineGeo, lineMat));
+      }
     });
+
+    const applyReveal = (progress: number | null) => {
+      if (progress !== null && progress !== undefined) {
+        const clamped = Math.max(0, Math.min(built.totalCourses, progress));
+        const activeY = clamped * PITCH_Y - 0.15 * PITCH_Y;
+        courseClipPlane.constant = activeY;
+        scanGroup.visible = true;
+        scanGroup.position.set(bounds.centerX, activeY, 0);
+      } else {
+        courseClipPlane.constant = 1e6;
+        scanGroup.visible = false;
+      }
+      renderer.render(scene, camera);
+    };
 
     const updateCameraFrustum = () => {
       const curW = Math.max(300, container.clientWidth);
       const curH = Math.max(420, container.clientHeight);
       const curAspect = curW / curH;
 
-      // Exact aspect-aware fit so 100% of pattern width AND height are visible at zoom = 1
       const fitHalfH = Math.max(fitH * 0.54, (fitW * 0.54) / curAspect) / zoomRef.current;
       const fitHalfW = fitHalfH * curAspect;
 
@@ -312,10 +518,11 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
       camera.lookAt(cx, cy, 0);
       camera.updateProjectionMatrix();
       renderer.setSize(curW, curH);
-      renderer.render(scene, camera);
+      applyReveal(activeCourseProgressRef.current);
     };
 
     updateFrustumRef.current = updateCameraFrustum;
+    updateRevealRef.current = applyReveal;
     updateCameraFrustum();
 
     // Pan & Zoom interactions
@@ -384,6 +591,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
 
     return () => {
       updateFrustumRef.current = null;
+      updateRevealRef.current = null;
       resizeObserver.disconnect();
       themeObserver.disconnect();
       captureCbRef.current?.(null);
@@ -398,7 +606,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
       disposeObject3D(scene);
       renderer.dispose();
     };
-  }, [built, lightBackdrop, backdropStyle, stepInterval, gpuInfo]);
+  }, [built, visualStyle, lightBackdrop, backdropStyle, stepInterval, gpuInfo]);
 
   if (!gpuInfo.supported || contextLost) {
     return (
@@ -423,6 +631,10 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
         <span className="flex items-center gap-1.5 font-semibold text-[#98C1D9]">
           <Cpu className="w-3.5 h-3.5" />
           <span>Vektör 2D</span>
+        </span>
+        <span className="text-[#4F617B]">·</span>
+        <span className="text-[11px] font-medium text-[#E0FBFC]">
+          {STYLE_LABELS[visualStyle]}
         </span>
         <span className="text-[#4F617B]">·</span>
         <span className="font-mono text-[#F1F5F9] tabular-nums">

@@ -2,6 +2,19 @@ export type GuideBarId = 'GB1' | 'GB2' | 'GB3' | 'GB4' | 'GB5' | 'GB6';
 
 export type LineStyle = 'solid' | 'dashed' | 'long-dash' | 'dotted' | 'dash-dot' | 'dash-dot-dot';
 
+export type StitchLoopMode =
+  | 'closed_lap'
+  | 'open_lap'
+  | 'pillar'
+  | 'tricot'
+  | 'cord'
+  | 'atlas'
+  | 'double_bed'
+  | 'front_bed'
+  | 'back_bed'
+  | 'inlay'
+  | 'terry_pile';
+
 export interface GuideBarConfig {
   id: GuideBarId;
   name: string;
@@ -148,6 +161,15 @@ export interface LockedTableStepSnapshot {
   isInserted?: boolean;
 }
 
+export interface PatternTableSettingsSnapshot {
+  barModes: Record<GuideBarId, StitchLoopMode>;
+  skipBehaviors: Record<GuideBarId, 'front_skip' | 'back_skip' | 'full_skip'>;
+  skipBehavior?: 'front_skip' | 'back_skip' | 'full_skip';
+  loopWidth: number;
+  descendingStartModes: Record<GuideBarId, 'smooth_chain' | 'low_first' | 'high_first'>;
+  descendingStartMode?: 'smooth_chain' | 'low_first' | 'high_first';
+}
+
 export interface PatternTableExtrasData {
   isTableManualOverride?: boolean;
   lockedTableRows?: LockedTableStepSnapshot[];
@@ -155,6 +177,7 @@ export interface PatternTableExtrasData {
   tableSkipOverrides?: Record<string, boolean>;
   deletedStepKeys?: string[];
   insertedStepsAfter?: Record<string, CustomTableStepSnapshot[]>;
+  settings?: PatternTableSettingsSnapshot;
 }
 
 export type ActiveTab = 'simulation' | 'editor' | 'library' | 'machine' | 'planner' | 'combs' | 'analysis' | 'table' | 'settings' | 'logs' | 'admin';
@@ -292,6 +315,12 @@ export type SimulationDisplayMode = 'fabric' | 'technical' | 'dual';
 export type SaveSyncStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
 export type Fabric3DRenderStyle = 'realistic' | 'topology' | 'wireframe';
+export type StitchVisualStyle =
+  | 'realistic_twist'
+  | 'loop_topology'
+  | 'technical_centerline'
+  | 'inlay_focus'
+  | 'xray_wireframe';
 export type Fabric3DCameraPreset = 'front' | 'back' | 'iso' | 'side' | 'macro';
 export type Kinematics3DCameraPreset = 'front' | 'knitting' | 'section' | 'macro' | 'top';
 export type CanvasBackdropStyle =
@@ -335,6 +364,8 @@ export interface SimulationWorkspacePrefs {
   binaryInvert: boolean;
   binaryPatternText: string;
   showPerformanceHud: boolean;
+  // Unified Stitch Visual Style & Yarn Quality across all 2D & 3D views
+  stitchVisualStyle?: StitchVisualStyle;
   // GPU 2D viewport state
   gpu2dLightBackdrop: boolean;
   gpu2dZoomFactor: number;

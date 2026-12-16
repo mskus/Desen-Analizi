@@ -1,8 +1,28 @@
-import { GuideBarId, PatternData, PatternTableExtrasData, RackTensionRow } from '../types';
+import {
+  GuideBarId,
+  PatternData,
+  PatternTableExtrasData,
+  RackTensionRow,
+  StitchLoopMode,
+} from '../types';
 
-export type StitchLoopMode = 'double_bed' | 'front_bed' | 'back_bed' | 'inlay';
+export type { StitchLoopMode };
 export type SkipBehaviorMode = 'front_skip' | 'back_skip' | 'full_skip';
 export type DescendingStartMode = 'smooth_chain' | 'low_first' | 'high_first';
+
+export const ALL_STITCH_LOOP_MODES: StitchLoopMode[] = [
+  'closed_lap',
+  'open_lap',
+  'pillar',
+  'tricot',
+  'cord',
+  'atlas',
+  'double_bed',
+  'front_bed',
+  'back_bed',
+  'inlay',
+  'terry_pile',
+];
 
 export const ALL_GB_IDS: GuideBarId[] = ['GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6'];
 
@@ -85,6 +105,89 @@ function normalizeSkipBehavior(val: unknown, fallback: SkipBehaviorMode): SkipBe
   return fallback;
 }
 
+const STITCH_MODE_SET = new Set<string>(ALL_STITCH_LOOP_MODES);
+
+function normalizeStitchLoopMode(val: unknown, fallback: StitchLoopMode): StitchLoopMode {
+  if (typeof val === 'string' && STITCH_MODE_SET.has(val)) {
+    return val as StitchLoopMode;
+  }
+  return fallback;
+}
+
+function sanitizeTableSettings(
+  input?: Partial<TableCalcSettings> | null,
+  fallback?: TableCalcSettings
+): TableCalcSettings {
+  const base = fallback ?? createDefaultTableSettings();
+  if (!input) {
+    return {
+      barModes: { ...base.barModes },
+      skipBehaviors: { ...base.skipBehaviors },
+      skipBehavior: base.skipBehavior ?? base.skipBehaviors.GB1,
+      loopWidth: base.loopWidth,
+      descendingStartModes: { ...base.descendingStartModes },
+      descendingStartMode: base.descendingStartMode ?? base.descendingStartModes.GB1,
+    };
+  }
+
+  const barModes = { ...base.barModes };
+  if (input.barModes) {
+    ALL_GB_IDS.forEach((gbId) => {
+      if (input.barModes && gbId in input.barModes) {
+        barModes[gbId] = normalizeStitchLoopMode(input.barModes[gbId], base.barModes[gbId]);
+      }
+    });
+  }
+
+  const skipBehaviors = { ...base.skipBehaviors };
+  if (input.skipBehaviors) {
+    ALL_GB_IDS.forEach((gbId) => {
+      if (input.skipBehaviors && gbId in input.skipBehaviors) {
+        skipBehaviors[gbId] = normalizeSkipBehavior(
+          input.skipBehaviors[gbId],
+          base.skipBehaviors[gbId]
+        );
+      }
+    });
+  } else if (input.skipBehavior) {
+    const m = normalizeSkipBehavior(input.skipBehavior, base.skipBehaviors.GB1);
+    ALL_GB_IDS.forEach((gbId) => {
+      skipBehaviors[gbId] = m;
+    });
+  }
+
+  const descendingStartModes = { ...base.descendingStartModes };
+  if (input.descendingStartModes) {
+    ALL_GB_IDS.forEach((gbId) => {
+      if (input.descendingStartModes && gbId in input.descendingStartModes) {
+        descendingStartModes[gbId] = normalizeDescendingMode(
+          input.descendingStartModes[gbId],
+          base.descendingStartModes[gbId]
+        );
+      }
+    });
+  } else if (input.descendingStartMode) {
+    const m = normalizeDescendingMode(input.descendingStartMode, base.descendingStartModes.GB1);
+    ALL_GB_IDS.forEach((gbId) => {
+      descendingStartModes[gbId] = m;
+    });
+  }
+
+  const loopWidth =
+    typeof input.loopWidth === 'number' && Number.isFinite(input.loopWidth) && input.loopWidth >= 1
+      ? Math.max(1, Math.min(4, Math.round(input.loopWidth)))
+      : base.loopWidth;
+
+  return {
+    barModes,
+    skipBehaviors,
+    skipBehavior: skipBehaviors.GB1,
+    loopWidth,
+    descendingStartModes,
+    descendingStartMode: descendingStartModes.GB1,
+  };
+}
+
 let inMemoryTableSettings: TableCalcSettings | null = null;
 
 function createDefaultTableSettings(): TableCalcSettings {
@@ -100,23 +203,31 @@ function createDefaultTableSettings(): TableCalcSettings {
 
 export function loadSavedTableSettings(): TableCalcSettings {
   if (inMemoryTableSettings) {
-    return {
-      ...inMemoryTableSettings,
-      barModes: { ...inMemoryTableSettings.barModes },
-      skipBehaviors: { ...inMemoryTableSettings.skipBehaviors },
-      descendingStartModes: { ...inMemoryTableSettings.descendingStartModes },
-    };
+    return sanitizeTableSettings(inMemoryTableSettings);
   }
   return createDefaultTableSettings();
 }
 
 export function saveTableSettings(settings: TableCalcSettings): void {
-  inMemoryTableSettings = {
-    ...settings,
-    barModes: { ...settings.barModes },
-    skipBehaviors: { ...settings.skipBehaviors },
-    descendingStartModes: { ...settings.descendingStartModes },
-  };
+  inMemoryTableSettings = sanitizeTableSettings(settings);
+}
+
+/**
+ * Resolves the authoritative 4-step table settings for a pattern:
+ * Priority: explicit override > pattern.tableExtras.settings > cached extras settings > saved session settings > HRD6 defaults.
+ */
+export function resolvePatternTableSettings(
+  pattern?: PatternData | null,
+  override?: Partial<TableCalcSettings> | null
+): TableCalcSettings {
+  const savedBase = loadSavedTableSettings();
+  const cachedSettings = pattern?.id ? inMemoryPatternTableExtras.get(pattern.id)?.settings : undefined;
+  const patternSettings = pattern?.tableExtras?.settings;
+  const effectiveSource = patternSettings ?? cachedSettings;
+  const resolved = effectiveSource
+    ? sanitizeTableSettings(effectiveSource, createDefaultTableSettings())
+    : savedBase;
+  return override ? sanitizeTableSettings(override, resolved) : resolved;
 }
 
 function formatFourStepsForCourse(
@@ -137,12 +248,23 @@ function formatFourStepsForCourse(
   return [a, b, a, b];
 }
 
+function applySkipToWarpSteps(
+  n: number,
+  steps: [number, number, number, number],
+  isSkipped: boolean,
+  skipBehavior: SkipBehaviorMode
+): [number, number, number, number] {
+  if (!isSkipped) return steps;
+  if (skipBehavior === 'full_skip') return [n, n, n, n];
+  if (skipBehavior === 'front_skip') return [steps[0], steps[0], steps[2], steps[3]];
+  return [steps[0], steps[1], steps[1], steps[1]];
+}
+
 /**
  * Computes 4 machine steps per course cyclically across ALL courses for a full guide bar series without mutating pattern data.
- * Modes:
- * - `'smooth_chain'` (Zincir Geçiş ±1): Continuously chooses the next course's start needle (`a`) so consecutive courses never stall on the same needle (`a !== prevEnd` when `n !== prevN`) and take the shortest ±1 underlap (producing e.g. `3-4-3-4 | 3-2-3-2 | 1-2-1-2 | 3-2-3-2` for `[3,2,1,2]`).
- * - `'low_first'` (Düşükten): On descending courses (`n < prevN`), always starts at `low` (`N -> N+loopWidth`).
- * - `'high_first'` (Yüksekten): On descending courses (`n < prevN`), always starts at `high` (`N+loopWidth -> N`).
+ * Steps per course: [Step 1: Front Start, Step 2: Overlap, Step 3: Back Return, Step 4: Underlap].
+ * Preserves legacy `double_bed`, `front_bed`, `back_bed`, and `inlay` behavior identically while supporting
+ * `closed_lap`, `open_lap`, `pillar`, `tricot`, `cord`, `atlas`, and `terry_pile`.
  */
 export function computeGuideBarFourStepSeries(
   values: number[],
@@ -155,11 +277,123 @@ export function computeGuideBarFourStepSeries(
   const count = values.length;
   if (count === 0) return [];
 
+  const w = Math.max(1, Math.round(loopWidth || 1));
+
   if (mode === 'inlay') {
     return values.map((v) => {
       const n = v ?? 0;
       return [n, n, n, n];
     });
+  }
+
+  // Extended professional warp-knitting stitch loop modes
+  if (
+    mode === 'closed_lap' ||
+    mode === 'open_lap' ||
+    mode === 'pillar' ||
+    mode === 'tricot' ||
+    mode === 'cord' ||
+    mode === 'atlas' ||
+    mode === 'terry_pile'
+  ) {
+    const isFlatSeries = values.every((v) => (v ?? 0) === (values[0] ?? 0));
+    const atlasHalfSpan = Math.max(2, Math.min(4, Math.floor(count / 2) || 2));
+
+    // Precompute effective needle sequence for flat-input structural modes (tricot / cord / atlas)
+    const effectiveNeedles: number[] = values.map((v, i) => {
+      const base = v ?? 0;
+      if (!isFlatSeries) return base;
+      if (mode === 'tricot') {
+        return i % 2 === 0 ? base : base + w;
+      }
+      if (mode === 'cord') {
+        return i % 2 === 0 ? base : base + 2 * w;
+      }
+      if (mode === 'atlas') {
+        const cycleLen = atlasHalfSpan * 2;
+        const pos = i % cycleLen;
+        const offset = pos <= atlasHalfSpan ? pos : cycleLen - pos;
+        return base + offset * w;
+      }
+      return base;
+    });
+
+    const result: Array<[number, number, number, number]> = new Array(count);
+
+    for (let i = 0; i < count; i++) {
+      const n = effectiveNeedles[i];
+      const prevN = effectiveNeedles[(i - 1 + count) % count];
+      const nextN = effectiveNeedles[(i + 1) % count];
+      const isSkipped = Boolean(skips[i]);
+      const flipHighFirst = descendingStartMode === 'high_first' && n < prevN;
+
+      let steps: [number, number, number, number];
+
+      if (mode === 'closed_lap') {
+        // Overlap (s1 -> s2) and Underlap/Return (s3 -> s4) move in opposite directions:
+        // Standard: [N, N+w, nextN+w, nextN] | High-first descent: [N+w, N, nextN, nextN+w]
+        steps = flipHighFirst
+          ? [n + w, n, nextN, nextN + w]
+          : [n, n + w, nextN + w, nextN];
+      } else if (mode === 'open_lap') {
+        // Overlap (s1 -> s2) and Underlap/Return (s3 -> s4) move in the same direction:
+        // Standard: [N, N+w, nextN, nextN+w] | High-first descent: [N+w, N, nextN+w, nextN]
+        steps = flipHighFirst
+          ? [n + w, n, nextN + w, nextN]
+          : [n, n + w, nextN, nextN + w];
+      } else if (mode === 'pillar') {
+        // Vertical single-needle chain stitch without lateral drift: [N, N+w, N+w, N]
+        steps = flipHighFirst ? [n + w, n, n, n + w] : [n, n + w, n + w, n];
+      } else if (mode === 'tricot') {
+        // 1-needle shift alternating Tricot (1-0 / 1-2): closed transition across 1 needle span
+        const dir = nextN !== n ? Math.sign(nextN - n) : i % 2 === 0 ? 1 : -1;
+        const targetN =
+          !isFlatSeries && nextN !== n ? nextN : Math.max(0, n + dir * w);
+        steps =
+          flipHighFirst || (descendingStartMode === 'smooth_chain' && dir < 0 && n > prevN)
+            ? [n + w, n, targetN, targetN + w]
+            : [n, n + w, targetN + w, targetN];
+      } else if (mode === 'cord') {
+        // 2-needle underlap Cord stitch (1-0 / 2-3): 2*w lateral underlap span
+        const dir = nextN !== n ? Math.sign(nextN - n) : i % 2 === 0 ? 1 : -1;
+        const targetN =
+          !isFlatSeries && Math.abs(nextN - n) >= 2 * w
+            ? nextN
+            : Math.max(0, n + dir * 2 * w);
+        steps = flipHighFirst
+          ? [n + w, n, targetN, targetN + w]
+          : [n, n + w, targetN + w, targetN];
+      } else if (mode === 'atlas') {
+        // Multi-course progressive traverse: open laps along traverse, closed lap at reversal apex
+        const dirIn = Math.sign(n - prevN);
+        const dirOut = Math.sign(nextN - n);
+        const isTurnaround = dirIn !== 0 && dirOut !== 0 && dirIn !== dirOut;
+        if (isTurnaround) {
+          // Closed turnaround stitch prevents pinhole at apex/valley reversal
+          steps = dirIn > 0
+            ? [n, n + w, nextN + w, nextN]
+            : [n + w, n, nextN, nextN + w];
+        } else if (dirOut < 0 || (dirOut === 0 && dirIn < 0)) {
+          // Descending open-lap traverse
+          steps = [n + w, n, nextN + w, nextN];
+        } else {
+          // Ascending open-lap traverse
+          steps = [n, n + w, nextN, nextN + w];
+        }
+      } else {
+        // terry_pile: High-swing pile loop over sinker (Step 3 peaks at high amplitude before returning)
+        const pileSwing = Math.max(3, w * 2 + 1);
+        const peakNeedle =
+          flipHighFirst && n >= pileSwing ? n - pileSwing : n + pileSwing;
+        steps = flipHighFirst
+          ? [n + w, n, peakNeedle, nextN]
+          : [n, n + w, peakNeedle, nextN];
+      }
+
+      result[i] = applySkipToWarpSteps(n, steps, isSkipped, skipBehavior);
+    }
+
+    return result;
   }
 
   if (descendingStartMode === 'smooth_chain') {
@@ -411,6 +645,7 @@ export interface PatternTableExtras {
   tableSkipOverrides?: Record<string, boolean>;
   deletedStepKeys?: string[];
   insertedStepsAfter?: Record<string, CustomTableStepRow[]>;
+  settings?: TableCalcSettings;
 }
 
 export function extractPatternTableExtrasData(
@@ -446,6 +681,8 @@ export function extractPatternTableExtrasData(
     });
   }
 
+  const cleanSettings = extras.settings ? sanitizeTableSettings(extras.settings) : undefined;
+
   return {
     isTableManualOverride: Boolean(extras.isTableManualOverride),
     lockedTableRows: cleanLockedRows,
@@ -453,6 +690,7 @@ export function extractPatternTableExtrasData(
     tableSkipOverrides: { ...(extras.tableSkipOverrides || {}) },
     deletedStepKeys: [...(extras.deletedStepKeys || [])],
     insertedStepsAfter: cleanInserted,
+    ...(cleanSettings ? { settings: cleanSettings } : {}),
   };
 }
 
@@ -712,6 +950,37 @@ export function loadPatternTableExtras(pattern: PatternData): PatternTableExtras
   const patternExtras = pattern.tableExtras;
   const cached = inMemoryPatternTableExtras.get(pattern.id);
 
+  // Prefer live React `pattern.tableExtras` whenever present so undo/redo, imports, and table edits stay synchronized
+  if (patternExtras) {
+    const isPatternManual = Boolean(pattern.isRackManualOverride ?? cached?.isRackManualOverride);
+    const resolvedRackRows =
+      isPatternManual && Array.isArray(pattern.rackTensionRows) && pattern.rackTensionRows.length > 0
+        ? pattern.rackTensionRows
+        : isPatternManual && cached && Array.isArray(cached.rackTensionRows) && cached.rackTensionRows.length > 0
+        ? cached.rackTensionRows
+        : autoRows;
+
+    return {
+      mayDensity: pattern.mayDensity ?? cached?.mayDensity ?? '',
+      isRackManualOverride: isPatternManual,
+      rackTensionRows: resolvedRackRows,
+      rackNote: pattern.rackNote ?? cached?.rackNote ?? '',
+      isTableManualOverride: Boolean(patternExtras.isTableManualOverride),
+      lockedTableRows: Array.isArray(patternExtras.lockedTableRows)
+        ? patternExtras.lockedTableRows
+        : [],
+      manualTableOverrides: patternExtras.manualTableOverrides || {},
+      tableSkipOverrides: patternExtras.tableSkipOverrides || {},
+      deletedStepKeys: patternExtras.deletedStepKeys || [],
+      insertedStepsAfter: patternExtras.insertedStepsAfter || {},
+      ...(patternExtras.settings
+        ? { settings: sanitizeTableSettings(patternExtras.settings) }
+        : cached?.settings
+        ? { settings: sanitizeTableSettings(cached.settings) }
+        : {}),
+    };
+  }
+
   if (cached) {
     const isManual = Boolean(cached.isRackManualOverride);
     return {
@@ -720,6 +989,7 @@ export function loadPatternTableExtras(pattern: PatternData): PatternTableExtras
         isManual && Array.isArray(cached.rackTensionRows) && cached.rackTensionRows.length > 0
           ? cached.rackTensionRows
           : autoRows,
+      ...(cached.settings ? { settings: sanitizeTableSettings(cached.settings) } : {}),
     };
   }
 
@@ -732,14 +1002,12 @@ export function loadPatternTableExtras(pattern: PatternData): PatternTableExtras
         ? pattern.rackTensionRows
         : autoRows,
     rackNote: pattern.rackNote ?? '',
-    isTableManualOverride: Boolean(patternExtras?.isTableManualOverride),
-    lockedTableRows: Array.isArray(patternExtras?.lockedTableRows)
-      ? patternExtras.lockedTableRows
-      : [],
-    manualTableOverrides: patternExtras?.manualTableOverrides || {},
-    tableSkipOverrides: patternExtras?.tableSkipOverrides || {},
-    deletedStepKeys: patternExtras?.deletedStepKeys || [],
-    insertedStepsAfter: patternExtras?.insertedStepsAfter || {},
+    isTableManualOverride: false,
+    lockedTableRows: [],
+    manualTableOverrides: {},
+    tableSkipOverrides: {},
+    deletedStepKeys: [],
+    insertedStepsAfter: {},
   };
 }
 
@@ -752,6 +1020,7 @@ export function savePatternTableExtras(patternId: string, extras: PatternTableEx
     tableSkipOverrides: { ...(extras.tableSkipOverrides || {}) },
     deletedStepKeys: [...(extras.deletedStepKeys || [])],
     insertedStepsAfter: { ...(extras.insertedStepsAfter || {}) },
+    ...(extras.settings ? { settings: sanitizeTableSettings(extras.settings) } : {}),
   });
 }
 

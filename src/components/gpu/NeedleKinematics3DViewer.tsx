@@ -9,12 +9,14 @@ import {
   SimulationWorkspacePrefs,
 } from '../../types';
 import {
-  buildTexMindFabricGeometries,
+  buildFourStepCourseBundles,
+  buildTexMindFabricGeometriesV2,
   computeFitCameraDistance,
   createYarnTwistBumpTexture,
   detectCourseClashes,
   detectGpuCapability,
   disposeObject3D,
+  dtexToRadius,
   getPatternNeedleSpan,
   GUIDE_BAR_IDS,
   isNeedleThreaded,
@@ -53,10 +55,23 @@ interface NeedleKinematics3DViewerProps {
 type KinematicsCameraPreset = Kinematics3DCameraPreset;
 
 function getKnittingPhaseLabel(frac: number): string {
-  if (frac < 0.25) return '1. İğne Yükselişi & Eski İlmek Açılması';
-  if (frac < 0.5) return '2. Tarak Ön Salınımı & Üst Yatırma (Overlap)';
-  if (frac < 0.75) return '3. Geri Salınım & Sürgülü Kanca Kapanışı';
-  return '4. İğne İnişi & İlmek Düşürme (Knock-Over)';
+  if (frac < 0.25) return 'Adım 1 · İğne Önü Başlangıç & Yükseliş';
+  if (frac < 0.5) return 'Adım 2 · Üst Yatırma (Overlap)';
+  if (frac < 0.75) return 'Adım 3 · İğne Arkası Dönüş & Kanca Kapanışı';
+  return 'Adım 4 · Alt Yatırma (Underlap) & İlmek Düşürme';
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function smoothstep01(t: number): number {
+  const x = clamp01(t);
+  return x * x * (3 - 2 * x);
+}
+
+function easeInOutSine(t: number): number {
+  return 0.5 - 0.5 * Math.cos(Math.PI * clamp01(t));
 }
 
 export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> = ({
@@ -78,8 +93,10 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
   const [gpuInfo] = useState(() => detectGpuCapability());
   const [contextLost, setContextLost] = useState(false);
 
-  const rows = pattern.rows && pattern.rows.length > 0 ? pattern.rows : [];
-  const totalCourses = Math.max(1, rows.length);
+  const fourStepContext = useMemo(() => buildFourStepCourseBundles(pattern), [pattern]);
+  const courseBundles = fourStepContext.bundles;
+  const barModes = fourStepContext.barModes;
+  const totalCourses = Math.max(1, courseBundles.length);
   // Show 100% of pattern width scaled by repeatX (1x–4x pattern width)
   const baseNeedleSpan = getPatternNeedleSpan(pattern);
   const safeRx = Math.max(1, Math.min(4, Math.round(repeatX)));
@@ -88,7 +105,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
   // Scale visible emerging fabric window height proportionally with repeatY (1x–4x) without truncating 2x–4x!
   const fabricPitchY = 0.88;
   const safeRy = Math.max(1, Math.min(4, Math.round(repeatY)));
-  const baseFabricCourses = Math.max(8, rows.length);
+  const baseFabricCourses = Math.max(8, courseBundles.length);
   const visibleFabricCourses = Math.min(240, baseFabricCourses * safeRy);
   const fabricWindowHeight = visibleFabricCourses * fabricPitchY;
   const rollerY = -(fabricWindowHeight + 0.65);
@@ -96,7 +113,8 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
   const isPlaying = simPrefs?.kinematics3dPlaying ?? true;
   const speed = playbackSpeed;
   const [currentCourse, setCurrentCourse] = useState(0);
-  const [phaseLabel, setPhaseLabel] = useState('1. İğne Yükselişi & Eski İlmek Açılması');
+  const [activePhaseStep, setActivePhaseStep] = useState<0 | 1 | 2 | 3>(0);
+  const [phaseLabel, setPhaseLabel] = useState('Adım 1 · İğne Önü Başlangıç & Yükseliş');
   const yarnThicknessScale = Math.max(0.2, Math.min(2.0, simPrefs?.yarnThicknessScale ?? 0.55));
 
   const camPreset: KinematicsCameraPreset = simPrefs?.kinematics3dCameraPreset ?? 'front';
@@ -356,16 +374,17 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     // 3. LIVE FULL-WIDTH KNITTED 3D FABRIC EMERGING DIRECTLY FROM THE NEEDLES!
     const topClipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.18);
     const bottomClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), Math.abs(rollerY) - 0.1);
-    const repeatPeriodHeight = Math.max(1, rows.length) * fabricPitchY;
-    const totalScrollCourses = visibleFabricCourses + Math.max(rows.length, 4) * 2 + 4;
+    const bundleCount = Math.max(1, courseBundles.length);
+    const repeatPeriodHeight = bundleCount * fabricPitchY;
+    const totalScrollCourses = visibleFabricCourses + Math.max(bundleCount, 4) * 2 + 4;
 
     const liveFabricRoot = new THREE.Group();
     liveFabricRoot.position.set(0, 0, 0.22);
     scene.add(liveFabricRoot);
 
-    const fabricData = buildTexMindFabricGeometries(pattern, {
+    const fabricData = buildTexMindFabricGeometriesV2(pattern, {
       repeatX: safeRx,
-      repeatY: Math.max(2, Math.ceil(totalScrollCourses / Math.max(1, rows.length))),
+      repeatY: Math.max(2, Math.ceil(totalScrollCourses / bundleCount)),
       visibleBars: { GB1: true, GB2: true, GB3: true, GB4: true, GB5: true, GB6: true },
       thicknessMultiplier: yarnThicknessScale,
       zDepthMultiplier: 1.12,
@@ -376,17 +395,21 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     });
 
     const bumpTex = createYarnTwistBumpTexture();
+    if (bumpTex) {
+      bumpTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    }
     const fabricBarMeshes: Partial<Record<GuideBarId, THREE.Mesh>> = {};
 
     fabricData.barMeshes.forEach((bm) => {
       const mat = new THREE.MeshPhysicalMaterial({
         color: new THREE.Color(bm.color),
-        roughness: 0.68,
+        roughness: 0.64,
         metalness: 0.03,
-        sheen: 0.55,
+        sheen: 0.72,
+        sheenRoughness: 0.52,
         sheenColor: new THREE.Color('#ffffff'),
         bumpMap: bumpTex || undefined,
-        bumpScale: bumpTex ? 0.04 : 0,
+        bumpScale: bumpTex ? 0.052 : 0,
         clippingPlanes: [topClipPlane, bottomClipPlane],
         clipShadows: true,
         side: THREE.DoubleSide,
@@ -396,31 +419,67 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       fabricBarMeshes[bm.gbId] = mesh;
     });
 
-    // 4. ALL SIX GUIDE BARS (GB1–GB6) + LIVE DYNAMIC WARP YARN THREADS ACROSS FULL WIDTH
+    // Subtle glowing tension highlight band along the active needle-hook knitting zone (Phases 2 & 3)
+    const catchGlowGeo = new THREE.PlaneGeometry(needleSpan + 2.2, 0.55);
+    const catchGlowMat = new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const catchGlowBand = new THREE.Mesh(catchGlowGeo, catchGlowMat);
+    catchGlowBand.position.set(cx, 1.0, 0.19);
+    scene.add(catchGlowBand);
+
+    const catchLineGeo = new THREE.BoxGeometry(needleSpan + 2.0, 0.045, 0.045);
+    const catchLineMat = new THREE.MeshBasicMaterial({
+      color: '#e0f2fe',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const catchLineBar = new THREE.Mesh(catchLineGeo, catchLineMat);
+    catchLineBar.position.set(cx, 1.0, 0.21);
+    scene.add(catchLineBar);
+
+    // 4. ALL SIX GUIDE BARS (GB1–GB6) + REAL-THICKNESS 3D CYLINDRICAL WARP YARN RODS
     const guideBarEntries: Partial<
       Record<
         GuideBarId,
         {
           group: THREE.Group;
           railMat: THREE.MeshStandardMaterial;
+          upperYarnMat: THREE.MeshPhysicalMaterial;
+          lowerYarnMat: THREE.MeshPhysicalMaterial;
           baseColor: THREE.Color;
+          yarnRadius: number;
           baseZ: number;
           baseY: number;
           threadedCols: number[];
-          yarnLine: THREE.LineSegments;
-          yarnPosAttr: THREE.BufferAttribute;
+          upperYarnInst: THREE.InstancedMesh | null;
+          lowerYarnInst: THREE.InstancedMesh | null;
         }
       >
     > = {};
 
-    const eyeGeo = new THREE.CylinderGeometry(0.048, 0.038, 1.12, 5);
-    const tipGeo = new THREE.TorusGeometry(0.072, 0.022, 5, 8);
+    const eyeGeo = new THREE.CylinderGeometry(0.048, 0.038, 1.12, 6);
+    const tipGeo = new THREE.TorusGeometry(0.072, 0.022, 6, 10);
+    const warpYarnGeo = new THREE.CylinderGeometry(
+      1,
+      1,
+      1,
+      gpuInfo.isSoftwareRenderer ? 6 : 8,
+      1
+    );
 
     GUIDE_BAR_IDS.forEach((gbId, barIdx) => {
       const cfg = pattern.guideBars?.[gbId];
       if (!cfg?.active) return;
 
       const baseColor = new THREE.Color(cfg.color || '#38bdf8');
+      const yarnRadius = dtexToRadius(cfg.dtex, yarnThicknessScale);
       const railMat = new THREE.MeshStandardMaterial({
         color: baseColor.clone(),
         metalness: 0.45,
@@ -467,93 +526,165 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
         barGroup.add(tipInst);
       }
 
-      const positions = new Float32Array(Math.max(1, threadedCols.length) * 4 * 3);
-      const yarnGeo = new THREE.BufferGeometry();
-      const yarnPosAttr = new THREE.BufferAttribute(positions, 3);
-      yarnGeo.setAttribute('position', yarnPosAttr);
-      const yarnMat = new THREE.LineBasicMaterial({
+      const upperYarnMat = new THREE.MeshPhysicalMaterial({
         color: baseColor.clone(),
-        transparent: true,
-        opacity: 0.9,
+        roughness: 0.64,
+        metalness: 0.03,
+        sheen: 0.72,
+        sheenRoughness: 0.52,
+        sheenColor: new THREE.Color('#ffffff'),
+        bumpMap: bumpTex || undefined,
+        bumpScale: bumpTex ? 0.048 : 0,
       });
-      const yarnLine = new THREE.LineSegments(yarnGeo, yarnMat);
-      yarnLine.frustumCulled = false;
-      scene.add(yarnLine);
+      const lowerYarnMat = new THREE.MeshPhysicalMaterial({
+        color: baseColor.clone(),
+        emissive: baseColor.clone(),
+        emissiveIntensity: 0,
+        roughness: 0.58,
+        metalness: 0.03,
+        sheen: 0.78,
+        sheenRoughness: 0.48,
+        sheenColor: new THREE.Color('#ffffff'),
+        bumpMap: bumpTex || undefined,
+        bumpScale: bumpTex ? 0.048 : 0,
+      });
+
+      let upperYarnInst: THREE.InstancedMesh | null = null;
+      let lowerYarnInst: THREE.InstancedMesh | null = null;
+      if (threadedCols.length > 0) {
+        upperYarnInst = new THREE.InstancedMesh(warpYarnGeo, upperYarnMat, threadedCols.length);
+        lowerYarnInst = new THREE.InstancedMesh(warpYarnGeo, lowerYarnMat, threadedCols.length);
+        upperYarnInst.frustumCulled = false;
+        lowerYarnInst.frustumCulled = false;
+        scene.add(upperYarnInst);
+        scene.add(lowerYarnInst);
+      }
 
       scene.add(barGroup);
       guideBarEntries[gbId] = {
         group: barGroup,
         railMat,
+        upperYarnMat,
+        lowerYarnMat,
         baseColor,
+        yarnRadius,
         baseZ,
         baseY,
         threadedCols,
-        yarnLine,
-        yarnPosAttr,
+        upperYarnInst,
+        lowerYarnInst,
       };
     });
 
     const clock = new THREE.Clock();
     const dangerColor = new THREE.Color('#ef4444');
+    const upVec = new THREE.Vector3(0, 1, 0);
+    const pStart = new THREE.Vector3();
+    const pEnd = new THREE.Vector3();
+    const segDir = new THREE.Vector3();
+    const segMid = new THREE.Vector3();
     let rafId = 0;
+
+    const orientYarnRod = (
+      mesh: THREE.InstancedMesh,
+      index: number,
+      ax: number,
+      ay: number,
+      az: number,
+      bx: number,
+      by: number,
+      bz: number,
+      radius: number
+    ) => {
+      pStart.set(ax, ay, az);
+      pEnd.set(bx, by, bz);
+      segDir.subVectors(pEnd, pStart);
+      const len = segDir.length();
+      segMid.addVectors(pStart, pEnd).multiplyScalar(0.5);
+      dummy.position.copy(segMid);
+      if (len > 0.0001) {
+        dummy.quaternion.setFromUnitVectors(upVec, segDir.divideScalar(len));
+      } else {
+        dummy.quaternion.identity();
+      }
+      dummy.scale.set(radius, Math.max(0.01, len), radius);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+    };
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
       const dt = Math.min(0.05, clock.getDelta());
 
-      if (isPlayingRef.current && rows.length > 0) {
+      if (isPlayingRef.current && courseBundles.length > 0) {
         courseFloatRef.current =
-          (courseFloatRef.current + dt * 0.72 * speedRef.current) % rows.length;
+          (courseFloatRef.current + dt * 0.72 * speedRef.current) % courseBundles.length;
       }
 
       const totalF = courseFloatRef.current;
-      const cIdx = rows.length > 0 ? Math.floor(totalF) % rows.length : 0;
+      const cIdx = courseBundles.length > 0 ? Math.floor(totalF) % courseBundles.length : 0;
       const frac = totalF - Math.floor(totalF);
-      const nextIdx = rows.length > 0 ? (cIdx + 1) % rows.length : 0;
+      const nextIdx = courseBundles.length > 0 ? (cIdx + 1) % courseBundles.length : 0;
 
       if (cIdx !== lastUiCourseRef.current) {
         lastUiCourseRef.current = cIdx;
         setCurrentCourse(cIdx);
       }
-      const pBucket = Math.min(3, Math.floor(frac * 4));
+      const pBucket = Math.min(3, Math.floor(frac * 4)) as 0 | 1 | 2 | 3;
       if (pBucket !== lastPhaseBucketRef.current) {
         lastPhaseBucketRef.current = pBucket;
+        setActivePhaseStep(pBucket);
         setPhaseLabel(getKnittingPhaseLabel(frac));
       }
 
-      // 4-phase realistic warp-knitting needle & tongue stroke
+      // 4-phase smooth cam-profile needle, sliding tongue & guide-bar swing motion (easeInOutSine / smoothstep)
       let needleY = 0;
       let tongueExtraY = 0;
       let swingZ = 0;
 
       if (frac < 0.25) {
-        const t = frac / 0.25;
-        needleY = -0.65 + t * 1.35;
+        const u = frac / 0.25;
+        const s = easeInOutSine(u);
+        needleY = -0.65 + s * 1.35;
         tongueExtraY = -0.25;
-        swingZ = -0.85 + t * 0.45;
+        swingZ = -0.85 + smoothstep01(u) * 0.45;
       } else if (frac < 0.5) {
-        const t = (frac - 0.25) / 0.25;
+        const u = (frac - 0.25) / 0.25;
+        const s = easeInOutSine(u);
         needleY = 0.7;
         tongueExtraY = -0.25;
-        swingZ = -0.4 + Math.sin(t * Math.PI * 0.5) * 1.45;
+        swingZ = -0.4 + s * 1.45;
       } else if (frac < 0.75) {
-        const t = (frac - 0.5) / 0.25;
-        needleY = 0.7 - t * 0.35;
-        tongueExtraY = -0.25 + t * 0.62;
-        swingZ = 1.05 - t * 1.9;
+        const u = (frac - 0.5) / 0.25;
+        const s = easeInOutSine(u);
+        needleY = 0.7 - s * 0.35;
+        tongueExtraY = -0.25 + smoothstep01(u) * 0.62;
+        swingZ = 1.05 - s * 1.9;
       } else {
-        const t = (frac - 0.75) / 0.25;
-        needleY = 0.35 - t * 1.0;
-        tongueExtraY = 0.37 - t * 0.12;
+        const u = (frac - 0.75) / 0.25;
+        const s = easeInOutSine(u);
+        needleY = 0.35 - s * 1.0;
+        tongueExtraY = 0.37 - smoothstep01(u) * 0.12;
         swingZ = -0.85;
       }
 
       needleGroup.position.y = needleY;
       tongueGroup.position.y = needleY + tongueExtraY;
 
-      // Scroll live knitted 3D fabric downward cleanly right out of the trick plate down to the take-down roller
-      const knockPull = frac >= 0.75 ? ((frac - 0.75) / 0.25) * 0.18 : 0;
-      const scrollCourses = (cIdx + frac * 0.82 + knockPull) % Math.max(1, rows.length);
+      // Phase 2 & 3 tension / yarn-catch highlight pulse along active needle hook zone
+      const catchPulse =
+        frac >= 0.25 && frac < 0.75
+          ? Math.pow(Math.sin(((frac - 0.25) / 0.5) * Math.PI), 0.85)
+          : 0;
+      const activeHookY = Math.max(-0.1, 1.02 + needleY);
+      catchGlowBand.position.y = activeHookY - 0.05;
+      catchGlowMat.opacity = catchPulse * 0.28;
+      catchLineBar.position.y = activeHookY;
+      catchLineMat.opacity = catchPulse * 0.62;
+
+      // Smoothly scroll live knitted 3D fabric downward out of the trick plate to the take-down roller
+      const knockPull = frac >= 0.75 ? smoothstep01((frac - 0.75) / 0.25) * 0.18 : 0;
+      const scrollCourses = (cIdx + frac * 0.82 + knockPull) % bundleCount;
       const offsetY = rollerY - 1.0 - scrollCourses * fabricPitchY + repeatPeriodHeight * 0;
       liveFabricRoot.position.y = offsetY;
 
@@ -561,8 +692,8 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
 
       const clash = detectCourseClashes(pattern, cIdx);
       const clashSet = new Set(clash.collidingBars);
-      const curRow = rows[cIdx];
-      const nxtRow = rows[nextIdx];
+      const curBundle = courseBundles[cIdx];
+      const nxtBundle = courseBundles[nextIdx];
 
       GUIDE_BAR_IDS.forEach((gbId) => {
         const visible = visibleBarsRef.current[gbId] !== false;
@@ -573,63 +704,107 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
         if (!entry) return;
 
         entry.group.visible = visible;
-        entry.yarnLine.visible = visible;
+        if (entry.upperYarnInst) entry.upperYarnInst.visible = visible;
+        if (entry.lowerYarnInst) entry.lowerYarnInst.visible = visible;
 
-        const v0 = curRow && typeof curRow[gbId] === 'number' ? curRow[gbId] : 0;
-        const v1 = nxtRow && typeof nxtRow[gbId] === 'number' ? nxtRow[gbId] : v0;
+        const barMode = barModes[gbId] || 'double_bed';
+        const s1 = curBundle ? (curBundle.s1[gbId] ?? 0) : 0;
+        const s2 = curBundle ? (curBundle.s2[gbId] ?? s1) : s1;
+        const s3 = curBundle ? (curBundle.s3[gbId] ?? s2) : s2;
+        const s4 = curBundle ? (curBundle.s4[gbId] ?? s3) : s3;
+        const nextS1 = nxtBundle ? (nxtBundle.s1[gbId] ?? s4) : s4;
 
-        let shogNeedle = v0;
-        if (frac >= 0.25 && frac < 0.5) {
-          const t = (frac - 0.25) / 0.25;
-          shogNeedle = v0 + (v1 - v0) * 0.45 * t;
-        } else if (frac >= 0.5 && frac < 0.75) {
-          shogNeedle = v0 + (v1 - v0) * 0.45;
-        } else if (frac >= 0.75) {
-          const t = (frac - 0.75) / 0.25;
-          shogNeedle = v0 + (v1 - v0) * (0.45 + 0.55 * t);
+        // 4-step exact guide bar lateral shogging across all 4 knitting phases:
+        // Phase 1 (0.00–0.25): Step 1 (Front Start)
+        // Phase 2 (0.25–0.50): Step 1 -> Step 2 (Overlap)
+        // Phase 3 (0.50–0.75): Step 2 -> Step 3 (Back Return / Terry Pile Swing)
+        // Phase 4 (0.75–1.00): Step 3 -> Step 4 -> Next Step 1 (Underlap)
+        let shogNeedle = s1;
+        if (frac < 0.25) {
+          shogNeedle = s1;
+        } else if (frac < 0.5) {
+          const s = easeInOutSine((frac - 0.25) / 0.25);
+          shogNeedle = s1 + (s2 - s1) * s;
+        } else if (frac < 0.75) {
+          const s = easeInOutSine((frac - 0.5) / 0.25);
+          shogNeedle = s2 + (s3 - s2) * s;
+        } else {
+          const u = (frac - 0.75) / 0.25;
+          if (u < 0.55) {
+            const s = easeInOutSine(u / 0.55);
+            shogNeedle = s3 + (s4 - s3) * s;
+          } else {
+            const s = easeInOutSine((u - 0.55) / 0.45);
+            shogNeedle = s4 + (nextS1 - s4) * s;
+          }
         }
 
-        const swingArcY = Math.cos(swingZ * 0.85) * 0.24;
+        // Mode-aware Z swing: inlay or front-skip stays behind the needles instead of wrapping the front hook
+        const isFrontSuppressed = barMode === 'inlay' || barMode === 'back_bed' || s1 === s2;
+        let barSwingZ = isFrontSuppressed ? Math.min(swingZ, -0.35) : swingZ;
+        if (barMode === 'terry_pile' && frac >= 0.45 && frac < 0.8) {
+          const pileBump = Math.sin(((frac - 0.45) / 0.35) * Math.PI);
+          barSwingZ += pileBump * 0.42;
+        }
+
+        const swingArcY = Math.cos(barSwingZ * 0.85) * 0.24;
         entry.group.position.x = shogNeedle;
-        entry.group.position.z = entry.baseZ + swingZ;
+        entry.group.position.z = entry.baseZ + barSwingZ;
         entry.group.position.y = entry.baseY + swingArcY;
 
         if (clashSet.has(gbId)) {
           entry.railMat.color.lerpColors(entry.baseColor, dangerColor, 0.82);
           entry.railMat.emissive.set('#991b1b');
+          entry.lowerYarnMat.emissive.set('#ef4444');
+          entry.lowerYarnMat.emissiveIntensity = 0.55;
         } else {
           entry.railMat.color.copy(entry.baseColor);
           entry.railMat.emissive.set('#000000');
+          // Subtle brightness/tension highlight when needle hook catches the yarn in Phases 2 & 3
+          const activeCatch = isFrontSuppressed ? catchPulse * 0.15 : catchPulse;
+          entry.lowerYarnMat.emissive.copy(entry.baseColor).lerp(new THREE.Color('#ffffff'), 0.28);
+          entry.lowerYarnMat.emissiveIntensity = activeCatch * 0.42;
         }
 
-        const arr = entry.yarnPosAttr.array as Float32Array;
-        const eyeY = entry.group.position.y - 0.64;
-        const eyeZ = entry.group.position.z;
-        const hookY = Math.max(-0.1, 1.02 + needleY);
-        const hookZ = 0.14;
+        if (entry.upperYarnInst && entry.lowerYarnInst && visible) {
+          const eyeY = entry.group.position.y - 0.64;
+          const eyeZ = entry.group.position.z;
+          const hookZ = isFrontSuppressed ? -0.18 : 0.14;
+          const anchorStep = barMode === 'back_bed' ? (s3 + s4) * 0.5 : (s1 + s2) * 0.5;
+          // Slight dynamic tension tightening on the lower knitting segment during Phases 2-3
+          const lowerRadius = entry.yarnRadius * (1 + catchPulse * 0.08);
 
-        for (let k = 0; k < entry.threadedCols.length; k++) {
-          const col = entry.threadedCols[k];
-          const eyeX = col + shogNeedle;
-          const baseOffset = k * 12;
+          for (let k = 0; k < entry.threadedCols.length; k++) {
+            const col = entry.threadedCols[k];
+            const eyeX = col + shogNeedle;
 
-          arr[baseOffset + 0] = col + v0 * 0.25;
-          arr[baseOffset + 1] = 6.2;
-          arr[baseOffset + 2] = entry.baseZ * 0.55;
+            orientYarnRod(
+              entry.upperYarnInst,
+              k,
+              col + s1 * 0.25,
+              6.2,
+              entry.baseZ * 0.55,
+              eyeX,
+              eyeY,
+              eyeZ,
+              entry.yarnRadius
+            );
 
-          arr[baseOffset + 3] = eyeX;
-          arr[baseOffset + 4] = eyeY;
-          arr[baseOffset + 5] = eyeZ;
-
-          arr[baseOffset + 6] = eyeX;
-          arr[baseOffset + 7] = eyeY;
-          arr[baseOffset + 8] = eyeZ;
-
-          arr[baseOffset + 9] = col + v0;
-          arr[baseOffset + 10] = hookY;
-          arr[baseOffset + 11] = hookZ;
+            orientYarnRod(
+              entry.lowerYarnInst,
+              k,
+              eyeX,
+              eyeY,
+              eyeZ,
+              col + anchorStep,
+              activeHookY,
+              hookZ,
+              lowerRadius
+            );
+          }
+          entry.upperYarnInst.instanceMatrix.needsUpdate = true;
+          entry.lowerYarnInst.instanceMatrix.needsUpdate = true;
         }
-        entry.yarnPosAttr.needsUpdate = true;
       });
 
       controls.update();
@@ -676,12 +851,15 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       tongueGeo.dispose();
       eyeGeo.dispose();
       tipGeo.dispose();
+      warpYarnGeo.dispose();
+      catchGlowGeo.dispose();
+      catchLineGeo.dispose();
       if (bumpTex) bumpTex.dispose();
       envTex.dispose();
       disposeObject3D(scene);
       renderer.dispose();
     };
-  }, [pattern, baseNeedleSpan, safeRx, safeRy, needleSpan, visibleFabricCourses, rollerY, lightBackdrop, yarnThicknessScale, gpuInfo]);
+  }, [pattern, fourStepContext, baseNeedleSpan, safeRx, safeRy, needleSpan, visibleFabricCourses, rollerY, lightBackdrop, yarnThicknessScale, gpuInfo]);
 
   const jumpToCourse = (nextCourse: number) => {
     const safe = ((nextCourse % totalCourses) + totalCourses) % totalCourses;
@@ -723,7 +901,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     }
   }, [externalCourseStep, totalCourses]);
 
-  const activeRow = rows[currentCourse];
+  const activeBundle = courseBundles[currentCourse];
 
   if (!gpuInfo.supported || contextLost) {
     return (
@@ -760,12 +938,18 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
           {phaseLabel}
         </div>
 
-        {activeRow && (
+        {activeBundle && (
           <div className="flex flex-wrap items-center gap-1 bg-[#1D2432]/90 border border-[#324056] rounded-lg px-2 py-1 text-[11px] font-mono">
             {activeBarIds.map((gbId) => {
               const cfg = pattern.guideBars[gbId];
               const isClash = clashInfo.collidingBars.includes(gbId);
               const isVisible = visibleBars[gbId] !== false;
+              const steps = [
+                activeBundle.s1[gbId] ?? 0,
+                activeBundle.s2[gbId] ?? 0,
+                activeBundle.s3[gbId] ?? 0,
+                activeBundle.s4[gbId] ?? 0,
+              ];
               return (
                 <span
                   key={gbId}
@@ -784,8 +968,22 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
                       opacity: isVisible ? 1 : 0.3,
                     }}
                   />
-                  <span>
-                    {gbId}:{activeRow[gbId]}
+                  <span>{gbId}:</span>
+                  <span className="inline-flex items-center gap-0.5">
+                    {steps.map((val, idx) => (
+                      <React.Fragment key={idx}>
+                        {idx > 0 && <span className="text-[#4F617B]">·</span>}
+                        <span
+                          className={
+                            idx === activePhaseStep
+                              ? 'text-[#E0FBFC] font-bold underline decoration-[#98C1D9]'
+                              : 'text-[#A7B7CC]'
+                          }
+                        >
+                          {val}
+                        </span>
+                      </React.Fragment>
+                    ))}
                   </span>
                 </span>
               );

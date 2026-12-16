@@ -69,6 +69,52 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
     [pattern, fabricWidthCm, targetFabricMeters, wastePct]
   );
 
+  // Sync readiness badge with dynamic peak tension (same threshold model as FabricTensionChart)
+  const dynamicTensionStatus = useMemo(() => {
+    const currentRpm = machine?.rpm || 600;
+    const safeLimit = 35 + (currentRpm / 1000) * 15;
+    if (rows.length === 0 || activeBars.length === 0) {
+      return { peakTension: 0, safeLimit, isHighTension: false, isNearLimit: false };
+    }
+    let peakTension = 0;
+    let exceedCount = 0;
+    rows.forEach((row, rIdx) => {
+      const prevRow = rows[rIdx === 0 ? rows.length - 1 : rIdx - 1];
+      let sumTension = 0;
+      activeBars.forEach((gbId) => {
+        const gb = pattern.guideBars?.[gbId];
+        const baseTension = gb?.tension || 16;
+        const dtex = gb?.dtex || 167;
+        const jumpDelta = Math.abs((row[gbId] || 0) - (prevRow[gbId] || 0));
+        const jumpFactor = 1 + 0.15 * Math.pow(jumpDelta, 1.4);
+        const speedFactor = 1 + 0.5 * Math.pow(currentRpm / 600, 1.2);
+        const dtexFactor = 1 + dtex / 2000;
+        sumTension += baseTension * jumpFactor * speedFactor * dtexFactor;
+      });
+      if (sumTension > peakTension) peakTension = sumTension;
+      if (sumTension > safeLimit) exceedCount++;
+    });
+    const isHighTension = exceedCount > 0 || peakTension > safeLimit * 1.2;
+    const isNearLimit = !isHighTension && peakTension > safeLimit * 0.9;
+    return {
+      peakTension: Number(peakTension.toFixed(1)),
+      safeLimit: Number(safeLimit.toFixed(1)),
+      isHighTension,
+      isNearLimit,
+    };
+  }, [rows, activeBars, pattern.guideBars, machine?.rpm]);
+
+  const effectiveReadinessStatus =
+    readinessStatus === 'blocked'
+      ? 'blocked'
+      : readinessStatus === 'caution' ||
+        difficulty.score >= 75 ||
+        difficulty.isExtremeRisk ||
+        dynamicTensionStatus.isHighTension ||
+        dynamicTensionStatus.isNearLimit
+      ? 'caution'
+      : 'ready';
+
   const handleGenerateTechnicalPdf = async (mode: 'download' | 'share') => {
     setIsExportingPdf(true);
     setReportNotice(null);
@@ -262,9 +308,9 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
                 <div className="flex items-center gap-2">
                   <AlertTriangle
                     className={`w-4 h-4 ${
-                      readinessStatus === 'blocked'
+                      effectiveReadinessStatus === 'blocked'
                         ? 'text-rose-400'
-                        : readinessStatus === 'caution'
+                        : effectiveReadinessStatus === 'caution'
                         ? 'text-amber-400'
                         : 'text-emerald-400'
                     }`}
@@ -284,16 +330,21 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
                       {warningCount} Uyarı
                     </span>
                   )}
-                  {difficulty.isExtremeRisk && (
+                  {(difficulty.isExtremeRisk || difficulty.score >= 75) && (
                     <span className="px-2 py-0.5 rounded bg-rose-950/70 border border-rose-700 text-rose-300 font-bold">
                       Zorluk {difficulty.score}/100 ({difficulty.level})
                     </span>
                   )}
-                  {readinessStatus === 'blocked' ? (
+                  {dynamicTensionStatus.isHighTension && (
+                    <span className="px-2 py-0.5 rounded bg-amber-950/70 border border-amber-600/80 text-amber-200 font-bold">
+                      Pik Gerilim {dynamicTensionStatus.peakTension} cN
+                    </span>
+                  )}
+                  {effectiveReadinessStatus === 'blocked' ? (
                     <span className="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-600 text-rose-200 font-bold">
                       Üretime Uygun Değil
                     </span>
-                  ) : readinessStatus === 'caution' ? (
+                  ) : effectiveReadinessStatus === 'caution' ? (
                     <span className="px-2 py-0.5 rounded bg-amber-950/80 border border-amber-600 text-amber-200 font-bold">
                       Koşullu Hazır · Gerilim Uyarısı
                     </span>

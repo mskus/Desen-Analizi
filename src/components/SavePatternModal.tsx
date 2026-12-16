@@ -2,7 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { PatternData } from '../types';
 import { BookmarkPlus, X, Check, Lock, AlertTriangle, GitBranch } from 'lucide-react';
 import { generatePatternThumbnail } from '../utils/thumbnailGenerator';
-import { loadPatternTableExtras, savePatternTableExtras } from '../utils/patternTableCalc';
+import {
+  extractPatternTableExtrasData,
+  loadPatternTableExtras,
+  resolvePatternTableSettings,
+  savePatternTableExtras,
+} from '../utils/patternTableCalc';
 
 interface SavePatternModalProps {
   isOpen: boolean;
@@ -114,7 +119,11 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
       ? existingMatch.id
       : 'pat-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6);
 
-    const extras = loadPatternTableExtras(currentPattern);
+    const baseExtras = loadPatternTableExtras(currentPattern);
+    const extras = {
+      ...baseExtras,
+      settings: baseExtras.settings ?? resolvePatternTableSettings(currentPattern),
+    };
     savePatternTableExtras(targetId, extras);
 
     const thumbnail = generatePatternThumbnail(currentPattern);
@@ -165,14 +174,7 @@ export const SavePatternModal: React.FC<SavePatternModalProps> = ({
       isRackManualOverride: extras.isRackManualOverride,
       rackTensionRows: extras.rackTensionRows,
       rackNote: extras.rackNote,
-      tableExtras: {
-        isTableManualOverride: extras.isTableManualOverride,
-        lockedTableRows: extras.lockedTableRows,
-        manualTableOverrides: extras.manualTableOverrides,
-        tableSkipOverrides: extras.tableSkipOverrides,
-        deletedStepKeys: extras.deletedStepKeys,
-        insertedStepsAfter: extras.insertedStepsAfter,
-      },
+      tableExtras: extractPatternTableExtrasData(extras),
     };
 
     const isOverwrite = Boolean(existingMatch);

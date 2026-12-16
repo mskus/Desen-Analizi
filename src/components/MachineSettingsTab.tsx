@@ -7,6 +7,7 @@ import {
   PatternRow,
   SavedMachineProfile,
   MachineWorkspacePrefs,
+  ActiveTab,
 } from '../types';
 import {
   Check,
@@ -73,6 +74,7 @@ interface MachineSettingsTabProps {
   onChangeMachinePrefs?: (partial: Partial<MachineWorkspacePrefs>) => void;
   maxActiveGuideBars?: number;
   initialSubTab?: 'machine' | 'planner' | 'bars';
+  onNavigateTab?: (tab: ActiveTab) => void;
 }
 
 interface MachinePreset {
@@ -266,6 +268,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   onChangeMachinePrefs,
   maxActiveGuideBars = 6,
   initialSubTab,
+  onNavigateTab,
 }) => {
   const [subTab, setSubTab] = useState<MachineSubTab>(
     initialSubTab ?? machinePrefs?.subTab ?? 'machine'
@@ -276,6 +279,14 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       setSubTab(initialSubTab);
     }
   }, [initialSubTab]);
+
+  const navigateSection = (target: MachineSubTab) => {
+    if (onNavigateTab) {
+      onNavigateTab(target === 'bars' ? 'combs' : target);
+    } else {
+      setSubTab(target);
+    }
+  };
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Hedef Tel Planlayıcı durumları — varsayılan olarak kayıtlı kullanıcı tercihleri veya aktif taraklar gelir
@@ -342,7 +353,9 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     const sig = JSON.stringify(machinePrefs);
     if (hydratedPrefsRef.current === '' && sig) {
       hydratedPrefsRef.current = sig;
-      setSubTab(machinePrefs.subTab);
+      if (!initialSubTab) {
+        setSubTab(machinePrefs.subTab);
+      }
       setTargetYarnInput(machinePrefs.targetYarnInput);
       if (machinePrefs.selectedPlannerGbs.length > 0) {
         const activeOnly = machinePrefs.selectedPlannerGbs.filter((id) =>
@@ -1558,7 +1571,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
               <button
                 key={gbId}
                 type="button"
-                onClick={() => setSubTab('bars')}
+                onClick={() => navigateSection('bars')}
                 className={`px-2 py-1.5 rounded-lg border text-xs flex items-center justify-between gap-1 cursor-pointer transition-colors ${
                   isActive
                     ? 'bg-[#151B26] border-[#324056] hover:border-[#98C1D9] text-[#F1F5F9]'
@@ -1581,13 +1594,32 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     </>
   );
 
+  const pageHeader =
+    subTab === 'planner'
+      ? {
+          title: 'Hedef Tel Planlayıcı',
+          subtitle: 'Hedef tel sayısı, taar dağılımı ve rapor planlama',
+          mobileTriggerLabel: 'Planlama Özeti',
+        }
+      : subTab === 'bars'
+      ? {
+          title: 'Tarak & İplikler',
+          subtitle: 'GB1–GB6 aktiflik, dtex, renk ve taar dizilimi',
+          mobileTriggerLabel: 'Tarak Özeti',
+        }
+      : {
+          title: 'Makine Profili',
+          subtitle: 'Marka, fayn, çalışma eni ve enerji parametreleri',
+          mobileTriggerLabel: 'Makine Özeti',
+        };
+
   return (
     <CadWorkspaceLayout
-      title="Makine & Planlama"
-      subtitle="Profil, hedef tel ve tarak ayarları"
+      title={pageHeader.title}
+      subtitle={pageHeader.subtitle}
       meta={`${effectiveWidthCm} cm · ${machine.gauge || 'E22'} · ${totalActiveYarns.toLocaleString('tr-TR')} Tel`}
       sidebar={machineSidebar}
-      mobileTriggerLabel="Makine Bölümleri"
+      mobileTriggerLabel={pageHeader.mobileTriggerLabel}
     >
       <div className="space-y-3 sm:space-y-4">
         {/* Bildirim Bandı */}
@@ -1657,7 +1689,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setSubTab('planner')}
+                onClick={() => navigateSection('planner')}
                 className="px-3.5 py-2 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>Hedef Tel Planlayıcı</span>

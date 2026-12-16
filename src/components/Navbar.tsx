@@ -29,6 +29,8 @@ import {
   PenTool,
   PlaySquare,
   Factory,
+  Target,
+  Layers,
 } from 'lucide-react';
 
 export interface CadNavTabDef {
@@ -46,7 +48,9 @@ export const DESIGN_MODULE_TABS: CadNavTabDef[] = [
 ];
 
 export const PRODUCTION_MODULE_TABS: CadNavTabDef[] = [
-  { id: 'machine', label: 'Makine & Planlama', shortLabel: 'Makine', group: 'production', icon: Factory },
+  { id: 'machine', label: 'Makine Profili', shortLabel: 'Makine', group: 'production', icon: Factory },
+  { id: 'planner', label: 'Hedef Tel Planlayıcı', shortLabel: 'Hedef Tel', group: 'production', icon: Target },
+  { id: 'combs', label: 'Tarak & İplikler', shortLabel: 'Tarak', group: 'production', icon: Layers },
   { id: 'table', label: 'Desen Tablosu', shortLabel: 'Tablo', group: 'production', icon: Table2 },
   { id: 'analysis', label: 'Desen Analizi', shortLabel: 'Analiz', group: 'production', icon: BarChart3 },
 ];
@@ -150,8 +154,6 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
     );
   });
 
-  const isMachineGroupActive =
-    activeTab === 'machine' || activeTab === 'planner' || activeTab === 'combs';
 
   const profileMenuContent = (onClose: () => void) => (
     <div className="py-1.5 text-xs">
@@ -346,13 +348,12 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
             );
           })}
 
-          {/* Grup 2: Üretim (Makine [Profil/Hedef Tel/Tarak] · Tablo · Analiz) */}
+          {/* Grup 2: Üretim (Makine Profili · Hedef Tel · Tarak & İplikler · Tablo · Analiz) */}
           <div className="w-9 h-px bg-[#324056] my-1 shrink-0" title="Üretim" />
 
           {PRODUCTION_MODULE_TABS.map((tab) => {
             const Icon = tab.icon;
-            const active =
-              tab.id === 'machine' ? isMachineGroupActive : activeTab === tab.id;
+            const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -367,7 +368,7 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="leading-none">{tab.shortLabel}</span>
+                <span className="leading-none text-center">{tab.shortLabel}</span>
               </button>
             );
           })}
@@ -529,8 +530,7 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
         <div className="flex items-center overflow-x-auto no-scrollbar gap-1 px-1.5 py-1">
           {CAD_MODULE_TABS.map((tab) => {
             const Icon = tab.icon;
-            const active =
-              tab.id === 'machine' ? isMachineGroupActive : activeTab === tab.id;
+            const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}

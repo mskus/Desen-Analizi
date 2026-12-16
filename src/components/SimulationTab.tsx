@@ -18,12 +18,18 @@ import {
   Gpu2DBackendType,
 } from './gpu/webgpu2dRenderer';
 import {
+  buildFourStepCourseBundles,
+  resolveStitchLoopTopology,
+  resolveStitchVisualStyle,
+} from './gpu/gpuUtils';
+import {
   ALL_GB_IDS,
   buildFinalFourStepRows,
-  loadSavedTableSettings,
+  resolvePatternTableSettings,
   loadPatternTableExtras,
   computePatternDifficulty,
   wrapCanvasText,
+  StitchLoopMode,
 } from '../utils/patternTableCalc';
 import { buildHighResPatternPdf, getTrimmedSourceBounds } from '../utils/pdfReport';
 import {
@@ -94,6 +100,7 @@ interface SimulationTabProps {
   sidebarCollapsed?: boolean;
   onToggleSidebarCollapsed?: () => void;
   userEmail?: string;
+  activeCourseProgress?: number | null;
 }
 
 export const SimulationTab: React.FC<SimulationTabProps> = ({
@@ -127,6 +134,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   sidebarCollapsed: externalSidebarCollapsed,
   onToggleSidebarCollapsed,
   userEmail,
+  activeCourseProgress = null,
 }) => {
   const hasCustomViewport = Boolean(customViewport);
   const simWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -361,10 +369,15 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
   const backdropStyle: CanvasBackdropStyle = simPrefs?.canvasBackdropStyle || 'dots_grid';
   const stepInterval: 1 | 2 | 4 | 8 = simPrefs?.canvasStepInterval || 1;
+  const visualStyle = resolveStitchVisualStyle(simPrefs);
   const playbackCourseLimit =
     typeof simPrefs?.playbackCourseStep === 'number' && simPrefs.playbackCourseStep >= 1
       ? Math.min(Math.max(1, pattern.rows.length), Math.round(simPrefs.playbackCourseStep))
       : null;
+  const effectiveCourseProgress =
+    activeCourseProgress !== null && activeCourseProgress !== undefined
+      ? activeCourseProgress
+      : playbackCourseLimit;
 
   // Unified Accelerated 2D Renderer State (WebGPU primary -> WebGL2 secondary)
   const [webgpuSupport, setWebgpuSupport] = useState<WebGpuSupportInfo>({
@@ -514,12 +527,13 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   );
 
   const rows = pattern.rows;
-  const displayRows = useMemo(
-    () => (playbackCourseLimit !== null ? rows.slice(0, playbackCourseLimit) : rows),
-    [rows, playbackCourseLimit]
-  );
-  const displayRepeatY = playbackCourseLimit !== null ? 1 : repeatY;
-  const totalCourses = Math.max(1, displayRows.length * displayRepeatY);
+  // Single source of truth: derive 4-step course bundles & bar modes from pattern.rows + pattern.tableExtras
+  const fourStepContext = useMemo(() => buildFourStepCourseBundles(pattern), [pattern]);
+  // Keep full canvas geometry stable during smooth course playback (progressive clipping & scanline handle reveal)
+  const displayRows = rows;
+  const displayRepeatY = repeatY;
+  const baseCourseCount = Math.max(1, fourStepContext.bundles.length || displayRows.length);
+  const totalCourses = Math.max(1, baseCourseCount * displayRepeatY);
 
   // Guide Bar Calculation Engine: Fabric width, needle limit, threading repeat, and report repeat counts
   const guideBarCalculations = useMemo(() => {
@@ -924,8 +938,12 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         : effectivePxPerNeedle >= 5
         ? 10
         : 20;
-    if (needleCols >= 100 && effectivePxPerNeedle < 24 && needleLabelStep < 5) {
-      needleLabelStep = 5;
+    if (needleCols >= 100) {
+      if (effectivePxPerNeedle < 9 && needleLabelStep < 10) {
+        needleLabelStep = 10;
+      } else if (effectivePxPerNeedle < 24 && needleLabelStep < 5) {
+        needleLabelStep = 5;
+      }
     }
 
     const labelFontPx = Math.round(Math.min(14, Math.max(9.5, 10 / Math.max(0.6, safeZoom))));
@@ -933,10 +951,15 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     ctx.font = `bold ${labelFontPx}px "JetBrains Mono", monospace`;
     ctx.textAlign = 'center';
 
+    const boundaryGuard = Math.ceil(needleLabelStep * 0.65);
+
     for (let n = 0; n < totalNeedles; n++) {
       const nx = padX + n * needlePitch;
       const baseNeedle = n % needleCols;
-      const shouldLabel = baseNeedle % needleLabelStep === 0;
+      const hasNextRepeat = n - baseNeedle + needleCols < totalNeedles;
+      const tooCloseToNextRepeatStart =
+        hasNextRepeat && baseNeedle > 0 && needleCols - baseNeedle < boundaryGuard;
+      const shouldLabel = baseNeedle % needleLabelStep === 0 && !tooCloseToNextRepeatStart;
 
       if (shouldLabel) {
         ctx.fillStyle =
@@ -1300,17 +1323,27 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
     const yarnPresent = new Uint8Array(totalCourses * totalNeedles);
     const editingYarnPresent = new Uint8Array(totalCourses * totalNeedles);
+    const { bundles: fourStepBundles, barModes: activeBarModes } = fourStepContext;
+    const baseBundlesLen = fourStepBundles.length;
 
     activeAndVisibleBars.forEach((gbId) => {
       const gb = gbMap[gbId];
-      if (!gb) return;
+      if (!gb || baseBundlesLen === 0) return;
       const tArr = gb.threadingArray;
       const isEditingBar = gbId === editingGbId;
+      const barMode: StitchLoopMode = activeBarModes[gbId] || 'double_bed';
 
       for (let rep = 0; rep < displayRepeatY; rep++) {
-        displayRows.forEach((row, rIdx) => {
-          const c = rep * displayRows.length + rIdx;
-          const shift = row[gbId] || 0;
+        fourStepBundles.forEach((bundle, bIdx) => {
+          const c = rep * baseBundlesLen + bIdx;
+          const s1 = bundle.s1[gbId] ?? 0;
+          const s2 = bundle.s2[gbId] ?? s1;
+          const s3 = bundle.s3[gbId] ?? s2;
+          const s4 = bundle.s4[gbId] ?? s3;
+          const shift =
+            barMode === 'back_bed'
+              ? Math.round((s3 + s4) * 0.5)
+              : Math.round((s1 + s2) * 0.5);
 
           for (let g = 0; g < totalNeedles; g++) {
             const baseG = g % needleCols;
@@ -1410,12 +1443,22 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     });
 
     const yarnScale = Math.max(0.2, Math.min(2.0, simPrefs?.yarnThicknessScale ?? 0.55));
+    const hasRevealClip =
+      typeof effectiveCourseProgress === 'number' && Number.isFinite(effectiveCourseProgress);
+    const clipMaxY = hasRevealClip
+      ? startY + Math.max(0, effectiveCourseProgress as number) * coursePitch
+      : Infinity;
+
+    const loopHalfW2D = Math.min(needlePitch * 0.27, 5.4);
+    const loopH2D = Math.min(coursePitch * 0.32, 6.4);
+
     sortedBars.forEach((gbId) => {
       const gb = gbMap[gbId];
-      if (!gb) return;
+      if (!gb || baseBundlesLen === 0) return;
       const isEdited = gbId === editingGbId;
       const barOpacity = Math.max(0.1, Math.min(1.0, gb.opacity ?? 1.0));
       const lineStyle = gb.lineStyle || 'solid';
+      const barMode: StitchLoopMode = activeBarModes[gbId] || 'double_bed';
       const yarnRadius = Math.max(
         0.65,
         Math.min(4.2, (0.85 + (gb.dtex || 150) / 140 + (isEdited ? 0.3 : 0)) * yarnScale)
@@ -1423,92 +1466,293 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       const threadingArr =
         gb.threadingArray || Array.from({ length: needleCols }, (_, i) => i % 2 === 0);
 
+      const drawCanvasCrown = (
+        cx: number,
+        cy: number,
+        closedLoop: boolean,
+        widthMult: number,
+        heightMult: number,
+        alphaScale: number
+      ) => {
+        const hw = loopHalfW2D * widthMult;
+        const lh = loopH2D * heightMult;
+        const baseLy = cy + lh * 0.36;
+        const midLy = cy - lh * 0.44;
+        const topLy = cy - lh * 0.86;
+        const lx0 = closedLoop ? cx + hw * 0.34 : cx - hw;
+        const rx0 = closedLoop ? cx - hw * 0.34 : cx + hw;
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle =
+          visualStyle === 'loop_topology' && !closedLoop ? '#7dd3fc' : gb.color;
+        ctx.lineWidth = Math.max(1.0, yarnRadius * 1.25);
+        ctx.globalAlpha =
+          (visualStyle === 'inlay_focus'
+            ? 0.25 * barOpacity
+            : visualStyle === 'technical_centerline'
+            ? 0.35 * barOpacity
+            : barOpacity) * alphaScale;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(lx0, baseLy);
+        ctx.lineTo(cx - hw * 0.78, midLy);
+        ctx.lineTo(cx - hw * 0.32, topLy);
+        ctx.lineTo(cx + hw * 0.32, topLy);
+        ctx.lineTo(cx + hw * 0.78, midLy);
+        ctx.lineTo(rx0, baseLy);
+        ctx.stroke();
+
+        if (visualStyle === 'technical_centerline') {
+          ctx.strokeStyle = '#f8fafc';
+          ctx.lineWidth = 0.9;
+          ctx.globalAlpha = 0.9;
+          ctx.stroke();
+        }
+        ctx.restore();
+      };
+
       for (let g = 0; g < totalNeedles; g++) {
         const baseG = g % needleCols;
         if (!threadingArr[baseG]) continue;
 
-        // 1. Draw straight yarn lines connecting course steps
+        let prevX: number | null = null;
+        let prevY: number | null = null;
+
+        // 1. Draw yarn segments & mode-specific stitch crowns from 4-step bundles
         for (let rep = 0; rep < displayRepeatY; rep++) {
-          displayRows.forEach((row, rIdx) => {
-            const c = rep * displayRows.length + rIdx;
-            const shift = row[gbId] || 0;
-            const actualNeedle = g + shift;
+          fourStepBundles.forEach((bundle, bIdx) => {
+            const nextBundle = fourStepBundles[(bIdx + 1) % baseBundlesLen];
+            const c = rep * baseBundlesLen + bIdx;
 
-            if (actualNeedle >= 0 && actualNeedle < totalNeedles) {
-              const x = padX + actualNeedle * needlePitch;
-              const y = startY + c * coursePitch + coursePitch / 2;
+            const s1 = bundle.s1[gbId] ?? 0;
+            const s2 = bundle.s2[gbId] ?? s1;
+            const s3 = bundle.s3[gbId] ?? s2;
+            const s4 = bundle.s4[gbId] ?? s3;
+            const nextS1 = nextBundle.s1[gbId] ?? s1;
+            const nextS3 = nextBundle.s3[gbId] ?? nextS1;
 
-              if (c > 0) {
-                const prevRow = rIdx === 0 ? displayRows[displayRows.length - 1] : displayRows[rIdx - 1];
-                const prevShift = prevRow[gbId] || 0;
-                const prevNeedle = g + prevShift;
+            const topo = resolveStitchLoopTopology(barMode, s1, s2, s3, s4, nextS1, nextS3);
+            const isSkipped = topo.isInlayOrSkip;
+            const isClosed = topo.hasFrontOverlap ? topo.isFrontClosed : topo.isBackClosed;
+            const primaryShift = topo.hasFrontOverlap
+              ? topo.frontCenterStep
+              : topo.hasBackOverlap
+              ? topo.backCenterStep
+              : (topo.inlayStartStep + topo.inlayEndStep) * 0.5;
+            const actualNeedle = g + primaryShift;
 
-                if (prevNeedle >= 0 && prevNeedle < totalNeedles) {
-                  const prevX = padX + prevNeedle * needlePitch;
-                  const prevY = startY + (c - 1) * coursePitch + coursePitch / 2;
+            if (actualNeedle < -1 || actualNeedle > totalNeedles) {
+              prevX = null;
+              prevY = null;
+              return;
+            }
 
-                  const isSkipped = row.skips?.[gbId] ?? false;
+            const x = padX + actualNeedle * needlePitch;
+            const y = startY + c * coursePitch + coursePitch / 2;
 
-                  ctx.save();
-                  ctx.strokeStyle = gb.color;
-                  ctx.lineWidth = isSkipped
-                    ? Math.max(0.85, yarnRadius * 1.05)
-                    : Math.max(1.1, yarnRadius * 1.65);
-                  ctx.globalAlpha = isSkipped ? 0.35 : barOpacity;
-                  ctx.lineCap = 'round';
+            if (prevX !== null && prevY !== null && prevY < clipMaxY) {
+              let endX = x;
+              let endY = y;
+              if (y > clipMaxY && y > prevY) {
+                const tClip = Math.max(0, Math.min(1, (clipMaxY - prevY) / (y - prevY)));
+                endX = prevX + (x - prevX) * tClip;
+                endY = clipMaxY;
+              }
 
-                  if (isSkipped) {
-                    ctx.setLineDash([5, 4]);
-                  } else if (lineStyle === 'dashed') {
-                    ctx.setLineDash([10, 7]);
-                  } else if (lineStyle === 'long-dash') {
-                    ctx.setLineDash([18, 9]);
-                  } else if (lineStyle === 'dotted') {
-                    ctx.setLineDash([3, 7]);
-                  } else if (lineStyle === 'dash-dot') {
-                    ctx.setLineDash([14, 6, 3, 6]);
-                  } else if (lineStyle === 'dash-dot-dot') {
-                    ctx.setLineDash([14, 5, 3, 5, 3, 5]);
-                  } else {
-                    ctx.setLineDash([]);
-                  }
+              ctx.save();
+              ctx.lineCap = 'round';
 
-                  ctx.beginPath();
-                  ctx.moveTo(prevX, prevY);
-                  ctx.lineTo(x, y);
-                  ctx.stroke();
-                  ctx.restore();
+              let strokeColor = gb.color;
+              let lw = isSkipped
+                ? Math.max(0.85, yarnRadius * 1.05)
+                : Math.max(1.1, yarnRadius * 1.65);
+              let alpha = isSkipped ? 0.4 : barOpacity;
+
+              if (visualStyle === 'technical_centerline') {
+                alpha = isSkipped ? 0.22 : 0.35 * barOpacity;
+              } else if (visualStyle === 'inlay_focus') {
+                if (isSkipped) {
+                  alpha = 1.0;
+                  lw = Math.max(2.0, yarnRadius * 2.1);
+                } else {
+                  alpha = 0.25 * barOpacity;
                 }
+              } else if (visualStyle === 'xray_wireframe') {
+                lw = Math.max(0.8, yarnRadius * 0.75);
+                alpha = isSkipped ? 0.42 : 0.88 * barOpacity;
+              } else if (visualStyle === 'loop_topology') {
+                if (isSkipped) {
+                  strokeColor = '#f59e0b';
+                  alpha = 0.9;
+                } else if (!isClosed) {
+                  alpha = 0.78 * barOpacity;
+                }
+              }
+
+              // Tactile drop shadow in realistic & topology modes
+              if (
+                (visualStyle === 'realistic_twist' || visualStyle === 'loop_topology') &&
+                !isSkipped &&
+                !isLight
+              ) {
+                ctx.save();
+                ctx.strokeStyle = 'rgba(4, 7, 14, 0.48)';
+                ctx.lineWidth = lw * 1.15;
+                ctx.globalAlpha = barOpacity;
+                ctx.beginPath();
+                ctx.moveTo(prevX + 1.2, prevY + 1.4);
+                ctx.lineTo(endX + 1.2, endY + 1.4);
+                ctx.stroke();
+                ctx.restore();
+              }
+
+              ctx.strokeStyle = strokeColor;
+              ctx.lineWidth = lw;
+              ctx.globalAlpha = alpha;
+
+              if (isSkipped && visualStyle !== 'inlay_focus') {
+                ctx.setLineDash([5, 4]);
+              } else if (lineStyle === 'dashed') {
+                ctx.setLineDash([10, 7]);
+              } else if (lineStyle === 'long-dash') {
+                ctx.setLineDash([18, 9]);
+              } else if (lineStyle === 'dotted') {
+                ctx.setLineDash([3, 7]);
+              } else if (lineStyle === 'dash-dot') {
+                ctx.setLineDash([14, 6, 3, 6]);
+              } else if (lineStyle === 'dash-dot-dot') {
+                ctx.setLineDash([14, 5, 3, 5, 3, 5]);
+              } else {
+                ctx.setLineDash([]);
+              }
+
+              ctx.beginPath();
+              ctx.moveTo(prevX, prevY);
+              ctx.lineTo(endX, endY);
+              ctx.stroke();
+
+              // Crisp luminous centerline axis in technical_centerline mode
+              if (visualStyle === 'technical_centerline') {
+                ctx.setLineDash([]);
+                ctx.strokeStyle = '#f8fafc';
+                ctx.lineWidth = 1.05;
+                ctx.globalAlpha = isSkipped ? 0.5 : 0.92;
+                ctx.beginPath();
+                ctx.moveTo(prevX, prevY);
+                ctx.lineTo(endX, endY);
+                ctx.stroke();
+              }
+
+              ctx.restore();
+            }
+
+            prevX = x;
+            prevY = y;
+
+            if (y > clipMaxY) return;
+
+            if (!isSkipped && needlePitch >= 10 && visualStyle !== 'xray_wireframe') {
+              if (topo.hasFrontOverlap) {
+                const fPx = padX + (g + topo.frontCenterStep) * needlePitch;
+                const fPy = topo.hasBackOverlap ? y - coursePitch * 0.1 : y;
+                drawCanvasCrown(
+                  fPx,
+                  fPy,
+                  topo.isFrontClosed,
+                  topo.widthScale,
+                  barMode === 'pillar' ? 1.12 : 1.0,
+                  1.0
+                );
+                if (topo.pileAmplitude > 0) {
+                  drawCanvasCrown(
+                    fPx,
+                    fPy - loopH2D * 0.28,
+                    true,
+                    1.14,
+                    1.35 + topo.pileAmplitude * 0.12,
+                    0.88
+                  );
+                }
+              }
+              if (topo.hasBackOverlap) {
+                const bPx = padX + (g + topo.backCenterStep) * needlePitch;
+                const bPy = topo.hasFrontOverlap ? y + coursePitch * 0.16 : y;
+                drawCanvasCrown(
+                  bPx,
+                  bPy,
+                  topo.isBackClosed,
+                  topo.widthScale * 0.92,
+                  0.92,
+                  topo.hasFrontOverlap ? 0.68 : 0.95
+                );
               }
             }
           });
         }
 
-        // 2. Draw circular needle node dots on every course row step for active threads (when showNeedleDots is enabled)
-        if (showNeedleDots) {
+        // 2. Draw circular needle node dots (and topology / wireframe node indicators)
+        const shouldDrawNodes =
+          showNeedleDots ||
+          visualStyle === 'xray_wireframe' ||
+          visualStyle === 'loop_topology';
+        if (shouldDrawNodes) {
           for (let rep = 0; rep < displayRepeatY; rep++) {
-            displayRows.forEach((row, rIdx) => {
-              const c = rep * displayRows.length + rIdx;
-              const shift = row[gbId] || 0;
-              const actualNeedle = g + shift;
+            fourStepBundles.forEach((bundle, bIdx) => {
+              const nextBundle = fourStepBundles[(bIdx + 1) % baseBundlesLen];
+              const c = rep * baseBundlesLen + bIdx;
+              const s1 = bundle.s1[gbId] ?? 0;
+              const s2 = bundle.s2[gbId] ?? s1;
+              const s3 = bundle.s3[gbId] ?? s2;
+              const s4 = bundle.s4[gbId] ?? s3;
+              const nextS1 = nextBundle.s1[gbId] ?? s1;
+              const nextS3 = nextBundle.s3[gbId] ?? nextS1;
+              const topo = resolveStitchLoopTopology(barMode, s1, s2, s3, s4, nextS1, nextS3);
+              const primaryShift = topo.hasFrontOverlap
+                ? topo.frontCenterStep
+                : topo.hasBackOverlap
+                ? topo.backCenterStep
+                : (topo.inlayStartStep + topo.inlayEndStep) * 0.5;
+              const actualNeedle = g + primaryShift;
 
               if (actualNeedle >= 0 && actualNeedle < totalNeedles) {
                 const x = padX + actualNeedle * needlePitch;
                 const y = startY + c * coursePitch + coursePitch / 2;
-                const isSkipped = row.skips?.[gbId] ?? false;
-                const nodeRadius = Math.max(1.5, Math.min(3.4, yarnRadius * 0.88));
+                if (y > clipMaxY) return;
+
+                const isSkipped = topo.isInlayOrSkip;
+                const isClosed = topo.hasFrontOverlap ? topo.isFrontClosed : topo.isBackClosed;
+                const nodeRadius =
+                  visualStyle === 'xray_wireframe'
+                    ? Math.max(2.0, Math.min(3.8, yarnRadius * 0.95))
+                    : Math.max(1.5, Math.min(3.4, yarnRadius * 0.88));
 
                 ctx.save();
-                ctx.globalAlpha = isSkipped ? 0.35 : barOpacity;
+                ctx.globalAlpha =
+                  visualStyle === 'inlay_focus'
+                    ? isSkipped
+                      ? 0.96
+                      : 0.25
+                    : visualStyle === 'technical_centerline'
+                    ? 0.45
+                    : isSkipped
+                    ? 0.35
+                    : barOpacity;
 
-                // Outer node fill
                 ctx.beginPath();
                 ctx.arc(x, y, nodeRadius, 0, Math.PI * 2);
-                ctx.fillStyle = gb.color;
+                ctx.fillStyle =
+                  visualStyle === 'loop_topology'
+                    ? isSkipped
+                      ? '#f59e0b'
+                      : isClosed
+                      ? '#34d399'
+                      : '#7dd3fc'
+                    : gb.color;
                 ctx.fill();
 
-                // Subtle soft outer border ring
-                ctx.strokeStyle = isEdited ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.40)';
+                ctx.strokeStyle = isEdited ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.45)';
                 ctx.lineWidth = isEdited ? 1.4 : 1.0;
                 ctx.stroke();
 
@@ -1519,6 +1763,27 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         }
       }
     });
+
+    // Glowing horizontal active-course scanline in Canvas2D mode
+    if (hasRevealClip && Number.isFinite(clipMaxY)) {
+      const leftScanX = Math.max(6, padX - 18);
+      const rightScanX = padX + (totalNeedles - 1) * needlePitch + 18;
+      ctx.save();
+      const grad = ctx.createLinearGradient(0, clipMaxY - 12, 0, clipMaxY + 4);
+      grad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+      grad.addColorStop(0.75, 'rgba(56, 189, 248, 0.26)');
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(leftScanX, clipMaxY - 12, rightScanX - leftScanX, 16);
+
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(leftScanX, clipMaxY);
+      ctx.lineTo(rightScanX, clipMaxY);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Balanced Course Indicators on Left and Right
     ctx.font = 'bold 10px "JetBrains Mono", monospace';
@@ -1534,7 +1799,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     }
   };
 
-  // Lightweight 2D HUD overlay for crisp needle numbers, threading dots & K-course labels over WebGPU canvas
+  // Lightweight 2D HUD overlay for crisp needle numbers, threading dots, K-course labels & active scanline badge over WebGPU canvas
   const drawFabricTechnicalOverlay = (
     gbMap: Record<GuideBarId, GuideBarConfig>,
     activeAndVisibleBars: GuideBarId[]
@@ -1564,6 +1829,27 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       ctx.fillText(`K${c + 1}`, padX - 10, cy + 3);
       ctx.textAlign = 'left';
       ctx.fillText(`K${c + 1}`, padX + (totalNeedles - 1) * needlePitch + 10, cy + 3);
+    }
+
+    // Active course indicator marker right beside the glowing scanline
+    if (typeof effectiveCourseProgress === 'number' && Number.isFinite(effectiveCourseProgress)) {
+      const scanY = startY + Math.max(0, effectiveCourseProgress) * coursePitch;
+      const badgeNum = Math.max(1, Math.min(totalCourses, Math.ceil(effectiveCourseProgress)));
+      const label = `K${badgeNum}`;
+      ctx.save();
+      ctx.font = 'bold 10px "JetBrains Mono", monospace';
+      const tw = ctx.measureText(label).width;
+      const bx = Math.max(2, padX - tw - 16);
+      const by = scanY - 8;
+      ctx.fillStyle = '#0ea5e9';
+      ctx.beginPath();
+      ctx.roundRect?.(bx, by, tw + 10, 16, 4);
+      if (!ctx.roundRect) ctx.rect(bx, by, tw + 10, 16);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'left';
+      ctx.fillText(label, bx + 5, by + 11.5);
+      ctx.restore();
     }
   };
 
@@ -1655,6 +1941,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         canvasBackdropStyle: backdropStyle,
         canvasStepInterval: stepInterval,
         yarnThicknessScale: Math.max(0.2, Math.min(2.0, simPrefs?.yarnThicknessScale ?? 0.55)),
+        stitchVisualStyle: visualStyle,
+        activeCourseProgress: effectiveCourseProgress,
       });
 
       if (result.rendered) {
@@ -1698,6 +1986,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     guideBarsState,
     pattern.guideBars,
     pattern.rows,
+    pattern.tableExtras,
+    fourStepContext,
     displayRows,
     displayRepeatY,
     needleCols,
@@ -1716,10 +2006,19 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     themeVersion,
     backdropStyle,
     stepInterval,
-    playbackCourseLimit,
+    visualStyle,
     simPrefs?.yarnThicknessScale,
     zoom,
   ]);
+
+  // Fast 60 FPS course-playback redraw path without extra debounce timers
+  useEffect(() => {
+    if (hasCustomViewport) return;
+    const rafId = requestAnimationFrame(() => {
+      drawFabricSimulationRef.current();
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [hasCustomViewport, effectiveCourseProgress]);
 
   // Format PNG/PDF Filename: "[Numune İsmi] [İğneSayısı]İ [May]M.(png|pdf)" (Örn: "Mavi Numune 54İ 6,54M.pdf")
   const getReportFileName = (suffix?: string, ext: 'png' | 'pdf' = 'png'): string => {
@@ -1743,7 +2042,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     const activeGbList: GuideBarId[] =
       activeBars.length > 0 ? activeBars : ALL_GB_IDS;
 
-    const tableSettings = loadSavedTableSettings();
+    const tableSettings = resolvePatternTableSettings(pattern);
     const tableExtras = loadPatternTableExtras(pattern);
     const expandedRows = buildFinalFourStepRows(rows, tableSettings, tableExtras);
     const displayCourseCount = expandedRows.length > 0 ? Math.ceil(expandedRows.length / 4) : rows.length;

@@ -85,6 +85,8 @@ import {
   Upload,
   Image as ImageIcon,
   RotateCcw,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 interface AdminConsoleTabProps {
@@ -131,6 +133,7 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
   onForceLogoutAll,
 }) => {
   const [section, setSection] = useState<AdminSection>('users');
+  const [kvkkMaskEnabled, setKvkkMaskEnabled] = useState<boolean>(true);
 
   // Firestore Admin Collections
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -1397,6 +1400,23 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                       className="h-7.5 w-52 bg-[#151B26] border border-[#324056] rounded-lg pl-8 pr-2.5 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
                     />
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setKvkkMaskEnabled((v) => !v)}
+                    aria-pressed={kvkkMaskEnabled}
+                    className={`h-7.5 px-2.5 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      kvkkMaskEnabled
+                        ? 'bg-[#3D5A80]/70 border-[#98C1D9]/60 text-[#E0FBFC]'
+                        : 'bg-[#151B26] hover:bg-[#293241] border-amber-700/70 text-amber-200'
+                    }`}
+                  >
+                    {kvkkMaskEnabled ? (
+                      <EyeOff className="w-3.5 h-3.5 text-[#98C1D9]" />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5 text-amber-400" />
+                    )}
+                    <span>KVKK: IP &amp; Konum Maskele ({kvkkMaskEnabled ? 'Açık' : 'Kapalı'})</span>
+                  </button>
                 </div>
               </div>
 
@@ -1438,7 +1458,12 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                             {log.details || '-'}
                           </td>
                           <td className="py-2 px-3 text-[11px] text-[#7C90AA] whitespace-nowrap">
-                            {log.device?.deviceModel || log.device?.os} · {log.location?.city || '-'}
+                            {log.device?.deviceModel || log.device?.os} ·{' '}
+                            {kvkkMaskEnabled
+                              ? log.location?.country
+                                ? `***, ${log.location.country} (KVKK)`
+                                : 'Konum Maskeli (KVKK)'
+                              : log.location?.city || '-'}
                           </td>
                         </tr>
                       ))
@@ -2521,11 +2546,29 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
       {section === 'logs' && (
         <div className="space-y-5">
           <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-[#F1F5F9] flex items-center gap-2">
                 <Clock className="w-4 h-4 text-[#EE6C4D]" />
                 <span>15 Dakikalık Demo Oturumları ({demoSessions.length})</span>
               </h2>
+              <button
+                type="button"
+                onClick={() => setKvkkMaskEnabled((v) => !v)}
+                aria-pressed={kvkkMaskEnabled}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                  kvkkMaskEnabled
+                    ? 'bg-[#3D5A80]/70 border-[#98C1D9]/60 text-[#E0FBFC]'
+                    : 'bg-[#151B26] hover:bg-[#293241] border-amber-700/70 text-amber-200'
+                }`}
+                title="KVKK uyumu için canlı izleme loglarında IP adreslerini, şehir/koordinat konumlarını ve istemci kimliklerini maskeleyin"
+              >
+                {kvkkMaskEnabled ? (
+                  <EyeOff className="w-3.5 h-3.5 text-[#98C1D9]" />
+                ) : (
+                  <Eye className="w-3.5 h-3.5 text-amber-400" />
+                )}
+                <span>KVKK: IP &amp; Konum Maskele ({kvkkMaskEnabled ? 'Açık' : 'Kapalı'})</span>
+              </button>
             </div>
             {demoSessions.length === 0 ? (
               <div className="text-xs text-[#7C90AA]">Henüz başlatılmış demo oturumu yok.</div>
@@ -2534,13 +2577,17 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
                 {demoSessions.slice(0, 9).map((ds) => {
                   const expired = Date.now() >= ds.expiresAtMs;
                   const remSec = Math.max(0, Math.floor((ds.expiresAtMs - Date.now()) / 1000));
+                  const maskedClientId =
+                    kvkkMaskEnabled && ds.clientId.length > 8
+                      ? `${ds.clientId.slice(0, 6)}***${ds.clientId.slice(-2)}`
+                      : ds.clientId;
                   return (
                     <div
                       key={ds.clientId}
                       className="p-3 rounded-lg bg-[#151B26] border border-[#324056] text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[#F1F5F9] truncate">{ds.clientId}</span>
+                        <span className="font-mono text-[#F1F5F9] truncate">{maskedClientId}</span>
                         <span
                           className={`font-mono text-[11px] font-semibold tabular-nums ${
                             expired ? 'text-[#7C90AA]' : 'text-[#EE6C4D]'
@@ -2567,6 +2614,8 @@ export const AdminConsoleTab: React.FC<AdminConsoleTabProps> = ({
           <AccessLogsTab
             onSelectPatternById={onSelectPatternById}
             onForceLogoutAll={onForceLogoutAll}
+            kvkkMask={kvkkMaskEnabled}
+            onToggleKvkkMask={() => setKvkkMaskEnabled((v) => !v)}
           />
         </div>
       )}

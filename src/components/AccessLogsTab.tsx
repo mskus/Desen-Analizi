@@ -51,6 +51,8 @@ import {
 interface AccessLogsTabProps {
   onSelectPatternById?: (patternId: string) => void;
   onForceLogoutAll?: () => Promise<void>;
+  kvkkMask?: boolean;
+  onToggleKvkkMask?: () => void;
 }
 
 type LogsSubTab = 'events' | 'people' | 'ips';
@@ -129,6 +131,32 @@ function maskIpAddress(ip: string | undefined, enabled: boolean): string {
     return `${clean.slice(0, 6)}***`;
   }
   return clean.length > 6 ? `${clean.slice(0, 4)}***` : '***';
+}
+
+function maskLocationText(
+  loc: string | undefined,
+  enabled: boolean,
+  country?: string
+): string {
+  if (!loc) return enabled ? 'Konum Maskeli (KVKK)' : 'Bilinmiyor';
+  if (!enabled || loc === 'Konum Alınıyor' || loc === 'Bilinmiyor') return loc;
+  const cleanCountry = (country || '').trim();
+  if (cleanCountry && cleanCountry !== 'Bilinmiyor') {
+    return `***, ${cleanCountry} (KVKK)`;
+  }
+  const parts = loc
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return `***, ${parts[parts.length - 1]} (KVKK)`;
+  }
+  return 'Konum Maskeli (KVKK)';
+}
+
+function maskOrgText(org: string | undefined, enabled: boolean): string {
+  if (!org) return '';
+  return enabled ? 'Sağlayıcı Maskeli (KVKK)' : org;
 }
 
 function formatDateTimeTR(iso?: string): string {
@@ -402,6 +430,8 @@ interface IpSummary {
 export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
   onSelectPatternById,
   onForceLogoutAll,
+  kvkkMask,
+  onToggleKvkkMask,
 }) => {
   const [logs, setLogs] = useState<AccessLogItem[]>(() => getCachedAccessLogs());
   const [allActiveDocs, setAllActiveDocs] = useState<ActiveUser[]>([]);
@@ -418,7 +448,15 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [confirmKickAll, setConfirmKickAll] = useState(false);
   const [isKickingAll, setIsKickingAll] = useState(false);
-  const [maskIpKvkk, setMaskIpKvkk] = useState<boolean>(true);
+  const [internalMaskIpKvkk, setInternalMaskIpKvkk] = useState<boolean>(true);
+  const maskIpKvkk = kvkkMask !== undefined ? kvkkMask : internalMaskIpKvkk;
+  const handleToggleKvkkMask = () => {
+    if (onToggleKvkkMask) {
+      onToggleKvkkMask();
+    } else {
+      setInternalMaskIpKvkk((prev) => !prev);
+    }
+  };
 
   const currentSessionId = typeof sessionStorage !== 'undefined' ? getSessionId() : '';
   const currentClientId = typeof localStorage !== 'undefined' ? getPersistentClientId() : '';
@@ -906,8 +944,8 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
           log.tabName || '',
           log.patternTitle || '',
           maskIpAddress(log.location?.ip, maskIpKvkk),
-          log.location?.displayLocation || '',
-          log.location?.org || '',
+          maskLocationText(log.location?.displayLocation, maskIpKvkk, log.location?.country),
+          maskOrgText(log.location?.org, maskIpKvkk),
           coords,
           log.device?.deviceBrand || '',
           log.device?.deviceModel || '',
@@ -995,21 +1033,21 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setMaskIpKvkk((prev) => !prev)}
+              onClick={handleToggleKvkkMask}
               aria-pressed={maskIpKvkk}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 cursor-pointer ${
                 maskIpKvkk
                   ? 'bg-[#3D5A80]/70 border-[#98C1D9]/60 text-[#E0FBFC]'
                   : 'bg-[#151B26] hover:bg-slate-800 border-amber-700/70 text-amber-200'
               }`}
-              title="KVKK uyumu için tam IP adreslerini maskeleyerek göster (örn: 31.206.***.***)"
+              title="KVKK uyumu için IP adreslerini, şehir/koordinat konumunu ve sağlayıcı bilgilerini maskeleyerek göster"
             >
               {maskIpKvkk ? (
                 <EyeOff className="w-3.5 h-3.5 text-[#98C1D9]" />
               ) : (
                 <Eye className="w-3.5 h-3.5 text-amber-400" />
               )}
-              <span>KVKK IP Maske: {maskIpKvkk ? 'Açık' : 'Kapalı'}</span>
+              <span>KVKK: IP &amp; Konum Maskele ({maskIpKvkk ? 'Açık' : 'Kapalı'})</span>
             </button>
             {onForceLogoutAll && (
               <button
@@ -1257,10 +1295,14 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                         <span className="text-emerald-400 font-sans font-semibold flex items-center gap-1 truncate">
                           <MapPin className="w-3 h-3 shrink-0" />
                           <span className="truncate">
-                            {u.location?.displayLocation || 'Konum Alınıyor'}
+                            {maskLocationText(
+                              u.location?.displayLocation,
+                              maskIpKvkk,
+                              u.location?.country
+                            )}
                           </span>
                         </span>
-                        {mapsUrl && (
+                        {mapsUrl && !maskIpKvkk && (
                           <a
                             href={mapsUrl}
                             target="_blank"
@@ -1275,7 +1317,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                         <span>IP: {maskIpAddress(u.location?.ip, maskIpKvkk)}</span>
                         {u.location?.org && (
                           <span className="text-slate-400 truncate max-w-[180px]">
-                            · {u.location.org}
+                            · {maskOrgText(u.location.org, maskIpKvkk)}
                           </span>
                         )}
                       </div>
@@ -1658,7 +1700,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                             <Globe className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                             <span>Ağ, IP & Konum Bilgileri</span>
                           </span>
-                          {mapsUrl && (
+                          {mapsUrl && !maskIpKvkk && (
                             <a
                               href={mapsUrl}
                               target="_blank"
@@ -1676,7 +1718,11 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                             <span className="text-emerald-400 font-bold font-sans flex items-center gap-1 truncate">
                               <MapPin className="w-3 h-3 shrink-0" />
                               <span className="truncate">
-                                {log.location?.displayLocation || 'Bilinmiyor'}
+                                {maskLocationText(
+                                  log.location?.displayLocation,
+                                  maskIpKvkk,
+                                  log.location?.country
+                                )}
                               </span>
                             </span>
                           </div>
@@ -1700,7 +1746,9 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                               <span className="text-slate-500 font-sans">İnternet Sağlayıcı:</span>
                               <span className="text-slate-300 truncate max-w-[220px] flex items-center gap-1">
                                 <Wifi className="w-3 h-3 text-slate-500 shrink-0" />
-                                <span className="truncate">{log.location.org}</span>
+                                <span className="truncate">
+                                  {maskOrgText(log.location.org, maskIpKvkk)}
+                                </span>
                               </span>
                             </div>
                           )}
@@ -1710,15 +1758,21 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                             typeof log.location?.longitude === 'number' && (
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-slate-500 font-sans">Koordinat:</span>
-                                <a
-                                  href={mapsUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-sky-400 hover:underline text-[10px]"
-                                >
-                                  {log.location.latitude.toFixed(4)},{' '}
-                                  {log.location.longitude.toFixed(4)}
-                                </a>
+                                {maskIpKvkk ? (
+                                  <span className="text-slate-400 text-[10px]">
+                                    Koordinat Maskeli (KVKK)
+                                  </span>
+                                ) : (
+                                  <a
+                                    href={mapsUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-sky-400 hover:underline text-[10px]"
+                                  >
+                                    {log.location.latitude.toFixed(4)},{' '}
+                                    {log.location.longitude.toFixed(4)}
+                                  </a>
+                                )}
                               </div>
                             )}
 
@@ -1734,7 +1788,9 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                           {log.type === 'share_opened' && log.shareOrigin && (
                             <div className="mt-1 pt-1 border-t border-amber-900/40 text-[10px] text-amber-300 space-y-0.5">
                               <div>
-                                Paylaşan: {log.shareOrigin.location} ({maskIpAddress(log.shareOrigin.ip, maskIpKvkk)})
+                                Paylaşan:{' '}
+                                {maskLocationText(log.shareOrigin.location, maskIpKvkk)} (
+                                {maskIpAddress(log.shareOrigin.ip, maskIpKvkk)})
                               </div>
                               <div className="text-amber-200/80">
                                 {log.shareOrigin.device} ·{' '}
@@ -1853,14 +1909,24 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                             Konumlar & Sağlayıcı
                           </span>
                           <div className="text-emerald-400 font-sans text-[11px]">
-                            {person.locations.join(' · ') || 'Bilinmiyor'}
+                            {person.locations.length > 0
+                              ? Array.from(
+                                  new Set(
+                                    person.locations.map((loc) =>
+                                      maskLocationText(loc, maskIpKvkk)
+                                    )
+                                  )
+                                ).join(' · ')
+                              : 'Bilinmiyor'}
                           </div>
                           {person.orgs.length > 0 && (
                             <div className="text-slate-400 text-[10px] truncate">
-                              {person.orgs.join(', ')}
+                              {maskIpKvkk
+                                ? 'Sağlayıcı Maskeli (KVKK)'
+                                : person.orgs.join(', ')}
                             </div>
                           )}
-                          {mapsUrl && (
+                          {mapsUrl && !maskIpKvkk && (
                             <a
                               href={mapsUrl}
                               target="_blank"
@@ -2010,7 +2076,9 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                         </div>
                         <div className="text-emerald-400 font-medium flex items-center gap-1 mt-1">
                           <MapPin className="w-3 h-3 shrink-0" />
-                          <span className="truncate">{item.displayLocation}</span>
+                          <span className="truncate">
+                            {maskLocationText(item.displayLocation, maskIpKvkk, item.country)}
+                          </span>
                         </div>
                       </div>
 
@@ -2027,20 +2095,28 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                       {item.org && (
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-slate-500 font-sans">Sağlayıcı:</span>
-                          <span className="text-slate-200 truncate max-w-[190px]">{item.org}</span>
+                          <span className="text-slate-200 truncate max-w-[190px]">
+                            {maskOrgText(item.org, maskIpKvkk)}
+                          </span>
                         </div>
                       )}
                       {mapsUrl && item.coords && (
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-slate-500 font-sans">Konum Pin:</span>
-                          <a
-                            href={mapsUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-sky-400 hover:underline text-[10px]"
-                          >
-                            {item.coords.lat.toFixed(4)}, {item.coords.lon.toFixed(4)}
-                          </a>
+                          {maskIpKvkk ? (
+                            <span className="text-slate-400 text-[10px]">
+                              Koordinat Maskeli (KVKK)
+                            </span>
+                          ) : (
+                            <a
+                              href={mapsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-sky-400 hover:underline text-[10px]"
+                            >
+                              {item.coords.lat.toFixed(4)}, {item.coords.lon.toFixed(4)}
+                            </a>
+                          )}
                         </div>
                       )}
                       <div className="flex items-center justify-between gap-2">

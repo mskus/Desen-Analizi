@@ -5,7 +5,7 @@ import {
   buildFinalFourStepRows,
   computePatternDifficulty,
   loadPatternTableExtras,
-  loadSavedTableSettings,
+  resolvePatternTableSettings,
   wrapCanvasText,
 } from './patternTableCalc';
 
@@ -197,7 +197,7 @@ export async function buildHighResPatternPdf(params: PdfReportParams): Promise<B
   const gbMap = guideBarsState || pattern.guideBars;
   const activeGbList: GuideBarId[] = activeBars.length > 0 ? activeBars : ALL_GB_IDS;
 
-  const tableSettings = loadSavedTableSettings();
+  const tableSettings = resolvePatternTableSettings(pattern);
   const tableExtras = loadPatternTableExtras(pattern);
   const expandedRows = buildFinalFourStepRows(rows, tableSettings, tableExtras);
   const displayCourseCount = expandedRows.length > 0 ? Math.ceil(expandedRows.length / 4) : rows.length;

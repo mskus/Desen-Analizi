@@ -7,6 +7,7 @@ import {
   SafetyConfig,
   PatternRow,
   MachineWorkspacePrefs,
+  ActiveTab,
 } from '../types';
 
 interface MachineProfileTabProps {
@@ -23,6 +24,7 @@ interface MachineProfileTabProps {
   machinePrefs?: MachineWorkspacePrefs;
   onChangeMachinePrefs?: (partial: Partial<MachineWorkspacePrefs>) => void;
   maxActiveGuideBars?: number;
+  onNavigateTab?: (tab: ActiveTab) => void;
 }
 
 export const MachineProfileTab: React.FC<MachineProfileTabProps> = (props) => (

@@ -47,6 +47,9 @@ interface CadTopBarProps {
 const MODULE_CONTEXT_TITLES: Partial<Record<ActiveTab, string>> = {
   editor: 'Desen Editörü',
   library: 'Desen Kütüphanesi',
+  machine: 'Makine Profili',
+  planner: 'Hedef Tel Planlayıcı',
+  combs: 'Tarak & İplikler',
   table: '4 Adımlı Makine Tablosu',
   analysis: 'Teknik Analiz & Gerilim',
   settings: 'Ayarlar & Hesap',
@@ -97,8 +100,6 @@ export const CadTopBar: React.FC<CadTopBarProps> = ({
     };
   }, [dropdownOpen]);
 
-  const isMachineGroup =
-    activeTab === 'machine' || activeTab === 'planner' || activeTab === 'combs';
 
   return (
     <header
@@ -218,39 +219,6 @@ export const CadTopBar: React.FC<CadTopBarProps> = ({
                   <span className="hidden md:inline">{item.label}</span>
                   <span className="md:hidden">{item.shortLabel}</span>
                   {item.locked && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
-                </button>
-              );
-            })}
-          </div>
-        ) : isMachineGroup ? (
-          <div
-            role="tablist"
-            aria-label="Makine ve Planlama Alt Modülleri"
-            className="flex items-center gap-0.5 bg-[#151B26] border border-[#324056] p-0.5 rounded-lg overflow-x-auto no-scrollbar"
-          >
-            {(
-              [
-                { id: 'machine', label: 'Makine Profili', shortLabel: 'Profil' },
-                { id: 'planner', label: 'Hedef Tel Planlayıcı', shortLabel: 'Hedef Tel' },
-                { id: 'combs', label: 'Tarak & İplikler', shortLabel: 'Tarak & İplik' },
-              ] as const
-            ).map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[#293241] text-[#F1F5F9] border border-[#98C1D9]/50'
-                      : 'text-[#A7B7CC] hover:text-[#F1F5F9] border border-transparent'
-                  }`}
-                >
-                  <span className="hidden md:inline">{item.label}</span>
-                  <span className="md:hidden">{item.shortLabel}</span>
                 </button>
               );
             })}

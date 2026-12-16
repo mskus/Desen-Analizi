@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import {
   ActiveTab,
   Fabric3DCameraPreset,
+  Fabric3DRenderStyle,
   GuideBarConfig,
   GuideBarId,
   Kinematics3DCameraPreset,
@@ -11,9 +12,15 @@ import {
   SafetyConfig,
   SimulationEngineMode,
   SimulationWorkspacePrefs,
+  StitchVisualStyle,
 } from '../../types';
 import { SimulationTab } from '../SimulationTab';
-import { GUIDE_BAR_IDS, getPatternNeedleSpan } from './gpuUtils';
+import {
+  buildFourStepCourseBundles,
+  GUIDE_BAR_IDS,
+  getPatternNeedleSpan,
+  resolveStitchVisualStyle,
+} from './gpuUtils';
 import { calculateGuideBarMetrics } from '../../utils/fabricCalculator';
 import type { Gpu2DViewerActions } from './Gpu2DFabricViewport';
 import type { Fabric3DViewerActions } from './Fabric3DViewer';
@@ -38,6 +45,7 @@ import {
   Sun,
   Moon,
   RefreshCw,
+  Layers,
 } from 'lucide-react';
 
 const Gpu2DFabricViewport = lazy(() =>
@@ -81,6 +89,39 @@ const GpuLoader = () => (
 );
 
 const SCALE_PRESETS = [1, 2, 3, 4] as const;
+const SPEED_PRESETS = [0.1, 0.25, 0.5, 1, 2, 4] as const;
+
+const STITCH_STYLE_OPTIONS: {
+  id: StitchVisualStyle;
+  label: string;
+  title: string;
+}[] = [
+  {
+    id: 'realistic_twist',
+    label: 'Gerçekçi',
+    title: 'Gerçekçi Bükümlü İplik: 3 katlı çok telli büküm dokusu, yumuşak sheen yansıması ve temas gölgesi',
+  },
+  {
+    id: 'loop_topology',
+    label: 'Açık / Kapalı',
+    title: 'Açık / Kapalı İlmek Analizi: Kapalı ilmek, açık ilmek ve atlama ipliklerini netleştirir',
+  },
+  {
+    id: 'technical_centerline',
+    label: 'Merkez Çizgi',
+    title: 'Teknik İlmek & Merkez Çizgisi: %35 saydam iplik gövdesi içinde parlak eksen çizgisi',
+  },
+  {
+    id: 'inlay_focus',
+    label: 'Atlama Odak',
+    title: 'Atlama / Yatırma Vurgusu: Zemin ilmekler %25 saydam, atlama/yatırma iplikleri tam vurgulu',
+  },
+  {
+    id: 'xray_wireframe',
+    label: 'İskelet',
+    title: 'İskelet / Topoloji: Temiz tel kafes ve ilmek düğüm noktaları',
+  },
+];
 
 export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
   pattern,
@@ -152,81 +193,146 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
     Math.min(1.8, simPrefs.yarnThicknessScale ?? simPrefs.fabric3dThickness ?? 0.55)
   );
 
-  const totalBaseCourses = Math.max(1, pattern.rows.length);
+  const fourStepCourseCount = useMemo(
+    () => buildFourStepCourseBundles(pattern).bundles.length,
+    [pattern]
+  );
+  const totalBaseCourses = Math.max(1, fourStepCourseCount || pattern.rows.length);
+  const totalPlayableCourses = Math.max(1, totalBaseCourses * repeatY);
   const [isCoursePlaying, setIsCoursePlaying] = useState(false);
 
   const clampedCourseLimit = useMemo(() => {
     if (simPrefs.playbackCourseStep === null || simPrefs.playbackCourseStep === undefined) {
       return null;
     }
-    if (simPrefs.playbackCourseStep >= totalBaseCourses) return null;
-    return Math.max(1, Math.min(totalBaseCourses, Math.round(simPrefs.playbackCourseStep)));
-  }, [simPrefs.playbackCourseStep, totalBaseCourses]);
+    if (simPrefs.playbackCourseStep >= totalPlayableCourses) return null;
+    return Math.max(1, Math.min(totalPlayableCourses, Math.round(simPrefs.playbackCourseStep)));
+  }, [simPrefs.playbackCourseStep, totalPlayableCourses]);
 
-  const effectivePattern = useMemo(() => {
-    if (clampedCourseLimit === null) return pattern;
-    return {
-      ...pattern,
-      rows: pattern.rows.slice(0, clampedCourseLimit),
-    };
-  }, [pattern, clampedCourseLimit]);
-
-  const effectiveRepeatY = clampedCourseLimit !== null ? 1 : repeatY;
+  // Smooth 60 FPS floating-point course reveal animator (zero geometry rebuilds during playback!)
+  const [smoothCourseProgress, setSmoothCourseProgress] = useState<number | null>(
+    clampedCourseLimit
+  );
+  const smoothProgressRef = useRef<number | null>(clampedCourseLimit);
+  const playbackSpeedRef = useRef(playbackSpeed);
+  playbackSpeedRef.current = playbackSpeed;
 
   useEffect(() => {
-    if (!isCoursePlaying || engineMode === 'kinematics_3d') return;
-    const stepMs = Math.max(180, Math.round(650 / Math.max(0.25, playbackSpeed)));
-    const timer = window.setInterval(() => {
-      const current =
-        simPrefs.playbackCourseStep === null || simPrefs.playbackCourseStep === undefined
-          ? 0
-          : Math.max(0, Math.min(totalBaseCourses, Math.round(simPrefs.playbackCourseStep)));
-      const next = current >= totalBaseCourses ? 1 : current + 1;
-      onChangeSimPrefs({ playbackCourseStep: next });
-    }, stepMs);
-    return () => window.clearInterval(timer);
-  }, [
-    isCoursePlaying,
-    engineMode,
-    playbackSpeed,
-    simPrefs.playbackCourseStep,
-    totalBaseCourses,
-    onChangeSimPrefs,
-  ]);
+    if (engineMode === 'kinematics_3d') {
+      smoothProgressRef.current = null;
+      setSmoothCourseProgress(null);
+      return;
+    }
+
+    if (isCoursePlaying) {
+      let rafId = 0;
+      let lastTime = performance.now();
+      if (smoothProgressRef.current === null || smoothProgressRef.current >= totalPlayableCourses) {
+        smoothProgressRef.current = 0.05;
+      }
+
+      const tick = (now: number) => {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        const speedMult = Math.max(0.1, playbackSpeedRef.current);
+        let next = (smoothProgressRef.current ?? 0) + dt * 2.1 * speedMult;
+        if (next > totalPlayableCourses + 0.35) {
+          next = 0.05;
+        }
+        smoothProgressRef.current = next;
+        setSmoothCourseProgress(Math.min(totalPlayableCourses, next));
+        rafId = requestAnimationFrame(tick);
+      };
+
+      rafId = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(rafId);
+    }
+
+    // When paused on a specific course step, smoothly glide to target step instead of snapping abruptly
+    if (clampedCourseLimit === null) {
+      smoothProgressRef.current = null;
+      setSmoothCourseProgress(null);
+      return;
+    }
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    if (smoothProgressRef.current === null) {
+      smoothProgressRef.current = Math.max(0, clampedCourseLimit - 0.65);
+    }
+
+    const glide = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const cur = smoothProgressRef.current ?? clampedCourseLimit;
+      const diff = clampedCourseLimit - cur;
+      if (Math.abs(diff) < 0.015) {
+        smoothProgressRef.current = clampedCourseLimit;
+        setSmoothCourseProgress(clampedCourseLimit);
+        return;
+      }
+      const alpha = 1 - Math.exp(-dt * 14);
+      const next = cur + diff * alpha;
+      smoothProgressRef.current = next;
+      setSmoothCourseProgress(next);
+      rafId = requestAnimationFrame(glide);
+    };
+
+    rafId = requestAnimationFrame(glide);
+    return () => cancelAnimationFrame(rafId);
+  }, [isCoursePlaying, engineMode, clampedCourseLimit, totalPlayableCourses]);
+
+  const activeDisplayedCourse = useMemo(() => {
+    if (smoothCourseProgress !== null) {
+      return Math.max(1, Math.min(totalPlayableCourses, Math.ceil(smoothCourseProgress)));
+    }
+    return clampedCourseLimit;
+  }, [smoothCourseProgress, clampedCourseLimit, totalPlayableCourses]);
 
   const handleRewindCourses = () => {
     setIsCoursePlaying(false);
+    smoothProgressRef.current = 0.15;
     onChangeSimPrefs({ playbackCourseStep: 1 });
   };
 
   const handleStepBackCourse = () => {
     setIsCoursePlaying(false);
-    const current = clampedCourseLimit ?? totalBaseCourses;
+    const current = activeDisplayedCourse ?? totalPlayableCourses;
     onChangeSimPrefs({ playbackCourseStep: Math.max(1, current - 1) });
   };
 
   const handleToggleCoursePlay = () => {
     const nextPlaying = !isCoursePlaying;
     setIsCoursePlaying(nextPlaying);
-    if (
-      nextPlaying &&
-      (simPrefs.playbackCourseStep === null ||
-        simPrefs.playbackCourseStep === undefined ||
-        simPrefs.playbackCourseStep >= totalBaseCourses)
-    ) {
-      onChangeSimPrefs({ playbackCourseStep: 1 });
+    if (nextPlaying) {
+      if (
+        smoothProgressRef.current === null ||
+        smoothProgressRef.current >= totalPlayableCourses - 0.1
+      ) {
+        smoothProgressRef.current = 0.05;
+      }
+    } else if (smoothProgressRef.current !== null) {
+      const pausedStep = Math.max(
+        1,
+        Math.min(totalPlayableCourses, Math.ceil(smoothProgressRef.current))
+      );
+      onChangeSimPrefs({
+        playbackCourseStep: pausedStep >= totalPlayableCourses ? null : pausedStep,
+      });
     }
   };
 
   const handleStepForwardCourse = () => {
     setIsCoursePlaying(false);
-    const current = clampedCourseLimit ?? 0;
-    const next = Math.min(totalBaseCourses, current + 1);
-    onChangeSimPrefs({ playbackCourseStep: next });
+    const current = activeDisplayedCourse ?? 0;
+    const next = Math.min(totalPlayableCourses, current + 1);
+    onChangeSimPrefs({ playbackCourseStep: next >= totalPlayableCourses ? null : next });
   };
 
   const handleShowAllCourses = () => {
     setIsCoursePlaying(false);
+    smoothProgressRef.current = null;
+    setSmoothCourseProgress(null);
     onChangeSimPrefs({ playbackCourseStep: null });
   };
 
@@ -252,11 +358,10 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
           const nextPlaying = !prev;
           if (
             nextPlaying &&
-            (simPrefs.playbackCourseStep === null ||
-              simPrefs.playbackCourseStep === undefined ||
-              simPrefs.playbackCourseStep >= totalBaseCourses)
+            (smoothProgressRef.current === null ||
+              smoothProgressRef.current >= totalPlayableCourses - 0.1)
           ) {
-            onChangeSimPrefs({ playbackCourseStep: 1 });
+            smoothProgressRef.current = 0.05;
           }
           return nextPlaying;
         });
@@ -264,7 +369,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [engineMode, simPrefs.kinematics3dPlaying, simPrefs.playbackCourseStep, totalBaseCourses, onChangeSimPrefs]);
+  }, [engineMode, simPrefs.kinematics3dPlaying, totalPlayableCourses, onChangeSimPrefs]);
 
   useEffect(() => {
     if (engineMode === 'standard_2d') {
@@ -390,32 +495,34 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
       <Suspense fallback={<GpuLoader />}>
         {engineMode === 'gpu_2d' && (
           <Gpu2DFabricViewport
-            pattern={effectivePattern}
+            pattern={pattern}
             visibleBars={visibleBars}
             onToggleBar={handleToggleGuideBarPassive}
             repeatX={repeatX}
-            repeatY={effectiveRepeatY}
+            repeatY={repeatY}
             onChangeRepeatX={(v) => onChangeSimPrefs({ repeatX: v })}
             onChangeRepeatY={(v) => onChangeSimPrefs({ repeatY: v })}
             simPrefs={simPrefs}
             onChangeSimPrefs={onChangeSimPrefs}
             onRegisterCanvasCapture={registerCanvasCapture}
             actionsRef={gpu2dActionsRef}
+            activeCourseProgress={smoothCourseProgress}
           />
         )}
         {engineMode === 'fabric_3d' && (
           <Fabric3DViewer
-            pattern={effectivePattern}
+            pattern={pattern}
             visibleBars={visibleBars}
             onToggleBar={handleToggleGuideBarPassive}
             repeatX={repeatX}
-            repeatY={effectiveRepeatY}
+            repeatY={repeatY}
             onChangeRepeatX={(v) => onChangeSimPrefs({ repeatX: v })}
             onChangeRepeatY={(v) => onChangeSimPrefs({ repeatY: v })}
             simPrefs={simPrefs}
             onChangeSimPrefs={onChangeSimPrefs}
             onRegisterCanvasCapture={registerCanvasCapture}
             actionsRef={fabric3dActionsRef}
+            activeCourseProgress={smoothCourseProgress}
           />
         )}
         {engineMode === 'kinematics_3d' && (
@@ -440,7 +547,19 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
 
   // Mode-exclusive viewport controls rendered inside compact left sidebar ONLY for active engineMode
   const gpu2dZoomPercent = Math.round((simPrefs.gpu2dZoomFactor ?? 1) * 100);
-  const fabric3dRenderStyle = simPrefs.fabric3dRenderStyle ?? 'realistic';
+  const stitchVisualStyle: StitchVisualStyle = resolveStitchVisualStyle(simPrefs);
+  const handleSelectStitchVisualStyle = (nextStyle: StitchVisualStyle) => {
+    const legacy3d: Fabric3DRenderStyle =
+      nextStyle === 'xray_wireframe'
+        ? 'wireframe'
+        : nextStyle === 'loop_topology'
+        ? 'topology'
+        : 'realistic';
+    onChangeSimPrefs({
+      stitchVisualStyle: nextStyle,
+      fabric3dRenderStyle: legacy3d,
+    });
+  };
   const fabric3dPreset = simPrefs.fabric3dCameraPreset ?? 'front';
   const fabric3dZDepth = simPrefs.fabric3dZDepth ?? 1.2;
   const fabric3dLightAngle = simPrefs.fabric3dLightAngle ?? 42;
@@ -451,7 +570,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
   const kinematicsPreset = simPrefs.kinematics3dCameraPreset ?? 'front';
   const kinematicsLightBackdrop = simPrefs.kinematics3dLightBackdrop ?? false;
 
-  // Default Open Left Sidebar: Header + Taraklar + Desen Ölçeği & İplik ONLY
+  // Default Open Left Sidebar: Header + İlmek Stili + Taraklar + Desen Ölçeği & İplik
   const leftSidebarTop = (
     <>
       {/* 1. Compact Header + FPS + Sidebar Collapse Toggle */}
@@ -473,6 +592,44 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
           >
             <PanelLeftClose className="w-3.5 h-3.5" />
           </button>
+        </div>
+      </div>
+
+      {/* 1.5 Unified Stitch Visual Style Selector (Shared across 2D & 3D views) */}
+      <div className="p-2.5 space-y-1.5">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[11px] font-semibold text-[#98C1D9] flex items-center gap-1">
+            <Layers className="w-3.5 h-3.5 text-[#98C1D9]" />
+            <span>İlmek Stili</span>
+          </span>
+          <span className="text-[10px] font-medium text-[#7C90AA]">
+            2D &amp; 3D Ortak
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-1">
+          {STITCH_STYLE_OPTIONS.map((opt, idx) => {
+            const isActive = stitchVisualStyle === opt.id;
+            const spanFull = idx === 4 ? 'col-span-2' : '';
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleSelectStitchVisualStyle(opt.id)}
+                title={opt.title}
+                aria-pressed={isActive}
+                className={`${spanFull} h-6.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer text-left flex items-center justify-between ${
+                  isActive
+                    ? 'bg-[#3D5A80] border-[#98C1D9] text-[#E0FBFC]'
+                    : 'bg-[#1E2430] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
+                }`}
+              >
+                <span className="truncate">{opt.label}</span>
+                {isActive && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#38bdf8] shrink-0" />
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -713,29 +870,6 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-1">
-            {(
-              [
-                ['realistic', 'Gerçekçi'],
-                ['topology', 'Topoloji'],
-                ['wireframe', 'Kesit'],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => onChangeSimPrefs({ fabric3dRenderStyle: id })}
-                className={`h-6.5 rounded font-semibold cursor-pointer transition-colors ${
-                  fabric3dRenderStyle === id
-                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                    : 'bg-[#151B26] text-[#A7B7CC] hover:bg-[#293241] hover:text-white'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
           <div className="grid grid-cols-5 gap-1">
             {(
               [
@@ -816,16 +950,26 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-1 bg-[#151B26] px-2 py-1 rounded border border-[#324056]">
-            <span className="text-[#A7B7CC]">Hız</span>
-            <div className="flex items-center gap-0.5">
-              {[0.5, 1, 2, 3, 4].map((sp) => (
+          <div className="bg-[#151B26] px-2 py-1 rounded border border-[#324056] space-y-1">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="text-[#A7B7CC]">Örme Hızı</span>
+              <span className="font-mono text-[#E0FBFC] tabular-nums">
+                {playbackSpeed <= 0.25 ? `${playbackSpeed}x · Ağır Çekim` : `${playbackSpeed}x`}
+              </span>
+            </div>
+            <div className="grid grid-cols-6 gap-0.5">
+              {SPEED_PRESETS.map((sp) => (
                 <button
                   key={sp}
                   type="button"
                   onClick={() => onChangeSimPrefs({ playbackSpeed: sp })}
-                  className={`px-1.5 h-5.5 rounded font-mono text-[10px] font-semibold cursor-pointer ${
-                    Math.abs(playbackSpeed - sp) < 0.05
+                  title={
+                    sp <= 0.25
+                      ? `${sp}x — Ağır Çekim İlmek İnceleme`
+                      : `${sp}x Oynatma Hızı`
+                  }
+                  className={`h-5.5 rounded font-mono text-[10px] font-semibold cursor-pointer transition-colors ${
+                    Math.abs(playbackSpeed - sp) < 0.02
                       ? 'bg-[#3D5A80] text-[#E0FBFC]'
                       : 'text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
                   }`}
@@ -929,7 +1073,27 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
       <span className="font-mono text-[11px] font-semibold text-[#E0FBFC] tabular-nums whitespace-nowrap">
         Kurs {kinematicsTelemetry.currentCourse + 1}/{kinematicsTelemetry.totalCourses}
       </span>
-      <kbd className="hidden md:inline px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
+      <div
+        className="hidden sm:flex items-center gap-0.5 bg-[#151B26] border border-[#324056] rounded-full px-1 py-0.5 shrink-0"
+        title="Oynatma hızı (0.1x / 0.25x Ağır Çekim İlmek İnceleme)"
+      >
+        {SPEED_PRESETS.map((sp) => (
+          <button
+            key={sp}
+            type="button"
+            onClick={() => onChangeSimPrefs({ playbackSpeed: sp })}
+            title={sp <= 0.25 ? `${sp}x — Ağır Çekim İlmek İnceleme` : `${sp}x Hız`}
+            className={`px-1.5 h-5 rounded-full font-mono text-[10px] font-semibold cursor-pointer transition-colors ${
+              Math.abs(playbackSpeed - sp) < 0.02
+                ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                : 'text-[#A7B7CC] hover:text-white'
+            }`}
+          >
+            {sp}x
+          </button>
+        ))}
+      </div>
+      <kbd className="hidden lg:inline px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
         Space
       </kbd>
     </div>
@@ -975,29 +1139,49 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
       <input
         type="range"
         min={1}
-        max={totalBaseCourses}
-        value={clampedCourseLimit ?? totalBaseCourses}
+        max={totalPlayableCourses}
+        value={activeDisplayedCourse ?? totalPlayableCourses}
         onChange={(e) => {
           setIsCoursePlaying(false);
           const val = Number(e.target.value);
           onChangeSimPrefs({
-            playbackCourseStep: val >= totalBaseCourses ? null : val,
+            playbackCourseStep: val >= totalPlayableCourses ? null : val,
           });
         }}
         aria-label="Kurs adımı"
         className="w-24 sm:w-32 h-1.5 accent-[#98C1D9] cursor-pointer"
       />
       <span className="font-mono text-[11px] font-semibold text-[#E0FBFC] tabular-nums whitespace-nowrap">
-        {clampedCourseLimit !== null
-          ? `Kurs ${clampedCourseLimit}/${totalBaseCourses}`
-          : `Tümü (${totalBaseCourses}K)`}
+        {activeDisplayedCourse !== null
+          ? `Kurs ${activeDisplayedCourse}/${totalPlayableCourses}`
+          : `Tümü (${totalPlayableCourses}K)`}
       </span>
+      <div
+        className="hidden sm:flex items-center gap-0.5 bg-[#151B26] border border-[#324056] rounded-full px-1 py-0.5 shrink-0"
+        title="Kurs akış hızı (0.1x / 0.25x Ağır Çekim)"
+      >
+        {[0.25, 0.5, 1, 2].map((sp) => (
+          <button
+            key={sp}
+            type="button"
+            onClick={() => onChangeSimPrefs({ playbackSpeed: sp })}
+            title={sp <= 0.25 ? `${sp}x — Ağır Çekim` : `${sp}x Hız`}
+            className={`px-1.5 h-5 rounded-full font-mono text-[10px] font-semibold cursor-pointer transition-colors ${
+              Math.abs(playbackSpeed - sp) < 0.02
+                ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                : 'text-[#A7B7CC] hover:text-white'
+            }`}
+          >
+            {sp}x
+          </button>
+        ))}
+      </div>
       <button
         type="button"
         onClick={handleShowAllCourses}
         title="Tüm kursları göster"
         className={`h-7 px-2 rounded-full text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors shrink-0 ${
-          clampedCourseLimit === null && !isCoursePlaying
+          activeDisplayedCourse === null && !isCoursePlaying
             ? 'bg-[#3D5A80] text-[#E0FBFC]'
             : 'bg-[#293241] text-[#A7B7CC] hover:text-white'
         }`}
@@ -1005,7 +1189,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
         <RotateCcw className="w-3 h-3" />
         <span className="hidden sm:inline">Tümü</span>
       </button>
-      <kbd className="hidden md:inline px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
+      <kbd className="hidden lg:inline px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
         Space
       </kbd>
     </div>
@@ -1073,6 +1257,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebarCollapsed={() => setSidebarCollapsed((v) => !v)}
         userEmail={userEmail}
+        activeCourseProgress={smoothCourseProgress}
       />
     </div>
   );
