@@ -122,7 +122,7 @@ fn fs_main(in : VSOut) -> @location(0) vec4<f32> {
   }
 
   let d = abs(in.localUv.y);
-  let aa = 1.0 - smoothstep(0.74, 1.0, d);
+  let aa = 1.0 - smoothstep(0.84, 1.0, d);
   if (aa <= 0.001) {
     discard;
   }
@@ -132,11 +132,14 @@ fn fs_main(in : VSOut) -> @location(0) vec4<f32> {
     return vec4<f32>(in.color.rgb, in.color.a * aa);
   }
 
-  // Cylindrical specular yarn shading across filament width
+  // Cylindrical specular yarn shading + crisp dark edge contour separating overlap/underlap legs
   let core = max(0.0, 1.0 - d * d);
-  let shade = 0.84 + core * 0.28;
-  let spec = pow(core, 4.0) * 0.14;
-  let rgb = clamp(in.color.rgb * shade + vec3<f32>(spec), vec3<f32>(0.0), vec3<f32>(1.0));
+  let shade = 0.86 + core * 0.28;
+  let spec = pow(core, 4.5) * 0.16;
+  let baseRgb = clamp(in.color.rgb * shade + vec3<f32>(spec), vec3<f32>(0.0), vec3<f32>(1.0));
+  let contour = smoothstep(0.58, 0.84, d);
+  let outlineRgb = in.color.rgb * 0.18;
+  let rgb = mix(baseRgb, outlineRgb, contour * 0.72);
   return vec4<f32>(rgb, in.color.a * aa);
 }
 `;
@@ -294,6 +297,7 @@ export interface WebGpu2DDrawParams {
   yarnThicknessScale?: number;
   stitchVisualStyle?: StitchVisualStyle;
   activeCourseProgress?: number | null;
+  displayZoom?: number;
 }
 
 export interface WebGpu2DRenderResult {
@@ -738,11 +742,12 @@ export class WebGpu2DRenderer {
       return { rendered: false, segmentCount: 0, drawMs: 0, error: 'Geçersiz tuval boyutu' };
     }
 
-    // Fit physical backing buffer inside GPU maxTextureDimension2D without ever failing on large 4x repeats!
+    // True HiDPI / Retina sharpness (up to 2.5x DPR + CSS zoom boost, bounded by GPU maxTextureDimension2D)
     const maxTexDim = Math.min(8192, this.device.limits?.maxTextureDimension2D || 4096);
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    const rawW = Math.max(1, Math.round(canvasWidth * dpr));
-    const rawH = Math.max(1, Math.round(canvasHeight * dpr));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const zoomBoost = Math.max(1, Math.min(4.0, params.displayZoom ?? 1));
+    const rawW = Math.max(1, Math.round(canvasWidth * dpr * zoomBoost));
+    const rawH = Math.max(1, Math.round(canvasHeight * dpr * zoomBoost));
     const downScale = Math.min(1, maxTexDim / rawW, maxTexDim / rawH);
     const texW = Math.max(1, Math.floor(rawW * downScale));
     const texH = Math.max(1, Math.floor(rawH * downScale));
@@ -1099,22 +1104,20 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
                 }
               }
 
-              // Soft drop shadow beneath solid yarns for crisp 2D depth separation
+              // Ambient occlusion drop shadow beneath solid yarns (both dark & light themes) for crisp 2D depth
               const drawShadow =
-                (visualStyle === 'realistic_twist' || visualStyle === 'loop_topology') &&
-                !isSkip &&
-                !isWhite;
+                (visualStyle === 'realistic_twist' || visualStyle === 'loop_topology') && !isSkip;
               if (drawShadow) {
                 instances.push({
-                  x0: prevX + 1.25,
+                  x0: prevX + 1.15,
                   y0: prevY + 1.35,
-                  x1: endX + 1.25,
+                  x1: endX + 1.15,
                   y1: endY + 1.35,
-                  r: 0.02,
-                  g: 0.03,
-                  b: 0.06,
-                  a: 0.48 * barOpacity,
-                  halfWidth: segHalfW * 1.15,
+                  r: isWhite ? 0.06 : 0.02,
+                  g: isWhite ? 0.09 : 0.03,
+                  b: isWhite ? 0.16 : 0.06,
+                  a: (isWhite ? 0.18 : 0.5) * barOpacity,
+                  halfWidth: segHalfW * 1.18,
                   kind: 1,
                 });
               }
@@ -1282,13 +1285,57 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
             const cg = visualStyle === 'loop_topology' && !closedLoop ? openG : g;
             const cb = visualStyle === 'loop_topology' && !closedLoop ? openB : b;
 
+            // Ambient-occlusion drop shadow separating overlap crown cleanly from underlap legs
+            if (visualStyle === 'realistic_twist' || visualStyle === 'loop_topology') {
+              const shA = (isWhite ? 0.16 : 0.48) * barOpacity * alphaScale;
+              const shR = isWhite ? 0.06 : 0.015;
+              const shG = isWhite ? 0.09 : 0.025;
+              const shB = isWhite ? 0.16 : 0.05;
+              const shW = crownW * 1.2;
+              const ox = 1.0;
+              const oy = 1.2;
+              instances.push(
+                { x0: lx0 + ox, y0: baseLy + oy, x1: cx - hw * 0.78 + ox, y1: midLy + oy, r: shR, g: shG, b: shB, a: shA, halfWidth: shW, kind: 1 },
+                { x0: cx - hw * 0.78 + ox, y0: midLy + oy, x1: cx - hw * 0.32 + ox, y1: topLy + oy, r: shR, g: shG, b: shB, a: shA, halfWidth: shW, kind: 1 },
+                { x0: cx - hw * 0.32 + ox, y0: topLy + oy, x1: cx + hw * 0.32 + ox, y1: topLy + oy, r: shR, g: shG, b: shB, a: shA, halfWidth: shW, kind: 1 },
+                { x0: cx + hw * 0.32 + ox, y0: topLy + oy, x1: cx + hw * 0.78 + ox, y1: midLy + oy, r: shR, g: shG, b: shB, a: shA, halfWidth: shW, kind: 1 },
+                { x0: cx + hw * 0.78 + ox, y0: midLy + oy, x1: rx0 + ox, y1: baseLy + oy, r: shR, g: shG, b: shB, a: shA, halfWidth: shW, kind: 1 }
+              );
+            }
+
+            // Draw back leg -> crown arch -> optional neck AO crossing shadow -> front crossing leg
             instances.push(
-              { x0: lx0, y0: baseLy, x1: cx - hw * 0.78, y1: midLy, r: cr, g: cg, b: cb, a: crownA * 0.95, halfWidth: crownW, kind: 0 },
+              { x0: lx0, y0: baseLy, x1: cx - hw * 0.78, y1: midLy, r: cr, g: cg, b: cb, a: crownA * 0.96, halfWidth: crownW, kind: 0 },
               { x0: cx - hw * 0.78, y0: midLy, x1: cx - hw * 0.32, y1: topLy, r: cr, g: cg, b: cb, a: crownA, halfWidth: crownW, kind: 0 },
-              { x0: cx - hw * 0.32, y0: topLy, x1: cx + hw * 0.32, y1: topLy, r: cr, g: cg, b: cb, a: crownA, halfWidth: crownW * 1.05, kind: 0 },
-              { x0: cx + hw * 0.32, y0: topLy, x1: cx + hw * 0.78, y1: midLy, r: cr, g: cg, b: cb, a: crownA, halfWidth: crownW, kind: 0 },
-              { x0: cx + hw * 0.78, y0: midLy, x1: rx0, y1: baseLy, r: cr, g: cg, b: cb, a: crownA * 0.95, halfWidth: crownW, kind: 0 }
+              { x0: cx - hw * 0.32, y0: topLy, x1: cx + hw * 0.32, y1: topLy, r: cr, g: cg, b: cb, a: crownA, halfWidth: crownW * 1.06, kind: 0 },
+              { x0: cx + hw * 0.32, y0: topLy, x1: cx + hw * 0.78, y1: midLy, r: cr, g: cg, b: cb, a: crownA, halfWidth: crownW, kind: 0 }
             );
+            if (closedLoop) {
+              instances.push({
+                x0: cx,
+                y0: cy + lh * 0.12,
+                x1: cx,
+                y1: cy + lh * 0.12,
+                r: 0.02,
+                g: 0.03,
+                b: 0.06,
+                a: (isWhite ? 0.28 : 0.55) * crownA,
+                halfWidth: crownW * 1.25,
+                kind: 2,
+              });
+            }
+            instances.push({
+              x0: cx + hw * 0.78,
+              y0: midLy,
+              x1: rx0,
+              y1: baseLy,
+              r: cr,
+              g: cg,
+              b: cb,
+              a: crownA * 0.98,
+              halfWidth: crownW,
+              kind: 0,
+            });
 
             if (visualStyle === 'technical_centerline') {
               instances.push(
@@ -1301,7 +1348,8 @@ function buildGpu2DInstanceArray(params: WebGpu2DDrawParams): {
             }
           };
 
-          if (!isSkip && needlePitch >= 10 && visualStyle !== 'xray_wireframe') {
+          const effectiveNeedlePx = needlePitch * Math.max(1, params.displayZoom ?? 1);
+          if (!isSkip && (effectiveNeedlePx >= 8 || needlePitch >= 5.5) && visualStyle !== 'xray_wireframe') {
             if (topo.hasFrontOverlap) {
               const fPx = padX + (n + topo.frontCenterStep) * needlePitch;
               const fPy = topo.hasBackOverlap ? py - coursePitch * 0.1 : py;
@@ -1521,7 +1569,7 @@ void main() {
   }
 
   float d = abs(v_localUv.y);
-  float aa = 1.0 - smoothstep(0.74, 1.0, d);
+  float aa = 1.0 - smoothstep(0.84, 1.0, d);
   if (aa <= 0.001) discard;
 
   if (v_kind > 0.5) {
@@ -1530,9 +1578,12 @@ void main() {
   }
 
   float core = max(0.0, 1.0 - d * d);
-  float shade = 0.84 + core * 0.28;
-  float spec = pow(core, 4.0) * 0.14;
-  vec3 rgb = clamp(v_color.rgb * shade + vec3(spec), 0.0, 1.0);
+  float shade = 0.86 + core * 0.28;
+  float spec = pow(core, 4.5) * 0.16;
+  vec3 baseRgb = clamp(v_color.rgb * shade + vec3(spec), 0.0, 1.0);
+  float contour = smoothstep(0.58, 0.84, d);
+  vec3 outlineRgb = v_color.rgb * 0.18;
+  vec3 rgb = mix(baseRgb, outlineRgb, contour * 0.72);
   outColor = vec4(rgb, v_color.a * aa);
 }
 `;
@@ -1667,9 +1718,10 @@ export class WebGl2DFilamentRenderer {
 
     try {
       const gl = this.gl;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const rawW = Math.max(1, Math.round(canvasWidth * dpr));
-      const rawH = Math.max(1, Math.round(canvasHeight * dpr));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      const zoomBoost = Math.max(1, Math.min(4.0, params.displayZoom ?? 1));
+      const rawW = Math.max(1, Math.round(canvasWidth * dpr * zoomBoost));
+      const rawH = Math.max(1, Math.round(canvasHeight * dpr * zoomBoost));
       const downScale = Math.min(1, this.maxTexDim / rawW, this.maxTexDim / rawH);
       const texW = Math.max(1, Math.floor(rawW * downScale));
       const texH = Math.max(1, Math.floor(rawH * downScale));

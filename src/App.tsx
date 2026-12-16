@@ -92,9 +92,12 @@ import {
   DEFAULT_MACHINE_PREFS,
   DEFAULT_SIMULATION_PREFS,
   DEFAULT_VISIBLE_BARS,
+  loadLocalSimDisplayPrefs,
   loadUserWorkspace,
+  saveLocalSimDisplayPrefs,
   saveUserWorkspaceToCloud,
 } from './services/userWorkspaceService';
+import { resolvePatternTableSettings } from './utils/patternTableCalc';
 import { detectGpuCapability } from './components/gpu/gpuUtils';
 import {
   applyUiAppearanceToDocument,
@@ -107,7 +110,16 @@ import {
   DEFAULT_SITE_CONFIG,
   subscribeToSiteConfig,
 } from './services/siteConfigService';
-import { Check, AlertCircle } from 'lucide-react';
+import {
+  Check,
+  AlertCircle,
+  Undo2,
+  Redo2,
+  ShieldCheck,
+  Eye,
+  BookmarkPlus,
+  RotateCcw,
+} from 'lucide-react';
 
 const MachineProfileTab = lazy(() =>
   import('./components/MachineProfileTab').then((m) => ({ default: m.MachineProfileTab }))
@@ -265,10 +277,17 @@ export default function App() {
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
   // Shared In-Memory Simulation, 3D, GPU2D, Kinematics, Editor & Machine State
-  const [simPrefs, setSimPrefs] = useState<SimulationWorkspacePrefs>(() => ({
-    ...DEFAULT_SIMULATION_PREFS,
-    visibleBars: { ...DEFAULT_VISIBLE_BARS },
-  }));
+  // Default is 1x 1x & horizontal fit; user overrides persist in localStorage
+  const [simPrefs, setSimPrefs] = useState<SimulationWorkspacePrefs>(() => {
+    const savedDisplay = loadLocalSimDisplayPrefs();
+    return {
+      ...DEFAULT_SIMULATION_PREFS,
+      ...savedDisplay,
+      showAdvancedTools: true,
+      viewFocusMode: 'full',
+      visibleBars: { ...DEFAULT_VISIBLE_BARS },
+    };
+  });
   const [machinePrefs, setMachinePrefs] = useState<MachineWorkspacePrefs>(() => ({
     ...DEFAULT_MACHINE_PREFS,
     selectedPlannerGbs: [...DEFAULT_MACHINE_PREFS.selectedPlannerGbs],
@@ -291,6 +310,7 @@ export default function App() {
   const [savedBaselineHash, setSavedBaselineHash] = useState<string>('');
 
   const handleChangeSimPrefs = useCallback((partial: Partial<SimulationWorkspacePrefs>) => {
+    saveLocalSimDisplayPrefs(partial);
     setSimPrefs((prev) => ({
       ...prev,
       ...partial,
@@ -562,7 +582,13 @@ export default function App() {
 
           setActiveTab(ws.activeTab);
           setFabricWidthCm(ws.fabricWidthCm);
-          setSimPrefs(ws.simulation);
+          const localSimOverrides = loadLocalSimDisplayPrefs();
+          setSimPrefs({
+            ...ws.simulation,
+            ...localSimOverrides,
+            showAdvancedTools: true,
+            viewFocusMode: 'full',
+          });
           setMachinePrefs(ws.machinePrefs);
 
           let nextAppearance: UiAppearancePrefs = loadLocalUiAppearance();
@@ -1541,6 +1567,357 @@ export default function App() {
         }}
         onOpenImport={() => setModalMode('import')}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+        pageQuickControls={(() => {
+          const activeBarIds = GUIDE_BAR_ORDER.filter(
+            (id) => currentPattern.guideBars?.[id]?.active
+          );
+          if (activeTab === 'simulation') {
+            const isDefaultScale =
+              (simPrefs.repeatX ?? 1) === 1 &&
+              (simPrefs.repeatY ?? 1) === 1 &&
+              (simPrefs.isAutoZoom ?? true);
+            return (
+              <div className="inline-flex items-center gap-1.5">
+                {!isDefaultScale && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleChangeSimPrefs({
+                        repeatX: 1,
+                        repeatY: 1,
+                        isAutoZoom: true,
+                        gpu2dZoomFactor: 1,
+                      })
+                    }
+                    title="Ölçeği varsayılan 1x·1x ve yatay sığdır haline sıfırla"
+                    className="h-7 px-2 rounded-md bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[11px] font-mono font-semibold text-[#98C1D9] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>1x·1x</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsSafetyModalOpen(true)}
+                  title="Emniyet Limitleri"
+                  className="h-7 px-2 rounded-md bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[11px] font-semibold text-[#C8D5E5] hover:text-white inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#98C1D9]" />
+                  <span>Emniyet</span>
+                </button>
+              </div>
+            );
+          }
+
+          if (activeTab === 'editor') {
+            const currentEdGb = simPrefs.editorActiveGbId || activeBarIds[0] || 'GB3';
+            return (
+              <div className="inline-flex items-center gap-1.5 bg-[#151B26] border border-[#324056] rounded-lg px-1.5 py-0.5">
+                <div className="inline-flex items-center gap-0.5">
+                  {activeBarIds.map((gbId) => {
+                    const gbColor = currentPattern.guideBars[gbId]?.color || '#98C1D9';
+                    const isSel = currentEdGb === gbId;
+                    return (
+                      <button
+                        key={gbId}
+                        type="button"
+                        onClick={() => handleChangeSimPrefs({ editorActiveGbId: gbId })}
+                        className={`h-6 px-1.5 rounded text-[11px] font-mono font-bold cursor-pointer transition-colors whitespace-nowrap inline-flex items-center gap-1 ${
+                          isSel
+                            ? 'bg-[#293241] text-white border border-[#98C1D9]/60'
+                            : 'text-[#8EA2BA] hover:text-white border border-transparent'
+                        }`}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: gbColor }}
+                        />
+                        <span>{gbId}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="h-4 w-px bg-[#253042]" />
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={historyIndex <= 0}
+                  title="Geri Al (Ctrl+Z)"
+                  className="h-6 w-6 rounded hover:bg-[#293241] disabled:opacity-30 text-[#C8D5E5] inline-flex items-center justify-center cursor-pointer"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={historyIndex >= history.length - 1}
+                  title="İleri Al (Ctrl+Y)"
+                  className="h-6 w-6 rounded hover:bg-[#293241] disabled:opacity-30 text-[#C8D5E5] inline-flex items-center justify-center cursor-pointer"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                </button>
+                <span className="h-4 w-px bg-[#253042]" />
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleChangeSimPrefs({
+                      editorIsLivePreviewOpen: !(simPrefs.editorIsLivePreviewOpen ?? true),
+                    })
+                  }
+                  title="Canlı Önizleme Penceresini Aç/Kapat"
+                  className={`h-6 px-2 rounded text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                    simPrefs.editorIsLivePreviewOpen ?? true
+                      ? 'bg-[#3D5A80]/60 text-[#E0FBFC]'
+                      : 'text-[#8EA2BA] hover:text-white'
+                  }`}
+                >
+                  <Eye className="w-3 h-3" />
+                  <span className="hidden xl:inline">Önizle</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSafetyModalOpen(true)}
+                  title="Emniyet Limitleri"
+                  className="h-6 px-2 rounded text-[11px] font-semibold text-[#C8D5E5] hover:bg-[#293241] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#98C1D9]" />
+                  <span className="hidden xl:inline">Emniyet</span>
+                </button>
+              </div>
+            );
+          }
+
+          if (activeTab === 'table') {
+            const tblSettings = resolvePatternTableSettings(currentPattern);
+            const curLoopW = tblSettings.loopWidth || 1;
+            const handleQuickLoopWidth = (w: number) => {
+              const nextSettings = { ...tblSettings, loopWidth: w };
+              setCurrentPattern((prev) => ({
+                ...prev,
+                tableExtras: {
+                  ...(prev.tableExtras || {}),
+                  settings: nextSettings,
+                },
+              }));
+            };
+            return (
+              <div className="inline-flex items-center gap-1.5 bg-[#151B26] border border-[#324056] rounded-lg px-2 py-0.5">
+                <span className="text-[11px] text-[#8EA2BA] font-medium whitespace-nowrap">İlmek:</span>
+                {[1, 2].map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => handleQuickLoopWidth(w)}
+                    className={`h-6 px-2 rounded text-[11px] font-mono font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                      curLoopW === w
+                        ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                        : 'text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
+                    }`}
+                  >
+                    +{w}İ
+                  </button>
+                ))}
+                <span className="h-4 w-px bg-[#253042]" />
+                <button
+                  type="button"
+                  onClick={() => setIsSafetyModalOpen(true)}
+                  className="h-6 px-2 rounded text-[11px] font-semibold text-[#C8D5E5] hover:bg-[#293241] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#98C1D9]" />
+                  <span>Emniyet</span>
+                </button>
+              </div>
+            );
+          }
+
+          if (activeTab === 'machine' || activeTab === 'planner' || activeTab === 'combs') {
+            return (
+              <div className="inline-flex items-center gap-1.5 bg-[#151B26] border border-[#324056] rounded-lg px-1.5 py-0.5">
+                <div className="inline-flex items-center gap-0.5">
+                  {(
+                    [
+                      { id: 'machine', label: 'Makine' },
+                      { id: 'planner', label: 'Planlayıcı' },
+                      { id: 'combs', label: 'Taraklar' },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setActiveTab(t.id)}
+                      className={`h-6 px-2 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                        activeTab === t.id
+                          ? 'bg-[#293241] text-[#E0FBFC] border border-[#98C1D9]/45'
+                          : 'text-[#8EA2BA] hover:text-white border border-transparent'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="h-4 w-px bg-[#253042]" />
+                <select
+                  aria-label="Hızlı Fayn Seçimi"
+                  value={currentPattern.machine.gauge}
+                  onChange={(e) =>
+                    handleUpdateMachine({ ...currentPattern.machine, gauge: e.target.value })
+                  }
+                  className="h-6 bg-[#10151F] border border-[#324056] rounded px-1.5 text-[11px] font-mono font-bold text-[#E0FBFC] focus:outline-none focus:border-[#98C1D9] cursor-pointer"
+                >
+                  {['E14', 'E18', 'E20', 'E22', 'E24', 'E28', 'E32', 'E36'].map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+                <label className="hidden xl:inline-flex items-center gap-1 text-[11px] text-[#8EA2BA] whitespace-nowrap">
+                  <span>En</span>
+                  <input
+                    type="number"
+                    min={10}
+                    max={1000}
+                    value={Math.round(fabricWidthCm)}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 10) handleChangeFabricWidth(v);
+                    }}
+                    className="w-14 h-6 bg-[#10151F] border border-[#324056] rounded px-1.5 text-[11px] font-mono font-bold text-[#F1F5F9] text-right focus:outline-none focus:border-[#98C1D9]"
+                  />
+                  <span className="text-[10px]">cm</span>
+                </label>
+                <label className="hidden xl:inline-flex items-center gap-1 text-[11px] text-[#8EA2BA] whitespace-nowrap">
+                  <span>RPM</span>
+                  <input
+                    type="number"
+                    min={100}
+                    max={3500}
+                    step={50}
+                    value={currentPattern.machine.rpm}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 100) {
+                        handleUpdateMachine({ ...currentPattern.machine, rpm: Math.min(3500, Math.round(v)) });
+                      }
+                    }}
+                    className="w-14 h-6 bg-[#10151F] border border-[#324056] rounded px-1.5 text-[11px] font-mono font-bold text-[#F1F5F9] text-right focus:outline-none focus:border-[#98C1D9]"
+                  />
+                </label>
+              </div>
+            );
+          }
+
+          if (activeTab === 'analysis') {
+            return (
+              <div className="inline-flex items-center gap-2 bg-[#151B26] border border-[#324056] rounded-lg px-2 py-0.5">
+                <label className="inline-flex items-center gap-1 text-[11px] text-[#8EA2BA] whitespace-nowrap">
+                  <span>Kumaş Eni</span>
+                  <input
+                    type="number"
+                    min={10}
+                    max={1000}
+                    value={Math.round(fabricWidthCm)}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 10) handleChangeFabricWidth(v);
+                    }}
+                    className="w-14 h-6 bg-[#10151F] border border-[#324056] rounded px-1.5 text-[11px] font-mono font-bold text-[#F1F5F9] text-right focus:outline-none focus:border-[#98C1D9]"
+                  />
+                  <span className="text-[10px]">cm</span>
+                </label>
+                <label className="inline-flex items-center gap-1 text-[11px] text-[#8EA2BA] whitespace-nowrap">
+                  <span>RPM</span>
+                  <input
+                    type="number"
+                    min={100}
+                    max={3500}
+                    step={50}
+                    value={currentPattern.machine.rpm}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 100) {
+                        handleUpdateMachine({ ...currentPattern.machine, rpm: Math.min(3500, Math.round(v)) });
+                      }
+                    }}
+                    className="w-14 h-6 bg-[#10151F] border border-[#324056] rounded px-1.5 text-[11px] font-mono font-bold text-[#F1F5F9] text-right focus:outline-none focus:border-[#98C1D9]"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setIsSafetyModalOpen(true)}
+                  className="h-6 px-2 rounded text-[11px] font-semibold text-[#C8D5E5] hover:bg-[#293241] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#98C1D9]" />
+                  <span>Emniyet</span>
+                </button>
+              </div>
+            );
+          }
+
+          if (activeTab === 'library') {
+            return (
+              <div className="inline-flex items-center gap-2 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 py-0.5">
+                <span className="text-[11px] font-mono text-[#98C1D9] tabular-nums whitespace-nowrap">
+                  {allPatterns.length} Desen
+                </span>
+                <span className="h-4 w-px bg-[#253042]" />
+                <button
+                  type="button"
+                  onClick={() => handleOpenSaveModal('new')}
+                  className="h-6 px-2 rounded bg-[#3D5A80]/70 hover:bg-[#3D5A80] text-[#E0FBFC] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" />
+                  <span>Yeni Desen Kaydet</span>
+                </button>
+              </div>
+            );
+          }
+
+          if (activeTab === 'settings') {
+            return (
+              <div className="inline-flex items-center gap-1.5 bg-[#151B26] border border-[#324056] rounded-lg px-1.5 py-0.5">
+                <span className="text-[11px] text-[#8EA2BA] px-1 whitespace-nowrap">Ölçek:</span>
+                {(
+                  [
+                    { id: 'compact', label: 'Kompakt' },
+                    { id: 'standard', label: 'Standart' },
+                    { id: 'comfortable', label: 'Rahat' },
+                  ] as const
+                ).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => handleChangeUiAppearance({ scale: s.id })}
+                    className={`h-6 px-2 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                      uiAppearance.scale === s.id
+                        ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                        : 'text-[#8EA2BA] hover:text-white'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+                <span className="h-4 w-px bg-[#253042]" />
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleChangeUiAppearance({
+                      highContrastBorders: !uiAppearance.highContrastBorders,
+                    })
+                  }
+                  className={`h-6 px-2 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                    uiAppearance.highContrastBorders
+                      ? 'bg-emerald-900/70 text-emerald-200 border border-emerald-600/50'
+                      : 'text-[#8EA2BA] hover:text-white'
+                  }`}
+                >
+                  Kontrast
+                </button>
+              </div>
+            );
+          }
+
+          return undefined;
+        })()}
         brandName={siteConfig.brandName}
         logoUrl={siteConfig.logoUrl}
       />

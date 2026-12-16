@@ -467,6 +467,14 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
     }
   }, [pattern]);
 
+  // Sync external loopWidth updates triggered from header quick controls
+  useEffect(() => {
+    const extWidth = pattern.tableExtras?.settings?.loopWidth;
+    if (typeof extWidth === 'number' && (extWidth === 1 || extWidth === 2) && extWidth !== loopWidth) {
+      setLoopWidth(extWidth);
+    }
+  }, [pattern.tableExtras?.settings?.loopWidth, loopWidth]);
+
   // If NOT manually overridden, automatically keep Rack Tension Table synced to pattern skips
   useEffect(() => {
     if (!isRackManualOverride) {
@@ -1401,63 +1409,143 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
     ? DESC_MODE_LABELS[firstDescModeForControls]
     : 'Düşüş: Karma';
 
+  const perBarDetailedStats = useMemo(() => {
+    const map: Record<
+      GuideBarId,
+      {
+        minNeedle: number;
+        maxNeedle: number;
+        needleSpan: number;
+        maxJump: number;
+        activeCourses: number;
+        skipCourses: number;
+        firstCourseSteps: number[];
+        wireCount: number;
+        threading: string;
+        yarnType: string;
+        dtex: number;
+      }
+    > = {} as Record<GuideBarId, any>;
+
+    ALL_GB_IDS.forEach((gbId) => {
+      const gb = pattern.guideBars[gbId];
+      let minNeedle = Number.POSITIVE_INFINITY;
+      let maxNeedle = Number.NEGATIVE_INFINITY;
+      let maxJump = 0;
+      let activeCourses = 0;
+      let skipCourses = 0;
+
+      for (let i = 0; i < rows.length; i++) {
+        const val = rows[i]?.[gbId] ?? 0;
+        const isSkip = Boolean(rows[i]?.skips?.[gbId]);
+        if (isSkip) skipCourses += 1;
+        else activeCourses += 1;
+        if (val < minNeedle) minNeedle = val;
+        if (val > maxNeedle) maxNeedle = val;
+        if (i > 0) {
+          const prev = rows[i - 1]?.[gbId] ?? 0;
+          const jump = Math.abs(val - prev);
+          if (jump > maxJump) maxJump = jump;
+        }
+      }
+      if (rows.length > 1) {
+        const wrapJump = Math.abs((rows[0]?.[gbId] ?? 0) - (rows[rows.length - 1]?.[gbId] ?? 0));
+        if (wrapJump > maxJump) maxJump = wrapJump;
+      }
+      if (!Number.isFinite(minNeedle)) minNeedle = 0;
+      if (!Number.isFinite(maxNeedle)) maxNeedle = 0;
+
+      const firstCourseSteps = finalExpandedRows
+        .filter((r) => r.courseIndex === 1)
+        .slice(0, 4)
+        .map((r) => r.values[gbId] ?? 0);
+
+      const metrics = gb
+        ? calculateGuideBarMetrics(
+            gbId,
+            gb,
+            rows,
+            pattern.machine,
+            pattern.safety,
+            fabricWidthCm
+          )
+        : null;
+
+      map[gbId] = {
+        minNeedle,
+        maxNeedle,
+        needleSpan: Math.max(0, maxNeedle - minNeedle),
+        maxJump,
+        activeCourses,
+        skipCourses,
+        firstCourseSteps,
+        wireCount: metrics?.requiredYarnCount ?? 0,
+        threading: gb?.threading || '1 dolu 1 boş',
+        yarnType: gb?.yarnType || 'Polyester',
+        dtex: gb?.dtex || 75,
+      };
+    });
+
+    return map;
+  }, [pattern.guideBars, pattern.machine, pattern.safety, fabricWidthCm, rows, finalExpandedRows]);
+
   const tableSidebar = (
     <>
       <CadSidebarSection title="Dışa Aktar & Görünüm">
-        <div className="space-y-1.5">
-          <div className="grid grid-cols-2 gap-1.5">
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={handleExportCsv}
-              className="h-8 px-2.5 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              className="h-9 px-3 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5 shrink-0" />
+              <Download className="w-4 h-4 shrink-0" />
               <span>CSV İndir</span>
             </button>
             <button
               type="button"
               onClick={handleCopyTable}
-              className="h-8 px-2.5 bg-[#293241] hover:bg-[#323E52] text-[#F1F5F9] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              className="h-9 px-3 bg-[#293241] hover:bg-[#323E52] text-[#F1F5F9] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Copy className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+              <Copy className="w-4 h-4 text-[#98C1D9] shrink-0" />
               <span>Kopyala</span>
             </button>
           </div>
           <button
             type="button"
             onClick={() => setShowAllBars((prev) => !prev)}
-            className="w-full h-8 px-2.5 bg-[#151B26] hover:bg-[#293241] text-[#E2ECF5] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer"
+            className="w-full h-9 px-3 bg-[#151B26] hover:bg-[#293241] text-[#E2ECF5] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer"
           >
-            <span className="flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-[#98C1D9]" />
+            <span className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-[#98C1D9]" />
               <span>Sütun Filtresi</span>
             </span>
-            <span className="font-mono text-[11px] text-[#98C1D9]">
-              {showAllBars ? 'Tümü' : 'Aktif'}
+            <span className="font-mono text-xs text-[#98C1D9] font-bold">
+              {showAllBars ? 'Tüm Taraklar' : 'Yalnızca Aktif'}
             </span>
           </button>
           <button
             type="button"
             onClick={() => setShowStitchConfig((prev) => !prev)}
-            className={`w-full h-8 px-2.5 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+            className={`w-full h-9 px-3 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
               showStitchConfig
                 ? 'bg-[#3D5A80]/30 text-[#E0FBFC] border-[#98C1D9]/50'
                 : 'bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] border-[#324056]'
             }`}
           >
-            <span className="flex items-center gap-1.5">
-              <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span className="flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4" />
               <span>Tarak İlmek Kartları</span>
             </span>
-            <span className="font-mono text-[11px]">{showStitchConfig ? 'Açık' : 'Kapalı'}</span>
+            <span className="font-mono text-xs font-bold">{showStitchConfig ? 'Açık' : 'Kapalı'}</span>
           </button>
           {(isTableManualOverride || tableEditCount > 0) && (
             <button
               type="button"
               onClick={handleResetManualTableOverrides}
-              className="w-full h-8 px-2.5 bg-amber-950/60 hover:bg-amber-900/70 text-amber-200 border border-amber-700/70 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              className="w-full h-9 px-3 bg-amber-950/60 hover:bg-amber-900/70 text-amber-200 border border-amber-700/70 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-4 h-4" />
               <span>Otomatik Hesaba Dön</span>
             </button>
           )}
@@ -1465,20 +1553,22 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
       </CadSidebarSection>
 
       <CadSidebarSection title="Hızlı İlmek Presetleri">
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <button
             type="button"
             onClick={() => applySettingsUpdate({ barModes: { ...DEFAULT_HRD6_MODES } })}
-            className="w-full h-8 px-2.5 bg-[#3D5A80]/30 hover:bg-[#3D5A80]/50 text-[#E0FBFC] border border-[#3D5A80] rounded-lg text-xs font-semibold text-left cursor-pointer transition-colors"
+            className="w-full py-2 px-3 bg-[#3D5A80]/30 hover:bg-[#3D5A80]/50 text-[#E0FBFC] border border-[#3D5A80] rounded-lg text-xs font-semibold text-left cursor-pointer transition-colors flex flex-col gap-0.5"
           >
-            HRD6-EL Karma (Ön/Arka/Çift)
+            <span>HRD6-EL Karma Yapı</span>
+            <span className="text-[11px] font-normal text-[#A7B7CC]">Ön / Arka / Çift ray standart dağılım</span>
           </button>
           <button
             type="button"
             onClick={() => applySettingsUpdate({ barModes: { ...ALL_DOUBLE_MODES } })}
-            className="w-full h-8 px-2.5 bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-white border border-[#324056] rounded-lg text-xs font-semibold text-left cursor-pointer transition-colors"
+            className="w-full py-2 px-3 bg-[#151B26] hover:bg-[#293241] text-[#E2ECF5] hover:text-white border border-[#324056] rounded-lg text-xs font-semibold text-left cursor-pointer transition-colors flex flex-col gap-0.5"
           >
-            Tümü Çift Ray İlmek
+            <span>Tümü Çift Ray İlmek</span>
+            <span className="text-[11px] font-normal text-[#7C90AA]">Tüm tarakları çift plaka ilmek yap</span>
           </button>
           <button
             type="button"
@@ -1491,24 +1581,24 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
               });
               setSelectedDescendingTarget('ALL');
             }}
-            className="w-full h-8 px-2.5 bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] hover:text-white border border-[#324056] rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="w-full h-9 px-3 bg-[#151B26] hover:bg-[#293241] text-[#C8D5E5] hover:text-white border border-[#324056] rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Varsayılana Sıfırla</span>
+            <RotateCcw className="w-3.5 h-3.5 text-[#98C1D9]" />
+            <span>Tüm Ayarları Varsayılana Sıfırla</span>
           </button>
         </div>
       </CadSidebarSection>
 
       <CadSidebarSection
         title="Hedef Tarak & Atlama"
-        right={<span className="text-[11px] font-mono text-[#E0FBFC]">{targetControlLabel}</span>}
+        right={<span className="text-xs font-mono font-bold text-[#E0FBFC]">{targetControlLabel}</span>}
       >
-        <div className="space-y-2">
-          <div className="flex flex-wrap gap-1">
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
               onClick={() => setSelectedDescendingTarget('ALL')}
-              className={`px-2 py-1 rounded text-[11px] font-bold border cursor-pointer transition-colors ${
+              className={`h-8 px-2.5 rounded-md text-xs font-bold border cursor-pointer transition-colors ${
                 selectedDescendingTarget === 'ALL'
                   ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
                   : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
@@ -1524,10 +1614,10 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                   key={gbId}
                   type="button"
                   onClick={() => setSelectedDescendingTarget(gbId)}
-                  className={`px-2 py-1 rounded text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
+                  className={`h-8 px-2.5 rounded-md text-xs font-mono font-bold border cursor-pointer transition-colors ${
                     isSelectedTarget
                       ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]'
-                      : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
+                      : 'bg-[#151B26] text-[#C8D5E5] border-[#324056] hover:text-white'
                   }`}
                   style={
                     !isSelectedTarget
@@ -1541,15 +1631,15 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
             })}
           </div>
 
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px] text-amber-300 font-semibold">
-              <span>Atlama (Skip)</span>
-              {!allSameSkipForControls && <span className="text-[10px]">Karma</span>}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-amber-300 font-semibold">
+              <span>Atlama Davranışı (Skip)</span>
+              {!allSameSkipForControls && <span className="text-[11px] font-mono">Karma</span>}
             </div>
             {[
-              { id: 'front_skip' as const, label: 'Ön Atla (a·a·a·b)' },
-              { id: 'back_skip' as const, label: 'Arka Atla (a·b·b·b)' },
-              { id: 'full_skip' as const, label: 'Tam Atla (N·N·N·N)' },
+              { id: 'front_skip' as const, label: 'Ön Atla', formula: 'a · a · a · b' },
+              { id: 'back_skip' as const, label: 'Arka Atla', formula: 'a · b · b · b' },
+              { id: 'full_skip' as const, label: 'Tam Atla', formula: 'N · N · N · N' },
             ].map((opt) => {
               const isActiveSkip = allSameSkipForControls && firstSkipForControls === opt.id;
               return (
@@ -1567,27 +1657,30 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                     }
                     applySettingsUpdate({ skipBehaviors: updated });
                   }}
-                  className={`w-full h-7 px-2 rounded text-[11px] font-mono font-semibold border text-left cursor-pointer transition-colors ${
+                  className={`w-full h-8.5 px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors flex items-center justify-between gap-2 ${
                     isActiveSkip
                       ? 'bg-[#EE6C4D] text-white border-[#EE6C4D]'
-                      : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
+                      : 'bg-[#151B26] text-[#C8D5E5] border-[#324056] hover:text-white hover:bg-[#1E2736]'
                   }`}
                 >
-                  {opt.label}
+                  <span>{opt.label}</span>
+                  <span className={`font-mono text-[11px] ${isActiveSkip ? 'text-white/90' : 'text-[#8EA2BA]'}`}>
+                    {opt.formula}
+                  </span>
                 </button>
               );
             })}
           </div>
 
-          <div className="space-y-1.5 pt-1">
-            <div className="text-[11px] text-[#A7B7CC] font-semibold">İlmek Adımı</div>
-            <div className="grid grid-cols-2 gap-1.5">
+          <div className="space-y-2 pt-1">
+            <div className="text-xs text-[#C8D5E5] font-semibold">İlmek Adım Genişliği</div>
+            <div className="grid grid-cols-2 gap-2">
               {[1, 2].map((w) => (
                 <button
                   key={w}
                   type="button"
                   onClick={() => applySettingsUpdate({ loopWidth: w })}
-                  className={`h-7 rounded text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
+                  className={`h-8.5 rounded-lg text-xs font-mono font-bold border cursor-pointer transition-colors ${
                     loopWidth === w
                       ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
                       : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
@@ -1610,9 +1703,9 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 }
                 applySettingsUpdate({ descendingStartModes: updated });
               }}
-              className="w-full h-8 px-2 rounded-lg text-[11px] font-semibold border bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] border-[#3B4C66] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              className="w-full h-9 px-3 rounded-lg text-xs font-semibold border bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] border-[#3B4C66] flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
-              <ArrowDownUp className="w-3 h-3 shrink-0 text-[#98C1D9]" />
+              <ArrowDownUp className="w-3.5 h-3.5 shrink-0 text-[#98C1D9]" />
               <span className="truncate">{descModeLabel}</span>
             </button>
           </div>
@@ -1620,26 +1713,26 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
       </CadSidebarSection>
 
       <CadSidebarSection title="Tablo Özeti">
-        <div className="space-y-1.5 text-xs">
+        <div className="space-y-2 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[#7C90AA]">Kurs / Adım</span>
-            <span className="font-mono text-[#E0FBFC] tabular-nums">
+            <span className="text-[#8EA2BA]">Kurs / Adım</span>
+            <span className="font-mono font-semibold text-[#E0FBFC] tabular-nums">
               {displayCourseCount}K · {finalExpandedRows.length} Adım
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[#7C90AA]">Maks Tel</span>
-            <span className="font-mono text-[#F1F5F9] tabular-nums">
+            <span className="text-[#8EA2BA]">Maks Tel</span>
+            <span className="font-mono font-semibold text-[#F1F5F9] tabular-nums">
               {maxTelCount.toLocaleString('tr-TR')}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[#7C90AA]">Örme Zorluğu</span>
-            <span className="font-mono text-[#98C1D9]">{difficultyInfo.shortLabel}</span>
+            <span className="text-[#8EA2BA]">Örme Zorluğu</span>
+            <span className="font-mono font-semibold text-[#98C1D9]">{difficultyInfo.shortLabel}</span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[#7C90AA]">Atlama Sayısı</span>
-            <span className="font-mono text-amber-300 tabular-nums">{totalSkipCount}</span>
+            <span className="text-[#8EA2BA]">Atlama Sayısı</span>
+            <span className="font-mono font-semibold text-amber-300 tabular-nums">{totalSkipCount}</span>
           </div>
         </div>
       </CadSidebarSection>
@@ -1654,21 +1747,21 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
       sidebar={tableSidebar}
       mobileTriggerLabel="Tablo Ayarları"
     >
-      <div className="space-y-3 font-sans">
+      <div className="space-y-4 font-sans">
         {copyStatus && (
-          <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2">
+          <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-4 py-2.5 rounded-lg text-xs font-medium flex items-center gap-2">
             <Check className="w-4 h-4 text-[#98C1D9] shrink-0" />
             <span>{copyStatus}</span>
           </div>
         )}
 
-        {/* Per-Bar Mode Grid (toggled via Left CAD Sidebar) */}
-        <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-3 space-y-2.5">
-          <div className={`flex flex-wrap items-center justify-between gap-2 text-xs ${showStitchConfig ? 'pb-2 border-b border-[#253042]' : ''}`}>
+        {/* Detailed Per-Bar Stitch Structure Section */}
+        <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 space-y-3.5">
+          <div className={`flex flex-wrap items-center justify-between gap-2.5 ${showStitchConfig ? 'pb-3 border-b border-[#253042]' : ''}`}>
             <button
               type="button"
               onClick={() => setShowStitchConfig((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 font-bold text-[#F1F5F9] hover:text-[#E0FBFC] cursor-pointer"
+              className="inline-flex items-center gap-2 text-sm font-bold text-[#F1F5F9] hover:text-[#E0FBFC] cursor-pointer"
             >
               {showStitchConfig ? (
                 <ChevronUp className="w-4 h-4 text-[#98C1D9]" />
@@ -1677,167 +1770,232 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
               )}
               <span>Tarak Bazlı İlmek Yapısı ({displayBars.length} Tarak)</span>
             </button>
-            <span className="text-[11px] font-mono text-[#98C1D9] tabular-nums">
-              İlmek +{loopWidth} · {difficultyInfo.shortLabel}
-            </span>
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[#98C1D9] tabular-nums">
+              <span>İlmek Genişliği: +{loopWidth} İğne</span>
+              <span className="text-[#4F617B]">·</span>
+              <span>{difficultyInfo.shortLabel}</span>
+            </div>
           </div>
 
-        {/* Per-Bar Mode Grid */}
-        {showStitchConfig && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-            {displayBars.map((gbId) => {
-              const gb = pattern.guideBars[gbId];
-              const gbColor = gb?.color || '#3D5A80';
-              const currentMode = barModes[gbId];
-              const currentDescMode = descendingStartModes[gbId];
-              const currentSkipMode = skipBehaviors[gbId];
-              const isActive = gb?.active ?? true;
+          {showStitchConfig && (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {displayBars.map((gbId) => {
+                const gb = pattern.guideBars[gbId];
+                const gbColor = gb?.color || '#3D5A80';
+                const currentMode = barModes[gbId];
+                const currentDescMode = descendingStartModes[gbId];
+                const currentSkipMode = skipBehaviors[gbId];
+                const isActive = gb?.active ?? true;
+                const modeMeta = MODE_LABELS[currentMode] || MODE_LABELS.double_bed;
+                const stats = perBarDetailedStats[gbId];
+                const isTargeted = selectedDescendingTarget === gbId;
 
-              const modeMeta = MODE_LABELS[currentMode] || MODE_LABELS.double_bed;
-
-              return (
-                <div
-                  key={gbId}
-                  className={`bg-[#151B26] border rounded-lg p-2.5 space-y-1.5 ${
-                    selectedDescendingTarget === gbId
-                      ? 'border-[#98C1D9] ring-1 ring-[#98C1D9]/30'
-                      : isActive
-                      ? 'border-[#324056]'
-                      : 'border-[#253042] opacity-60'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-xs gap-1">
-                    <span className="font-bold font-mono flex items-center gap-1.5" style={{ color: gbColor }}>
-                      <span className="w-2 h-2 rounded-xs shrink-0" style={{ backgroundColor: gbColor }} />
-                      <span>{gbId}</span>
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <span
-                        title={`${modeMeta.label}: ${modeMeta.description}`}
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border leading-none ${modeMeta.badgeClass}`}
-                      >
-                        {modeMeta.shortCode}
-                      </span>
-                      <span className="text-[10px] text-[#7C90AA] font-mono">
-                        {isActive ? 'Aktif' : 'Pasif'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <div
-                      title={`${modeMeta.label} (${modeMeta.shortCode}) — ${modeMeta.description}`}
-                      className="w-8 h-7 rounded bg-[#10151F] border border-[#324056] flex items-center justify-center shrink-0"
-                    >
-                      <StitchModeSvgIcon mode={currentMode} color={gbColor} className="w-7 h-5" />
-                    </div>
-                    <select
-                      value={currentMode}
-                      onChange={(e) =>
-                        applySettingsUpdate({
-                          barModes: {
-                            ...barModes,
-                            [gbId]: e.target.value as StitchLoopMode,
-                          },
-                        })
-                      }
-                      aria-label={`${gbId} İlmek Türü`}
-                      className="min-w-0 flex-1 h-7 bg-[#10151F] border border-[#324056] rounded px-1.5 text-[11px] font-semibold text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9] cursor-pointer"
-                    >
-                      <optgroup label="Temel Örme İlmekleri">
-                        <option value="closed_lap">{MODE_LABELS.closed_lap.label} ({MODE_LABELS.closed_lap.shortCode})</option>
-                        <option value="open_lap">{MODE_LABELS.open_lap.label} ({MODE_LABELS.open_lap.shortCode})</option>
-                        <option value="pillar">{MODE_LABELS.pillar.label} ({MODE_LABELS.pillar.shortCode})</option>
-                      </optgroup>
-                      <optgroup label="Çözgülü Yapı Örgüleri">
-                        <option value="tricot">{MODE_LABELS.tricot.label} ({MODE_LABELS.tricot.shortCode})</option>
-                        <option value="cord">{MODE_LABELS.cord.label} ({MODE_LABELS.cord.shortCode})</option>
-                        <option value="atlas">{MODE_LABELS.atlas.label} ({MODE_LABELS.atlas.shortCode})</option>
-                      </optgroup>
-                      <optgroup label="Çift Plaka & Özel Yapılar">
-                        <option value="double_bed">{MODE_LABELS.double_bed.label} ({MODE_LABELS.double_bed.shortCode})</option>
-                        <option value="front_bed">{MODE_LABELS.front_bed.label} ({MODE_LABELS.front_bed.shortCode})</option>
-                        <option value="back_bed">{MODE_LABELS.back_bed.label} ({MODE_LABELS.back_bed.shortCode})</option>
-                        <option value="inlay">{MODE_LABELS.inlay.label} ({MODE_LABELS.inlay.shortCode})</option>
-                        <option value="terry_pile">{MODE_LABELS.terry_pile.label} ({MODE_LABELS.terry_pile.shortCode})</option>
-                      </optgroup>
-                    </select>
-                  </div>
-
+                return (
                   <div
-                    title={modeMeta.description}
-                    className="text-[10px] font-mono text-[#A7B7CC] text-center bg-[#1D2432] rounded py-0.5 px-1 truncate"
-                  >
-                    {modeMeta.formula}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      applySettingsUpdate({
-                        descendingStartModes: {
-                          ...descendingStartModes,
-                          [gbId]: getNextDescendingMode(descendingStartModes[gbId]),
-                        },
-                      })
-                    }
-                    title={`${gbId} için tüm kurslarda geçiş/düşüş yönünü değiştir (Zincir ±1 / Düşükten / Yüksekten)`}
-                    className={`w-full px-1.5 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors flex items-center justify-center gap-1 ${
-                      currentDescMode === 'smooth_chain'
-                        ? 'bg-emerald-950/70 text-emerald-200 border-emerald-800 hover:bg-emerald-900/70'
-                        : currentDescMode === 'low_first'
-                        ? 'bg-[#3D5A80]/30 text-[#E0FBFC] border-[#98C1D9]/50 hover:bg-[#3D5A80]/50'
-                        : 'bg-[#293241] text-[#F1F5F9] border-[#324056] hover:bg-[#323E52]'
+                    key={gbId}
+                    className={`bg-[#151B26] border rounded-xl p-3.5 space-y-3 transition-colors ${
+                      isTargeted
+                        ? 'border-[#98C1D9] ring-1 ring-[#98C1D9]/35'
+                        : isActive
+                        ? 'border-[#324056] hover:border-[#465B7A]'
+                        : 'border-[#253042] opacity-65'
                     }`}
                   >
-                    <ArrowDownUp className="w-2.5 h-2.5 shrink-0" />
-                    <span>{DESC_MODE_LABELS[currentDescMode]}</span>
-                  </button>
+                    {/* Card Header: Bar ID, Yarn & Status */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="w-3 h-3 rounded-sm shrink-0"
+                            style={{ backgroundColor: gbColor }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedDescendingTarget(isTargeted ? 'ALL' : gbId)
+                            }
+                            title="Bu tarağı hedef olarak seç / bırak"
+                            className="text-sm font-extrabold font-mono tracking-tight cursor-pointer hover:underline"
+                            style={{ color: gbColor }}
+                          >
+                            {gbId}
+                          </button>
+                          <span className="text-xs font-medium text-[#C8D5E5] truncate">
+                            {stats.yarnType} · {stats.dtex} dtex
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#8EA2BA] mt-0.5 leading-snug">
+                          {modeMeta.description}
+                        </p>
+                      </div>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      applySettingsUpdate({
-                        skipBehaviors: {
-                          ...skipBehaviors,
-                          [gbId]: getNextSkipBehavior(skipBehaviors[gbId]),
-                        },
-                      })
-                    }
-                    title={`${gbId} için atlama (skip) modunu değiştir (Ön Atla / Arka Atla / Tam Atla)`}
-                    className="w-full px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border cursor-pointer transition-colors bg-amber-950/60 text-amber-200 border-amber-700/70 hover:bg-amber-900/70 truncate"
-                  >
-                    {SKIP_SHORT_LABELS[currentSkipMode]}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          title={modeMeta.label}
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border leading-tight ${modeMeta.badgeClass}`}
+                        >
+                          {modeMeta.shortCode}
+                        </span>
+                        <span
+                          className={`text-[11px] font-mono font-semibold ${
+                            isActive ? 'text-emerald-300' : 'text-[#7C90AA]'
+                          }`}
+                        >
+                          {isActive ? 'Aktif' : 'Pasif'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Stitch Mode Selector + SVG Diagram */}
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        title={`${modeMeta.label} (${modeMeta.shortCode})`}
+                        className="w-11 h-9 rounded-lg bg-[#10151F] border border-[#324056] flex items-center justify-center shrink-0"
+                      >
+                        <StitchModeSvgIcon mode={currentMode} color={gbColor} className="w-8 h-6" />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <select
+                          value={currentMode}
+                          onChange={(e) =>
+                            applySettingsUpdate({
+                              barModes: {
+                                ...barModes,
+                                [gbId]: e.target.value as StitchLoopMode,
+                              },
+                            })
+                          }
+                          aria-label={`${gbId} İlmek Türü`}
+                          className="w-full h-9 bg-[#10151F] border border-[#324056] hover:border-[#4F6688] rounded-lg px-2.5 text-xs font-semibold text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9] cursor-pointer"
+                        >
+                          <optgroup label="Temel Örme İlmekleri">
+                            <option value="closed_lap">{MODE_LABELS.closed_lap.label} ({MODE_LABELS.closed_lap.shortCode})</option>
+                            <option value="open_lap">{MODE_LABELS.open_lap.label} ({MODE_LABELS.open_lap.shortCode})</option>
+                            <option value="pillar">{MODE_LABELS.pillar.label} ({MODE_LABELS.pillar.shortCode})</option>
+                          </optgroup>
+                          <optgroup label="Çözgülü Yapı Örgüleri">
+                            <option value="tricot">{MODE_LABELS.tricot.label} ({MODE_LABELS.tricot.shortCode})</option>
+                            <option value="cord">{MODE_LABELS.cord.label} ({MODE_LABELS.cord.shortCode})</option>
+                            <option value="atlas">{MODE_LABELS.atlas.label} ({MODE_LABELS.atlas.shortCode})</option>
+                          </optgroup>
+                          <optgroup label="Çift Plaka & Özel Yapılar">
+                            <option value="double_bed">{MODE_LABELS.double_bed.label} ({MODE_LABELS.double_bed.shortCode})</option>
+                            <option value="front_bed">{MODE_LABELS.front_bed.label} ({MODE_LABELS.front_bed.shortCode})</option>
+                            <option value="back_bed">{MODE_LABELS.back_bed.label} ({MODE_LABELS.back_bed.shortCode})</option>
+                            <option value="inlay">{MODE_LABELS.inlay.label} ({MODE_LABELS.inlay.shortCode})</option>
+                            <option value="terry_pile">{MODE_LABELS.terry_pile.label} ({MODE_LABELS.terry_pile.shortCode})</option>
+                          </optgroup>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Detailed Per-Bar Engineering Metrics (2x2 Grid) */}
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div className="bg-[#10151F] border border-[#253042] rounded-lg px-2.5 py-1.5">
+                        <div className="text-[10px] text-[#7C90AA] font-medium">İğne Aralığı &amp; Yatırma</div>
+                        <div className="font-mono font-bold text-[#F1F5F9] tabular-nums mt-0.5">
+                          İ{stats.minNeedle}–İ{stats.maxNeedle}{' '}
+                          <span className="text-[#98C1D9] font-semibold">(Maks ±{stats.maxJump}İ)</span>
+                        </div>
+                      </div>
+                      <div className="bg-[#10151F] border border-[#253042] rounded-lg px-2.5 py-1.5">
+                        <div className="text-[10px] text-[#7C90AA] font-medium">Tahar &amp; Toplam Tel</div>
+                        <div className="font-mono font-bold text-[#F1F5F9] tabular-nums mt-0.5 truncate" title={`${stats.threading} · ${stats.wireCount.toLocaleString('tr-TR')} tel`}>
+                          {stats.threading} · {stats.wireCount.toLocaleString('tr-TR')}
+                        </div>
+                      </div>
+                      <div className="bg-[#10151F] border border-[#253042] rounded-lg px-2.5 py-1.5">
+                        <div className="text-[10px] text-[#7C90AA] font-medium">Kurs Dağılımı</div>
+                        <div className="font-mono font-bold tabular-nums mt-0.5 flex items-center gap-1.5">
+                          <span className="text-emerald-300">{stats.activeCourses} Örme</span>
+                          <span className="text-[#4F617B]">·</span>
+                          <span className={stats.skipCourses > 0 ? 'text-amber-300' : 'text-[#7C90AA]'}>
+                            {stats.skipCourses} Atla
+                          </span>
+                        </div>
+                      </div>
+                      <div className="bg-[#10151F] border border-[#253042] rounded-lg px-2.5 py-1.5">
+                        <div className="text-[10px] text-[#7C90AA] font-medium">
+                          1. Kurs Zincir ({modeMeta.formula})
+                        </div>
+                        <div className="font-mono font-bold text-[#E0FBFC] tabular-nums mt-0.5">
+                          {stats.firstCourseSteps.length > 0
+                            ? stats.firstCourseSteps.join(' · ')
+                            : '—'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Comfortable Direction & Skip Controls */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applySettingsUpdate({
+                            descendingStartModes: {
+                              ...descendingStartModes,
+                              [gbId]: getNextDescendingMode(descendingStartModes[gbId]),
+                            },
+                          })
+                        }
+                        title={`${gbId} için tüm kurslarda geçiş/düşüş yönünü değiştir (Zincir ±1 / Düşükten / Yüksekten)`}
+                        className={`h-8.5 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
+                          currentDescMode === 'smooth_chain'
+                            ? 'bg-emerald-950/70 text-emerald-200 border-emerald-800 hover:bg-emerald-900/70'
+                            : currentDescMode === 'low_first'
+                            ? 'bg-[#3D5A80]/30 text-[#E0FBFC] border-[#98C1D9]/50 hover:bg-[#3D5A80]/50'
+                            : 'bg-[#293241] text-[#F1F5F9] border-[#324056] hover:bg-[#323E52]'
+                        }`}
+                      >
+                        <ArrowDownUp className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{DESC_MODE_LABELS[currentDescMode]}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applySettingsUpdate({
+                            skipBehaviors: {
+                              ...skipBehaviors,
+                              [gbId]: getNextSkipBehavior(skipBehaviors[gbId]),
+                            },
+                          })
+                        }
+                        title={`${gbId} için atlama (skip) modunu değiştir (Ön Atla / Arka Atla / Tam Atla)`}
+                        className="h-8.5 px-2.5 rounded-lg text-[11px] font-mono font-semibold border cursor-pointer transition-colors bg-amber-950/60 text-amber-200 border-amber-700/70 hover:bg-amber-900/70 truncate"
+                      >
+                        {SKIP_SHORT_LABELS[currentSkipMode]}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
       {/* Main Content Grid: Left = 4-Step Table | Right = Kumaş Sıklığı (May) + Rack Tansiyon Tablosu */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* Main 4-Step Machine Pattern Table */}
         <section className="xl:col-span-7 rounded-xl border overflow-hidden bg-[#10151F] border-[#324056]">
           {/* Table Status Bar */}
-          <div className="px-3.5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs bg-[#1D2432] border-[#324056] text-[#F1F5F9]">
+          <div className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2.5 text-xs bg-[#1D2432] border-[#324056] text-[#F1F5F9]">
             <div className="flex flex-wrap items-center gap-2 font-semibold">
-              <span className="text-[#E0FBFC] font-bold">
+              <span className="text-sm text-[#E0FBFC] font-bold">
                 4 Adımlı Makine Desen Zinciri
               </span>
               <span className="text-[#4F617B]">·</span>
-              <span className="font-mono text-[11px] text-[#A7B7CC]">
+              <span className="font-mono text-xs text-[#C8D5E5]">
                 {pattern.title} ({displayCourseCount} Kurs)
               </span>
               {isTableManualOverride ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950/90 border border-amber-700 text-amber-300">
-                  <Lock className="w-2.5 h-2.5" />
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-950/90 border border-amber-700 text-amber-300">
+                  <Lock className="w-3 h-3" />
                   <span>Elle Girildi (Sabit)</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-[11px] font-normal text-[#A7B7CC]">
-                  <Edit3 className="w-3 h-3 text-[#98C1D9]" />
+                <span className="inline-flex items-center gap-1 text-xs font-normal text-[#A7B7CC]">
+                  <Edit3 className="w-3.5 h-3.5 text-[#98C1D9]" />
                   <span>Ana deseni değiştirmez</span>
                 </span>
               )}
@@ -1846,9 +2004,9 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                   type="button"
                   onClick={handleResetManualTableOverrides}
                   title="Elle sabitlenen tabloyu sıfırla ve otomatik hesaplamaya dön"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950/90 hover:bg-amber-900/90 text-amber-200 border border-amber-700 cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-950/90 hover:bg-amber-900/90 text-amber-200 border border-amber-700 cursor-pointer transition-colors"
                 >
-                  <RotateCcw className="w-2.5 h-2.5" />
+                  <RotateCcw className="w-3 h-3" />
                   <span>Otomatiğe Dön</span>
                 </button>
               )}
@@ -1856,8 +2014,8 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
 
             <div className="flex flex-wrap items-center gap-2">
               {selectedCourseSource && (
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
-                  <span className="text-[#A7B7CC] font-sans font-medium">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
+                  <span className="text-[#A7B7CC] font-sans font-semibold">
                     Kurs {selectedCourseSource.courseIndex || activeSelectedRow?.sourceCourseIndex || activeSelectedRow?.courseIndex} Ham:
                   </span>
                   {displayBars.map((gbId) => {
@@ -1865,7 +2023,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                     return (
                       <span
                         key={gbId}
-                        className={`px-1.5 py-0.5 rounded border font-bold ${
+                        className={`px-2 py-0.5 rounded border font-bold ${
                           isBarSkipped
                             ? 'bg-amber-950/80 border-amber-600 text-amber-300'
                             : 'bg-[#151B26] border-[#324056] text-[#F1F5F9]'
@@ -1882,7 +2040,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
               <button
                 type="button"
                 onClick={handleExportCsv}
-                className="h-7 px-2.5 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-md text-[11px] font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+                className="h-8 px-3 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
                 title="Tabloyu CSV (Excel uyumlu) olarak indir"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
@@ -1892,10 +2050,10 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
           </div>
 
           {/* Filter & Multi-Selection Toolbar */}
-          <div className="px-3.5 py-2 border-b bg-[#131924] border-[#253042] flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 text-[11px] text-[#7C90AA] font-semibold mr-0.5">
-                <Filter className="w-3 h-3 text-[#98C1D9]" />
+          <div className="px-4 py-2.5 border-b bg-[#131924] border-[#253042] flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs text-[#8EA2BA] font-semibold mr-0.5">
+                <Filter className="w-3.5 h-3.5 text-[#98C1D9]" />
                 <span>Filtre:</span>
               </span>
               {(
@@ -1909,10 +2067,10 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                   key={fId}
                   type="button"
                   onClick={() => setRowFilter(fId)}
-                  className={`px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer transition-colors ${
+                  className={`h-8 px-2.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
                     rowFilter === fId
                       ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
-                      : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056] hover:text-white'
+                      : 'bg-[#1D2432] text-[#C8D5E5] border-[#324056] hover:text-white'
                   }`}
                 >
                   {fLabel}
@@ -1923,7 +2081,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 value={focusBarFilter}
                 onChange={(e) => setFocusBarFilter(e.target.value as 'ALL' | GuideBarId)}
                 aria-label="Odak Tarak Filtresi"
-                className="h-6 bg-[#1D2432] border border-[#324056] rounded px-1.5 text-[11px] text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
+                className="h-8 bg-[#1D2432] border border-[#324056] rounded-lg px-2.5 text-xs text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
               >
                 <option value="ALL">Tarak: Tümü</option>
                 {displayBars.map((gbId) => (
@@ -1938,18 +2096,18 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 value={courseSearch}
                 onChange={(e) => setCourseSearch(e.target.value)}
                 placeholder="Kurs (ör. 1-8)"
-                className="w-24 h-6 bg-[#1D2432] border border-[#324056] rounded px-2 text-[11px] font-mono text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
+                className="w-28 h-8 bg-[#1D2432] border border-[#324056] rounded-lg px-2.5 text-xs font-mono text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none focus:border-[#98C1D9]"
               />
             </div>
 
-            <div className="flex items-center gap-2 text-[11px]">
-              <span className="font-mono text-[#7C90AA] tabular-nums">
+            <div className="flex items-center gap-2.5 text-xs">
+              <span className="font-mono text-[#8EA2BA] tabular-nums">
                 {filteredExpandedRows.length} / {finalExpandedRows.length} adım
               </span>
               <button
                 type="button"
                 onClick={handleSelectAllFiltered}
-                className="px-2 py-0.5 rounded bg-[#1D2432] hover:bg-[#293241] border border-[#324056] text-[#98C1D9] font-semibold cursor-pointer transition-colors"
+                className="h-8 px-3 rounded-lg bg-[#1D2432] hover:bg-[#293241] border border-[#324056] text-[#98C1D9] font-semibold cursor-pointer transition-colors"
               >
                 {filteredExpandedRows.length > 0 &&
                 filteredExpandedRows.every((r) => selectedStepKeys.has(r.rowKey))
@@ -1960,16 +2118,16 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
           </div>
 
           {selectedStepKeys.size > 0 && (
-            <div className="px-3.5 py-2 border-b bg-[#1B2638] border-[#3D5A80] flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono font-bold text-[#E0FBFC] bg-[#3D5A80] px-2 py-0.5 rounded text-[11px]">
+            <div className="px-4 py-2.5 border-b bg-[#1B2638] border-[#3D5A80] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono font-bold text-[#E0FBFC] bg-[#3D5A80] px-2.5 py-1 rounded-md text-xs">
                   {selectedStepKeys.size} Adım Seçili
                 </span>
                 <select
                   value={effectiveBatchBar}
                   onChange={(e) => setBatchTargetBar(e.target.value as GuideBarId)}
                   aria-label="Toplu İşlem Tarağı"
-                  className="h-7 bg-[#10151F] border border-[#324056] rounded px-2 text-[11px] font-mono font-bold text-[#F1F5F9]"
+                  className="h-8 bg-[#10151F] border border-[#324056] rounded-lg px-2.5 text-xs font-mono font-bold text-[#F1F5F9]"
                 >
                   {displayBars.map((gbId) => (
                     <option key={gbId} value={gbId}>
@@ -1980,31 +2138,31 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 <button
                   type="button"
                   onClick={() => applyBatchValueEdit('offset', -1)}
-                  className="h-7 px-2.5 rounded bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] font-mono font-bold text-[11px] cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] font-mono font-bold text-xs cursor-pointer"
                 >
                   -1
                 </button>
                 <button
                   type="button"
                   onClick={() => applyBatchValueEdit('offset', 1)}
-                  className="h-7 px-2.5 rounded bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] font-mono font-bold text-[11px] cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] font-mono font-bold text-xs cursor-pointer"
                 >
                   +1
                 </button>
-                <div className="inline-flex items-center gap-1">
+                <div className="inline-flex items-center gap-1.5">
                   <input
                     type="text"
                     inputMode="numeric"
                     value={batchAssignValue}
                     onChange={(e) => setBatchAssignValue(e.target.value.replace(/[^0-9-]/g, ''))}
                     placeholder="Değer"
-                    className="w-16 h-7 bg-[#10151F] border border-[#324056] rounded px-2 text-[11px] font-mono text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
+                    className="w-18 h-8 bg-[#10151F] border border-[#324056] rounded-lg px-2.5 text-xs font-mono text-[#F1F5F9] focus:outline-none focus:border-[#98C1D9]"
                   />
                   <button
                     type="button"
                     disabled={!/^-?\d+$/.test(batchAssignValue.trim())}
                     onClick={() => applyBatchValueEdit('assign', parseInt(batchAssignValue.trim(), 10))}
-                    className="h-7 px-2.5 rounded bg-[#3D5A80] hover:bg-[#496B96] disabled:opacity-40 text-[#E0FBFC] font-semibold text-[11px] cursor-pointer"
+                    className="h-8 px-3 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] disabled:opacity-40 text-[#E0FBFC] font-semibold text-xs cursor-pointer"
                   >
                     Ata
                   </button>
@@ -2012,14 +2170,14 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 <button
                   type="button"
                   onClick={() => applyBatchSkip(true)}
-                  className="h-7 px-2.5 rounded bg-[#EE6C4D] hover:bg-[#E05A3B] text-white font-semibold text-[11px] cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] text-white font-semibold text-xs cursor-pointer"
                 >
                   ATLA Aç
                 </button>
                 <button
                   type="button"
                   onClick={() => applyBatchSkip(false)}
-                  className="h-7 px-2.5 rounded bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#A7B7CC] font-semibold text-[11px] cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#C8D5E5] font-semibold text-xs cursor-pointer"
                 >
                   ATLA Kapa
                 </button>
@@ -2027,7 +2185,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedStepKeys(new Set())}
-                className="text-[11px] text-[#98C1D9] hover:text-white cursor-pointer"
+                className="text-xs font-semibold text-[#98C1D9] hover:text-white cursor-pointer"
               >
                 Seçimi Temizle
               </button>
@@ -2035,9 +2193,9 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
           )}
 
           {/* Table-Only Step Editing Bar (Ekstra Kurs Ekle / Çıkar + Geri Al + Tablo Atlama) */}
-          <div className="px-3.5 py-2 border-b bg-[#151B26] border-[#253042] flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-[#A7B7CC] mr-0.5">
+          <div className="px-4 py-2.5 border-b bg-[#151B26] border-[#253042] flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-[#A7B7CC] mr-0.5">
                 {activeSelectedRow ? (
                   <span>
                     Seçili:{' '}
@@ -2054,7 +2212,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 type="button"
                 onClick={handleInsertExtraCourse}
                 title="Seçili kursun altına yeni bir kurs (4 adım) ekleyerek kurs sayısını artır (ana deseni etkilemez)"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] cursor-pointer transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Ekstra Kurs Ekle</span>
@@ -2065,7 +2223,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 onClick={handleDeleteSelectedStep}
                 disabled={!activeSelectedRow}
                 title="Seçili adımı yalnızca 4 adımlı tablodan çıkar (ana deseni etkilemez)"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-rose-950/70 hover:bg-rose-900/80 disabled:opacity-40 text-rose-200 border border-rose-700/70 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold bg-rose-950/70 hover:bg-rose-900/80 disabled:opacity-40 text-rose-200 border border-rose-700/70 cursor-pointer disabled:cursor-not-allowed transition-colors"
               >
                 <MinusCircle className="w-3.5 h-3.5 text-rose-400" />
                 <span>Adımı Çıkar</span>
@@ -2076,7 +2234,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 onClick={handleUndoTableEdit}
                 disabled={undoStack.length === 0}
                 title="Tabloda yapılan son değişikliği geri al"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#293241] hover:bg-[#323E52] disabled:opacity-40 text-[#F1F5F9] border border-[#324056] cursor-pointer disabled:cursor-not-allowed transition-colors"
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold bg-[#293241] hover:bg-[#323E52] disabled:opacity-40 text-[#F1F5F9] border border-[#324056] cursor-pointer disabled:cursor-not-allowed transition-colors"
               >
                 <Undo2 className="w-3.5 h-3.5 text-[#98C1D9]" />
                 <span>Geri Al{undoStack.length > 0 ? ` (${undoStack.length})` : ''}</span>
@@ -2084,8 +2242,8 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
             </div>
 
             {activeSelectedRow && (
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[11px] font-medium text-[#A7B7CC] mr-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-medium text-[#A7B7CC] mr-1">
                   Tablo Atlama:
                 </span>
                 {displayBars.map((gbId) => {
@@ -2103,13 +2261,13 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                       title={`${gbId} için yalnızca bu tabloda ${
                         isSkipped ? 'Atlama Yapma' : 'Atlama Yap'
                       }`}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
+                      className={`h-7 px-2 rounded-md text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
                         isSkipped
                           ? 'bg-[#EE6C4D] hover:bg-[#E05A3B] text-white border-[#EE6C4D]'
-                          : 'bg-[#1D2432] hover:bg-[#293241] text-[#A7B7CC] border-[#324056]'
+                          : 'bg-[#1D2432] hover:bg-[#293241] text-[#C8D5E5] border-[#324056]'
                       } ${hasOverride ? 'ring-1 ring-[#98C1D9]' : ''}`}
                     >
-                      {gbId}: {isSkipped ? 'Atlama Yap' : 'Yapma'}
+                      {gbId}: {isSkipped ? 'ATLA' : 'Normal'}
                     </button>
                   );
                 })}
@@ -2118,11 +2276,11 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
           </div>
 
           {/* Scrollable High-Density 4-Step Table */}
-          <div className="overflow-x-auto max-h-[620px] overflow-y-auto">
+          <div className="overflow-x-auto max-h-[640px] overflow-y-auto">
             <table className="w-full text-center font-mono text-xs sm:text-sm border-collapse tabular-nums">
               <thead className="sticky top-0 z-10 bg-[#1D2432] text-[#F1F5F9] border-b border-[#324056]">
                 <tr>
-                  <th className="py-2 px-1.5 w-9 border-r border-[#253042]">
+                  <th className="py-2.5 px-2 w-10 border-r border-[#253042]">
                     <button
                       type="button"
                       onClick={handleSelectAllFiltered}

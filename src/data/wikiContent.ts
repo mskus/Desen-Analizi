@@ -1,3 +1,5 @@
+import { getAllShortcutGroups, ShortcutGroup } from './keyboardShortcuts';
+
 export interface WikiArticle {
   id: string;
   category: string;
@@ -5,6 +7,7 @@ export interface WikiArticle {
   summary: string;
   readMinutes: number;
   tags: string[];
+  shortcutGroups?: ShortcutGroup[];
   sections: {
     heading: string;
     body: string;
@@ -208,6 +211,28 @@ export const WIKI_ARTICLES: WikiArticle[] = [
       {
         heading: 'Önceki kaydettiğim desenler ve makine ayarlarım korunur mu?',
         body: 'Evet. Hesabınıza tanımlanan tüm özel desenler, sürüm geçmişleri ve kayıtlı makine profilleri güvenli bulut veritabanında saklanır ve dilediğiniz bilgisayardan erişilebilir.',
+      },
+    ],
+  },
+  {
+    id: 'klavye-kisayollari',
+    category: 'Verimlilik & Kısayollar',
+    title: 'Tüm Klavye Kısayolları ve Hızlı Çalışma Rehberi',
+    summary:
+      'Simülasyon, Desen Editörü toplu seçim/taşıma, 4 Adımlı Tablo ve genel stüdyo kısayollarının eksiksiz listesi.',
+    readMinutes: 4,
+    tags: ['kısayol', 'klavye', 'shortcut', 'toplu seç', 'toplu taşı', 'ctrl+s', 'ctrl+k', 'büyüteç', 'space'],
+    shortcutGroups: getAllShortcutGroups(),
+    sections: [
+      {
+        heading: 'Üst Çubuktan Sayfaya Özel Kısayol Rehberi',
+        body: 'Çalışma alanındayken üst başlık çubuğundaki "Kısayollar" düğmesine tıklayarak veya herhangi bir anda klavyeden ? tuşuna basarak yalnızca bulunduğunuz ekrana özel aktif kısayolları animasyonlu olarak görüntüleyebilirsiniz.',
+        bullets: [
+          'Her modülün (Simülasyon, Editör, Tablo, Analiz, Makine, Planlayıcı, Taraklar) kendi özel kısayol seti vardır.',
+          'Desen Editöründe Shift + Sürükle ile birden fazla kursu kutu içine alıp ok tuşlarıyla (← → ↑ ↓) topluca kaydırabilir, Ctrl+C / Ctrl+V / Ctrl+D ile anında çoğaltabilirsiniz.',
+          'Simülasyon ekranında H tuşu kumaşı yatay tam sığdırır, L tuşu 4x ProCAD büyüteci açar, Space ise kurs akışını başlatır/durdurur.',
+        ],
+        tip: 'Metin veya sayı kutularına yazı yazarken tek harfli kısayollar (Space, L, T, H, V, X, ?) otomatik olarak devre dışı bırakılır; böylece veri girişi sırasında yanlış tetikleme yaşanmaz.',
       },
     ],
   },

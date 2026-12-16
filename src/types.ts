@@ -398,6 +398,9 @@ export interface SimulationWorkspacePrefs {
   canvasBackdropStyle: CanvasBackdropStyle;
   canvasStepInterval: 1 | 2 | 4 | 8;
   playbackCourseStep?: number | null;
+  // Macro Focus (center 12-16 needles x 8-10 courses) vs Full Fabric & 4x ProCAD Loupe
+  viewFocusMode?: 'macro' | 'full';
+  loupeEnabled?: boolean;
 }
 
 export interface MachineWorkspacePrefs {

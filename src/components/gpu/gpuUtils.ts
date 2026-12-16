@@ -21,7 +21,9 @@ import {
 export function resolveStitchVisualStyle(
   simPrefs?: Partial<SimulationWorkspacePrefs> | null
 ): StitchVisualStyle {
-  if (simPrefs?.stitchVisualStyle) return simPrefs.stitchVisualStyle;
+  if (simPrefs?.stitchVisualStyle && simPrefs.stitchVisualStyle !== 'inlay_focus') {
+    return simPrefs.stitchVisualStyle;
+  }
   const legacy: Fabric3DRenderStyle | undefined = simPrefs?.fabric3dRenderStyle;
   if (legacy === 'wireframe') return 'xray_wireframe';
   if (legacy === 'topology') return 'loop_topology';
@@ -89,6 +91,8 @@ export function disposeObject3D(root: THREE.Object3D): void {
         if (std.map) std.map.dispose();
         if (std.bumpMap) std.bumpMap.dispose();
         if (std.roughnessMap) std.roughnessMap.dispose();
+        if (std.normalMap) std.normalMap.dispose();
+        if (std.aoMap) std.aoMap.dispose();
         m.dispose();
       };
       if (Array.isArray(mesh.material)) {
@@ -100,43 +104,66 @@ export function disposeObject3D(root: THREE.Object3D): void {
   });
 }
 
-export function createYarnTwistBumpTexture(): THREE.CanvasTexture | null {
+export interface YarnTextureOptions {
+  twistDirection?: 'S' | 'Z';
+  totalCourses?: number;
+}
+
+function computeYarnRepeatU(totalCourses?: number): number {
+  const safeCourses = Math.max(1, totalCourses ?? 6);
+  return Math.max(4, Math.min(240, Math.round(safeCourses * 3.5 * 10) / 10));
+}
+
+/**
+ * Generates a sharp 256×256 seamless multi-filament S/Z-twist bump heightmap with deep
+ * inter-ply valley creases and fine micro-filament fiber ridges.
+ * Repeat along the yarn axis scales dynamically with totalCourses * 3.5 for natural twist density.
+ */
+export function createYarnTwistBumpTexture(
+  options: YarnTextureOptions = {}
+): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
-  const size = 512;
+  const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  // Synthesize seamless 512x512 3-ply multi-filament helical twist heightmap
+  const dirSign = options.twistDirection === 'S' ? -1 : 1;
   const imgData = ctx.createImageData(size, size);
   const data = imgData.data;
   const twoPi = Math.PI * 2;
 
   for (let y = 0; y < size; y++) {
-    const v = y / size; // circumference coordinate around tube
+    const v = y / size; // circumference around yarn tube
     for (let x = 0; x < size; x++) {
-      const u = x / size; // length coordinate along yarn
+      const u = x / size; // length along yarn axis
 
-      // 3-ply primary helical twist (seamless integer frequencies along u and v)
-      const plyPhase = twoPi * (u * 3.0 + v * 3.0);
-      // Rounded dome profile per ply with crisp deep valley crease between plies
-      const plyRidge = Math.pow(0.5 + 0.5 * Math.cos(plyPhase), 0.62);
+      // 3-ply primary helical twist (S or Z direction, seamless integer tiling)
+      const plyPhase = twoPi * (u * 3.0 + dirSign * v * 3.0);
+      const plyCos = 0.5 + 0.5 * Math.cos(plyPhase);
+      // Rounded fiber bundle dome with crisp deep valley grooves between plies
+      const plyDome = Math.pow(plyCos, 0.46);
+      const valleyGroove = Math.pow(Math.max(0, Math.min(1, plyCos * 1.12 - 0.08)), 1.65);
 
-      // Multi-filament micro-strands nested inside each ply (slight counter-angle for realism)
-      const microPhase = twoPi * (u * 24.0 + v * 15.0) + Math.sin(plyPhase) * 0.45;
-      const microFiber = 0.5 + 0.5 * Math.cos(microPhase);
+      // Multi-filament micro-strands twisted slightly steeper inside each ply
+      const microPhase =
+        twoPi * (u * 18.0 + dirSign * v * 12.0) + Math.sin(plyPhase) * 0.55;
+      const microStrand = Math.pow(0.5 + 0.5 * Math.cos(microPhase), 0.72);
 
-      // Fine polyester/velvet sheen grain along fiber direction
-      const finePhase = twoPi * (u * 48.0 + v * 30.0);
-      const fineGrain = 0.5 + 0.5 * Math.sin(finePhase);
+      // Secondary high-frequency combed filament striations
+      const finePhase = twoPi * (u * 42.0 + dirSign * v * 27.0);
+      const fineStriation = 0.5 + 0.5 * Math.sin(finePhase);
 
-      // Combine into high-contrast height value (0..255)
-      const height = Math.max(
-        0,
-        Math.min(1, plyRidge * 0.68 + microFiber * 0.24 + fineGrain * 0.08)
-      );
+      // Deep crevice attenuation ensures inter-ply grooves carve dark shadows in bump shading
+      const rawHeight =
+        plyDome * 0.54 +
+        valleyGroove * 0.22 +
+        microStrand * 0.17 +
+        fineStriation * 0.07;
+      const height = Math.max(0, Math.min(1, rawHeight * (0.35 + 0.65 * valleyGroove)));
+
       const val = Math.round(height * 255);
       const idx = (y * size + x) * 4;
       data[idx] = val;
@@ -151,7 +178,122 @@ export function createYarnTwistBumpTexture(): THREE.CanvasTexture | null {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(22, 2);
+  tex.repeat.set(computeYarnRepeatU(options.totalCourses), 2);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a matching 256×256 linear roughness texture where inter-ply grooves are matte/rough
+ * and raised filament crowns carry subtle silky textile specular response (no plastic sheen).
+ */
+export function createYarnMicroRoughnessTexture(
+  options: YarnTextureOptions = {}
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const dirSign = options.twistDirection === 'S' ? -1 : 1;
+  const imgData = ctx.createImageData(size, size);
+  const data = imgData.data;
+  const twoPi = Math.PI * 2;
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const plyPhase = twoPi * (u * 3.0 + dirSign * v * 3.0);
+      const plyCrest = 0.5 + 0.5 * Math.cos(plyPhase);
+      const microPhase = twoPi * (u * 18.0 + dirSign * v * 12.0) + Math.sin(plyPhase) * 0.55;
+      const microCrest = 0.5 + 0.5 * Math.cos(microPhase);
+
+      // Roughness multiplier in [0.76..1.0]: valleys stay very matte (1.0), filament peaks slightly smoother (0.76)
+      const roughVal = Math.max(
+        0.74,
+        Math.min(1.0, 1.0 - plyCrest * 0.16 - microCrest * 0.08)
+      );
+      const byteVal = Math.round(roughVal * 255);
+      const idx = (y * size + x) * 4;
+      data[idx] = byteVal;
+      data[idx + 1] = byteVal;
+      data[idx + 2] = byteVal;
+      data[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  // Linear data texture (NoColorSpace) for PBR roughnessMap
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(computeYarnRepeatU(options.totalCourses), 2);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a subtle 256×256 sRGB fiber-tone variation & micro-AO texture multiplied with yarn color
+ * so inter-ply valleys naturally darken and individual multi-filaments show authentic spun depth.
+ */
+export function createYarnMicroAlbedoTexture(
+  options: YarnTextureOptions = {}
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const dirSign = options.twistDirection === 'S' ? -1 : 1;
+  const imgData = ctx.createImageData(size, size);
+  const data = imgData.data;
+  const twoPi = Math.PI * 2;
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const plyPhase = twoPi * (u * 3.0 + dirSign * v * 3.0);
+      const plyCrest = Math.pow(0.5 + 0.5 * Math.cos(plyPhase), 0.55);
+      const microPhase = twoPi * (u * 18.0 + dirSign * v * 12.0) + Math.sin(plyPhase) * 0.5;
+      const microFiber = 0.5 + 0.5 * Math.cos(microPhase);
+      const fineJitter = 0.5 + 0.5 * Math.sin(twoPi * (u * 42.0 + dirSign * v * 27.0));
+
+      // Subtle multi-filament luminance in [0.68..1.0] preserving yarn hue while carving ply depth
+      const lum = Math.max(
+        0.66,
+        Math.min(1.0, 0.66 + plyCrest * 0.24 + microFiber * 0.07 + fineJitter * 0.03)
+      );
+      const val = Math.round(lum * 255);
+      const idx = (y * size + x) * 4;
+      data[idx] = val;
+      data[idx + 1] = val;
+      data[idx + 2] = val;
+      data[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(computeYarnRepeatU(options.totalCourses), 2);
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
@@ -201,8 +343,41 @@ export function isNeedleThreaded(
 
 export function dtexToRadius(dtex: number, scaleMultiplier = 1): number {
   const safeDtex = Math.max(20, Math.min(2400, dtex || 150));
-  const base = 0.036 + Math.sqrt(safeDtex / 150) * 0.044;
-  return Math.max(0.014, Math.min(0.26, base * scaleMultiplier));
+  const base = 0.044 + Math.sqrt(safeDtex / 150) * 0.054;
+  return Math.max(0.018, Math.min(0.3, base * scaleMultiplier));
+}
+
+/**
+ * Builds a unit-height, unit-radius 3-ply helically twisted cylindrical tube geometry
+ * for crisp 3D warp yarns in NeedleKinematics3DViewer (replaces flat cylinders / 1px lines).
+ */
+export function createTwistedWarpTubeGeometry(
+  radialSegments = 12,
+  heightSegments = 14
+): THREE.CylinderGeometry {
+  const rSegs = Math.max(8, radialSegments);
+  const hSegs = Math.max(6, heightSegments);
+  const geo = new THREE.CylinderGeometry(1, 1, 1, rSegs, hSegs, true);
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const theta = Math.atan2(z, x);
+    const yNorm = y + 0.5; // 0..1 along tube height
+    // Subtle 3-ply helical twist lobing along the yarn axis
+    const plyLobe = 1.0 + 0.11 * Math.cos(3.0 * theta + yNorm * Math.PI * 10.0);
+    pos.setXYZ(i, x * plyLobe, y, z * plyLobe);
+    if (uv) {
+      uv.setXY(i, uv.getX(i), yNorm * 4.5);
+    }
+  }
+  pos.needsUpdate = true;
+  if (uv) uv.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
@@ -404,9 +579,9 @@ export function buildBarYarnStrands(
   const totalCols = needleSpan * rx;
   let totalSegments = 0;
 
-  // Use simplified loop geometry when stitch count is very high so 200+ needle fabrics stay at 60 FPS
+  // Preserve full 5-point loop geometry on 176-needle fabrics for sharp macro inspection
   const estimatedStitches = totalCols * totalCourses * Math.max(1, activeBars.length);
-  const compactLoops = estimatedStitches > 12000;
+  const compactLoops = estimatedStitches > 42000;
 
   let minX = Infinity;
   let maxX = -Infinity;
@@ -423,7 +598,7 @@ export function buildBarYarnStrands(
   const bars: BarYarnStrands[] = activeBars.map((gbId, layerIdx) => {
     const cfg = pattern.guideBars[gbId];
     const zIndex = cfg.zIndex ?? layerIdx + 1;
-    const zLayer = (zIndex - 3.5) * 0.28;
+    const zLayer = (zIndex - 3.5) * 0.36;
     const radius = dtexToRadius(cfg.dtex, thicknessMultiplier);
     const barMode: StitchLoopMode = barModes[gbId] || 'double_bed';
 
@@ -583,6 +758,9 @@ export interface TexMindBarMeshData {
   gbId: GuideBarId;
   color: string;
   opacity: number;
+  zIndex: number;
+  /** Normalized 0 (back-most bar) -> 1 (front-most bar) depth factor for layer shading contrast */
+  layerOrder: number;
   geometry: THREE.BufferGeometry;
   strandCount: number;
   centerlineGeometry?: THREE.BufferGeometry;
@@ -591,6 +769,12 @@ export interface TexMindBarMeshData {
   closedLoopGeometry?: THREE.BufferGeometry;
   openLoopGeometry?: THREE.BufferGeometry;
   nodePositions?: Float32Array;
+}
+
+export interface MacroWindowOptions {
+  enabled: boolean;
+  maxCols?: number;
+  maxCourses?: number;
 }
 
 function appendCurveCenterline(
@@ -629,6 +813,7 @@ export function buildTexMindFabricGeometries(
     zDepthMultiplier?: number;
     radialSegments?: number;
     highDetailMacro?: boolean;
+    macroWindow?: MacroWindowOptions;
     styleHint?: StitchVisualStyle;
     pitchX?: number;
     pitchY?: number;
@@ -641,6 +826,9 @@ export function buildTexMindFabricGeometries(
   totalHeight: number;
   totalCols: number;
   totalCourses: number;
+  renderedCols: number;
+  renderedCourses: number;
+  isMacroWindowed: boolean;
   totalLoops: number;
   bounds: PatternBounds2D;
 } {
@@ -651,6 +839,9 @@ export function buildTexMindFabricGeometries(
     totalHeight: res.totalHeight,
     totalCols: res.totalCols,
     totalCourses: res.totalCourses,
+    renderedCols: res.renderedCols,
+    renderedCourses: res.renderedCourses,
+    isMacroWindowed: res.isMacroWindowed,
     totalLoops: res.totalLoops,
     bounds: res.bounds,
   };
@@ -662,6 +853,10 @@ export interface TexMindFabricV2Result {
   totalHeight: number;
   totalCols: number;
   totalCourses: number;
+  renderedCols: number;
+  renderedCourses: number;
+  courseStart: number;
+  isMacroWindowed: boolean;
   totalLoops: number;
   openLoops: number;
   closedLoops: number;
@@ -725,13 +920,13 @@ function appendV2LoopPoints(
   const halfShoulderX = 0.22 * widthFactor * pitchX;
   const halfLegX = 0.25 * widthFactor * pitchX;
 
-  const zHead = zBed + bedSign * (0.18 * zDepth) + barLayerOffset * 0.25;
-  const zCrownApex = zHead + bedSign * (0.05 * zDepth);
-  const zShoulder = zBed + bedSign * (0.10 * zDepth) + barLayerOffset * 0.32;
-  const zNeckBase = zBed - bedSign * (0.06 * zDepth) + barLayerOffset * 0.50;
+  const zHead = zBed + bedSign * (0.21 * zDepth) + barLayerOffset * 0.42;
+  const zCrownApex = zHead + bedSign * (0.06 * zDepth);
+  const zShoulder = zBed + bedSign * (0.12 * zDepth) + barLayerOffset * 0.52;
+  const zNeckBase = zBed - bedSign * (0.07 * zDepth) + barLayerOffset * 0.72;
 
-  // Closed loop legs cross at the neck and separate by ±0.5 * radius along Z
-  const crossZOffset = Math.max(0.5 * radius, 0.03 * zDepth);
+  // Closed loop legs cross at the neck and separate clearly along Z
+  const crossZOffset = Math.max(0.58 * radius, 0.036 * zDepth);
   const neckY = cy - 0.22 * pitchY;
   const crownY = cy + (widthScale < 0.9 ? 0.62 : 0.56) * pitchY;
 
@@ -804,6 +999,7 @@ export function buildTexMindFabricGeometriesV2(
     zDepthMultiplier?: number;
     radialSegments?: number;
     highDetailMacro?: boolean;
+    macroWindow?: MacroWindowOptions;
     styleHint?: StitchVisualStyle;
     pitchX?: number;
     pitchY?: number;
@@ -829,6 +1025,10 @@ export function buildTexMindFabricGeometriesV2(
       totalHeight: pitchY,
       totalCols,
       totalCourses: 1,
+      renderedCols: totalCols,
+      renderedCourses: 1,
+      courseStart: 0,
+      isMacroWindowed: false,
       totalLoops: 0,
       openLoops: 0,
       closedLoops: 0,
@@ -860,25 +1060,54 @@ export function buildTexMindFabricGeometriesV2(
     (id) => pattern.guideBars?.[id]?.active && options.visibleBars[id] !== false
   ).sort((a, b) => (pattern.guideBars[a]?.zIndex ?? 3) - (pattern.guideBars[b]?.zIndex ?? 3));
 
-  // Adaptive tessellation budget while strictly preserving >= 5 control points per loop even in compact mode
-  const workload = totalCols * totalCourses * Math.max(1, activeBars.length);
-  const wantMacro = Boolean(options.highDetailMacro);
-  let detailMode: 'high' | 'medium' | 'compact' = 'high';
-  let radialSegs = wantMacro ? Math.max(12, options.radialSegments ?? 12) : (options.radialSegments ?? 8);
-  let segsPerLoop = wantMacro ? 12 : 10;
+  // Optional Macro Focus Region Windowing: when active on wide/tall fabrics, generate ONLY
+  // the center 12–16 needles × 10 courses at guaranteed maximum geometry quality (7-point Omega, 12-seg, 14 segs/course)
+  const useMacroWindow = Boolean(options.macroWindow?.enabled);
+  const maxMacroCols = Math.max(8, Math.min(24, options.macroWindow?.maxCols ?? 16));
+  const maxMacroCourses = Math.max(6, Math.min(20, options.macroWindow?.maxCourses ?? 10));
+  const isMacroWindowed =
+    useMacroWindow && (totalCols > maxMacroCols || totalCourses > maxMacroCourses);
 
-  if (workload > 9000) {
+  const colStart = isMacroWindowed
+    ? Math.max(0, Math.floor((totalCols - Math.min(totalCols, maxMacroCols)) / 2))
+    : 0;
+  const colEnd = isMacroWindowed
+    ? Math.min(totalCols, colStart + Math.min(totalCols, maxMacroCols))
+    : totalCols;
+  const courseStart = isMacroWindowed
+    ? Math.max(0, Math.floor((totalCourses - Math.min(totalCourses, maxMacroCourses)) / 2))
+    : 0;
+  const courseEnd = isMacroWindowed
+    ? Math.min(totalCourses, courseStart + Math.min(totalCourses, maxMacroCourses))
+    : totalCourses;
+
+  const renderedCols = Math.max(1, colEnd - colStart);
+  const renderedCourses = Math.max(1, courseEnd - courseStart);
+
+  // Adaptive tessellation budget: guaranteed highest quality in Macro Window mode
+  const workload = renderedCols * renderedCourses * Math.max(1, activeBars.length);
+  const wantMacro = Boolean(options.highDetailMacro) || useMacroWindow;
+  let detailMode: 'high' | 'medium' | 'compact' = 'high';
+  let radialSegs = Math.max(8, options.radialSegments ?? 12);
+  let segsPerLoop = wantMacro ? 14 : 11;
+
+  if (useMacroWindow) {
+    // Glass-smooth macro stitch quality: full 7-point Omega loop, 12 radial segments, 14 tubular segs/course
+    detailMode = 'high';
+    radialSegs = Math.max(10, options.radialSegments ?? 12);
+    segsPerLoop = 14;
+  } else if (workload > 14000) {
     detailMode = 'compact';
-    radialSegs = wantMacro ? (workload > 26000 ? 8 : 12) : Math.min(radialSegs, 4);
-    segsPerLoop = wantMacro ? 8 : 6;
-  } else if (workload > 2400) {
+    radialSegs = wantMacro ? 12 : Math.min(radialSegs, workload > 32000 ? 8 : 10);
+    segsPerLoop = wantMacro ? 10 : 7;
+  } else if (workload > 3200) {
     detailMode = 'medium';
-    radialSegs = wantMacro ? 12 : Math.min(radialSegs, 5);
-    segsPerLoop = wantMacro ? 10 : 8;
+    radialSegs = wantMacro ? 12 : Math.min(radialSegs, 12);
+    segsPerLoop = wantMacro ? 12 : 9;
   }
 
-  const frontBedZ = zDepth * 0.45;
-  const backBedZ = -zDepth * 0.45;
+  const frontBedZ = zDepth * 0.56;
+  const backBedZ = -zDepth * 0.56;
 
   const barMeshes: TexMindBarMeshData[] = [];
   let totalLoops = 0;
@@ -891,10 +1120,14 @@ export function buildTexMindFabricGeometriesV2(
   let minY = Infinity;
   let maxY = -Infinity;
 
+  const activeBarCount = Math.max(1, activeBars.length);
+
   activeBars.forEach((gbId, layerIdx) => {
     const cfg = pattern.guideBars[gbId];
     const zIndex = cfg.zIndex ?? layerIdx + 1;
-    const barLayerOffset = (zIndex - 3.5) * 0.14 * zDepth;
+    const layerOrder = activeBarCount > 1 ? layerIdx / (activeBarCount - 1) : 1;
+    // Distinct 0.34 * zDepth guide-bar layer spacing so rear bars separate cleanly behind front bars
+    const barLayerOffset = (zIndex - 3.5) * 0.34 * zDepth;
     const radius = dtexToRadius(cfg.dtex, options.thicknessMultiplier ?? 1.0);
     const bedMode: StitchLoopMode = barModes[gbId] || 'double_bed';
 
@@ -911,13 +1144,13 @@ export function buildTexMindFabricGeometriesV2(
       options.styleHint === 'loop_topology' || options.styleHint === 'inlay_focus';
     let strandCount = 0;
 
-    for (let colIdx = 0; colIdx < totalCols; colIdx++) {
+    for (let colIdx = colStart; colIdx < colEnd; colIdx++) {
       if (!isNeedleThreaded(cfg, colIdx, needleSpan)) continue;
 
       const pts: THREE.Vector3[] = [];
       let strandLoopActions = 0;
 
-      for (let c = 0; c < totalCourses; c++) {
+      for (let c = courseStart; c < courseEnd; c++) {
         const bundle = courseBundles[c % baseCourseCount];
         const nextBundle = courseBundles[(c + 1) % baseCourseCount];
 
@@ -933,7 +1166,7 @@ export function buildTexMindFabricGeometriesV2(
 
         const wy = c * pitchY;
         const nextWy = (c + 1) * pitchY;
-        const isLastCourse = c === totalCourses - 1;
+        const isLastCourse = c === courseEnd - 1;
 
         const topo = resolveStitchLoopTopology(bedMode, s1, s2, s3, s4, nextS1, nextS3);
         const { hasFrontOverlap, hasBackOverlap } = topo;
@@ -1196,9 +1429,13 @@ export function buildTexMindFabricGeometriesV2(
         }
 
         const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.45);
-        const minSegs = Math.max(totalCourses * 3, strandLoopActions * 5);
+        const minSegs = Math.max(renderedCourses * 3, strandLoopActions * 5);
         const desiredSegs = Math.round(
-          Math.max(strandLoopActions * segsPerLoop, pts.length * (detailMode === 'compact' ? 1.25 : 1.5))
+          Math.max(
+            strandLoopActions * segsPerLoop,
+            renderedCourses * segsPerLoop,
+            pts.length * (detailMode === 'compact' ? 1.25 : 1.75)
+          )
         );
         const tubularSegments = Math.max(minSegs, Math.min(920, desiredSegs));
         const tubeGeo = new THREE.TubeGeometry(curve, tubularSegments, radius, radialSegs, false);
@@ -1238,6 +1475,8 @@ export function buildTexMindFabricGeometriesV2(
           gbId,
           color: cfg.color || '#38bdf8',
           opacity: typeof cfg.opacity === 'number' ? Math.max(0.25, Math.min(1, cfg.opacity)) : 1,
+          zIndex,
+          layerOrder,
           geometry: merged,
           strandCount,
           centerlineGeometry,
@@ -1252,10 +1491,10 @@ export function buildTexMindFabricGeometriesV2(
   });
 
   if (!Number.isFinite(minX)) {
-    minX = 0;
-    maxX = totalCols * pitchX;
-    minY = 0;
-    maxY = totalCourses * pitchY;
+    minX = colStart * pitchX;
+    maxX = colEnd * pitchX;
+    minY = courseStart * pitchY;
+    maxY = courseEnd * pitchY;
   }
 
   const width = Math.max(4, maxX - minX + 1.2);
@@ -1267,6 +1506,10 @@ export function buildTexMindFabricGeometriesV2(
     totalHeight: height,
     totalCols,
     totalCourses,
+    renderedCols,
+    renderedCourses,
+    courseStart,
+    isMacroWindowed,
     totalLoops,
     openLoops,
     closedLoops,

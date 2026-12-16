@@ -28,8 +28,8 @@ export const DEFAULT_VISIBLE_BARS: Record<GuideBarId, boolean> = {
 export const DEFAULT_SIMULATION_PREFS: SimulationWorkspacePrefs = {
   engineMode: 'standard_2d',
   displayMode: 'fabric',
-  repeatX: 2,
-  repeatY: 2,
+  repeatX: 1,
+  repeatY: 1,
   playbackSpeed: 1,
   visibleBars: { ...DEFAULT_VISIBLE_BARS },
   isolatedBar: null,
@@ -40,7 +40,7 @@ export const DEFAULT_SIMULATION_PREFS: SimulationWorkspacePrefs = {
   showStepNumbers: true,
   isolateActiveBar: false,
   isAutoZoom: true,
-  showAdvancedTools: false,
+  showAdvancedTools: true,
   showSoftColorPicker: false,
   softColors: false,
   useWebGpu: true,
@@ -83,7 +83,97 @@ export const DEFAULT_SIMULATION_PREFS: SimulationWorkspacePrefs = {
   canvasBackdropStyle: 'dots_grid',
   canvasStepInterval: 1,
   playbackCourseStep: null,
+  viewFocusMode: 'full',
+  loupeEnabled: false,
 };
+
+const LOCAL_SIM_DISPLAY_KEY = 'wk_sim_display_prefs_v1';
+
+export type LocalSimDisplayPrefs = Pick<
+  SimulationWorkspacePrefs,
+  | 'repeatX'
+  | 'repeatY'
+  | 'zoom'
+  | 'isAutoZoom'
+  | 'yarnThicknessScale'
+  | 'fabric3dThickness'
+  | 'gpu2dZoomFactor'
+  | 'stitchVisualStyle'
+  | 'showSoftColorPicker'
+>;
+
+export function loadLocalSimDisplayPrefs(): Partial<LocalSimDisplayPrefs> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(LOCAL_SIM_DISPLAY_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<LocalSimDisplayPrefs>;
+    const out: Partial<LocalSimDisplayPrefs> = {};
+    if (typeof parsed.repeatX === 'number' && [1, 2, 3, 4].includes(Math.round(parsed.repeatX))) {
+      out.repeatX = Math.round(parsed.repeatX);
+    }
+    if (typeof parsed.repeatY === 'number' && [1, 2, 3, 4].includes(Math.round(parsed.repeatY))) {
+      out.repeatY = Math.round(parsed.repeatY);
+    }
+    if (typeof parsed.zoom === 'number' && Number.isFinite(parsed.zoom)) {
+      out.zoom = Math.max(0.2, Math.min(8, Math.round(parsed.zoom * 100) / 100));
+    }
+    if (typeof parsed.isAutoZoom === 'boolean') {
+      out.isAutoZoom = parsed.isAutoZoom;
+    }
+    if (typeof parsed.yarnThicknessScale === 'number' && Number.isFinite(parsed.yarnThicknessScale)) {
+      const clamped = Math.max(0.2, Math.min(2.0, parsed.yarnThicknessScale));
+      out.yarnThicknessScale = clamped;
+      out.fabric3dThickness = clamped;
+    }
+    if (typeof parsed.gpu2dZoomFactor === 'number' && Number.isFinite(parsed.gpu2dZoomFactor)) {
+      out.gpu2dZoomFactor = Math.max(0.25, Math.min(16, parsed.gpu2dZoomFactor));
+    }
+    if (
+      parsed.stitchVisualStyle &&
+      ['realistic_twist', 'loop_topology', 'technical_centerline', 'xray_wireframe'].includes(
+        parsed.stitchVisualStyle
+      )
+    ) {
+      out.stitchVisualStyle = parsed.stitchVisualStyle;
+    }
+    if (typeof parsed.showSoftColorPicker === 'boolean') {
+      out.showSoftColorPicker = parsed.showSoftColorPicker;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveLocalSimDisplayPrefs(partial: Partial<SimulationWorkspacePrefs>): void {
+  if (typeof window === 'undefined') return;
+  const keys: (keyof LocalSimDisplayPrefs)[] = [
+    'repeatX',
+    'repeatY',
+    'zoom',
+    'isAutoZoom',
+    'yarnThicknessScale',
+    'fabric3dThickness',
+    'gpu2dZoomFactor',
+    'stitchVisualStyle',
+    'showSoftColorPicker',
+  ];
+  const hasRelevant = keys.some((k) => partial[k] !== undefined);
+  if (!hasRelevant) return;
+  try {
+    const existing = loadLocalSimDisplayPrefs();
+    const next: Partial<LocalSimDisplayPrefs> = { ...existing };
+    for (const k of keys) {
+      if (partial[k] !== undefined) {
+        (next as Record<string, unknown>)[k] = partial[k];
+      }
+    }
+    window.localStorage.setItem(LOCAL_SIM_DISPLAY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export const DEFAULT_MACHINE_PREFS: MachineWorkspacePrefs = {
   subTab: 'machine',
@@ -256,7 +346,7 @@ export function mergeWithWorkspaceDefaults(
       showSoftColorPicker: simRaw.showSoftColorPicker ?? base.simulation.showSoftColorPicker,
       softColors: simRaw.softColors ?? base.simulation.softColors,
       useWebGpu: simRaw.useWebGpu ?? base.simulation.useWebGpu,
-      zoom: clampNum(simRaw.zoom, 0.2, 4, base.simulation.zoom),
+      zoom: clampNum(simRaw.zoom, 0.2, 8, base.simulation.zoom),
       activeNeedleCount: Math.round(clampNum(simRaw.activeNeedleCount, 1, 300, base.simulation.activeNeedleCount)),
       manualInCount: Math.round(clampNum(simRaw.manualInCount, 0, 100, base.simulation.manualInCount)),
       manualOutCount: Math.round(clampNum(simRaw.manualOutCount, 0, 100, base.simulation.manualOutCount)),
@@ -328,6 +418,8 @@ export function mergeWithWorkspaceDefaults(
         simRaw.canvasStepInterval === 2 || simRaw.canvasStepInterval === 4 || simRaw.canvasStepInterval === 8
           ? simRaw.canvasStepInterval
           : 1,
+      viewFocusMode: 'full',
+      loupeEnabled: Boolean(simRaw.loupeEnabled),
       playbackCourseStep:
         typeof simRaw.playbackCourseStep === 'number' &&
         Number.isFinite(simRaw.playbackCourseStep) &&

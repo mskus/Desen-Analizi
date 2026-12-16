@@ -54,7 +54,10 @@ import {
   Maximize2,
   X,
   Menu,
+  Focus,
+  Search,
 } from 'lucide-react';
+import { ProCadLoupeOverlay } from './gpu/ProCadLoupeOverlay';
 import { MobileBottomSheet } from './ui/StudioPrimitives';
 import {
   SOFT_YARN_PALETTES,
@@ -93,6 +96,7 @@ interface SimulationTabProps {
   onCustomZoomIn?: () => void;
   onCustomZoomOut?: () => void;
   onCustomFitView?: () => void;
+  onCustomFitHorizontal?: () => void;
   customViewport?: React.ReactNode;
   customViewportLabel?: string;
   customViewportSuffix?: string;
@@ -127,6 +131,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   onCustomZoomIn,
   onCustomZoomOut,
   onCustomFitView,
+  onCustomFitHorizontal,
   customViewport,
   customViewportLabel,
   customViewportSuffix,
@@ -138,6 +143,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 }) => {
   const hasCustomViewport = Boolean(customViewport);
   const simWrapperRef = useRef<HTMLDivElement | null>(null);
+  const viewportHostRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [internalSidebarCollapsed, setInternalSidebarCollapsed] = useState(false);
   const sidebarCollapsed = externalSidebarCollapsed ?? internalSidebarCollapsed;
@@ -148,15 +154,33 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
   const [isTaarExpanded, setIsTaarExpanded] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
-  const [internalShowAdvancedTools, setInternalShowAdvancedTools] = useState<boolean>(false);
-  const showAdvancedTools = simPrefs?.showAdvancedTools ?? internalShowAdvancedTools;
-  const setShowAdvancedTools = (updater: boolean | ((prev: boolean) => boolean)) => {
-    const next = typeof updater === 'function' ? updater(showAdvancedTools) : updater;
-    setInternalShowAdvancedTools(next);
-    onChangeSimPrefs?.({ showAdvancedTools: next });
+  const [internalShowColorPicker, setInternalShowColorPicker] = useState<boolean>(
+    Boolean(simPrefs?.showSoftColorPicker)
+  );
+  const showColorPicker = simPrefs?.showSoftColorPicker ?? internalShowColorPicker;
+  const setShowColorPicker = (updater: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof updater === 'function' ? updater(showColorPicker) : updater;
+    setInternalShowColorPicker(next);
+    onChangeSimPrefs?.({ showSoftColorPicker: next });
   };
 
-  // Keyboard shortcuts: [ toggles sidebar, T toggles Taar drawer, Escape closes Taar drawer
+  const [internalLoupeEnabled, setInternalLoupeEnabled] = useState<boolean>(
+    Boolean(simPrefs?.loupeEnabled)
+  );
+  const loupeEnabled = simPrefs?.loupeEnabled ?? internalLoupeEnabled;
+  const setLoupeEnabled = useCallback(
+    (updater: boolean | ((prev: boolean) => boolean)) => {
+      const next = typeof updater === 'function' ? updater(loupeEnabled) : updater;
+      setInternalLoupeEnabled(next);
+      onChangeSimPrefs?.({ loupeEnabled: next });
+    },
+    [loupeEnabled, onChangeSimPrefs]
+  );
+
+  const horizontalFitActionRef = useRef<() => void>(() => {});
+  const zoomStepActionRef = useRef<(dir: 1 | -1) => void>(() => {});
+
+  // Keyboard shortcuts: [ toggles sidebar, T toggles Taar drawer, L toggles 4x Loupe, H fits horizontally, +/- zooms, Escape closes drawer/loupe
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -166,9 +190,15 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.isContentEditable);
-      if (e.key === 'Escape' && isTaarExpanded) {
-        setIsTaarExpanded(false);
-        return;
+      if (e.key === 'Escape') {
+        if (isTaarExpanded) {
+          setIsTaarExpanded(false);
+          return;
+        }
+        if (loupeEnabled) {
+          setLoupeEnabled(false);
+          return;
+        }
       }
       if (isEditingText || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === '[') {
@@ -177,11 +207,23 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       } else if (e.key === 't' || e.key === 'T') {
         e.preventDefault();
         setIsTaarExpanded((v) => !v);
+      } else if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        setLoupeEnabled((v) => !v);
+      } else if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        horizontalFitActionRef.current();
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        zoomStepActionRef.current(1);
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        zoomStepActionRef.current(-1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isTaarExpanded, toggleSidebarCollapsed]);
+  }, [isTaarExpanded, loupeEnabled, setLoupeEnabled, toggleSidebarCollapsed]);
 
   // Manual Quick Threading Pattern Inputs (synced with shared in-memory simPrefs)
   const [manualInCount, setManualInCountState] = useState<number>(simPrefs?.manualInCount ?? 3);
@@ -267,9 +309,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       );
       const delta = newDist - touchDistRef.current;
       if (Math.abs(delta) > 8) {
-        const zoomFactor = delta > 0 ? 0.04 : -0.04;
+        const zoomFactor = delta > 0 ? 0.08 : -0.08;
         setIsAutoZoom(false);
-        setZoom((prev) => Math.max(0.25, Math.min(2.5, prev + zoomFactor)));
+        setZoom((prev) => Math.max(0.25, Math.min(8.0, prev + zoomFactor)));
         touchDistRef.current = newDist;
       }
     }
@@ -332,9 +374,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   const [showBarGaps] = useState<boolean>(true);
   const [showEmptyLoopInfo] = useState<boolean>(true);
 
-  // Horizontal & Vertical Pattern Repeat (shared across all screens via simPrefs)
-  const [internalRepeatX, setInternalRepeatX] = useState<number>(simPrefs?.repeatX ?? 2);
-  const [internalRepeatY, setInternalRepeatY] = useState<number>(simPrefs?.repeatY ?? 2);
+  // Horizontal & Vertical Pattern Repeat (default 1x 1x; user edits persist via simPrefs)
+  const [internalRepeatX, setInternalRepeatX] = useState<number>(simPrefs?.repeatX ?? 1);
+  const [internalRepeatY, setInternalRepeatY] = useState<number>(simPrefs?.repeatY ?? 1);
   const repeatX = simPrefs?.repeatX ?? internalRepeatX;
   const repeatY = simPrefs?.repeatY ?? internalRepeatY;
   const setRepeatX = (v: number) => {
@@ -360,7 +402,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   const zoom = simPrefs?.zoom ?? internalZoom;
   const setZoom = (updater: number | ((prev: number) => number)) => {
     const next = typeof updater === 'function' ? updater(zoom) : updater;
-    const clamped = Math.round(Math.max(0.2, Math.min(2.5, next)) * 100) / 100;
+    const clamped = Math.round(Math.max(0.2, Math.min(8.0, next)) * 100) / 100;
     setInternalZoom(clamped);
     onChangeSimPrefs?.({ zoom: clamped });
   };
@@ -574,38 +616,109 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
   const canvasHeight = Math.max(520, startY + totalCourses * coursePitch + 28);
 
-  // Fit vertically to screen height
+  // Fit full fabric vertically & horizontally into viewport
   const calculateSimFitZoom = useCallback(() => {
-    if (!isAutoZoom) return;
     const container = fabricContainerRef.current || techContainerRef.current;
     const isFs = isFullscreen || externalFs || !!document.fullscreenElement;
+    const availWidth =
+      container && container.clientWidth > 0 ? container.clientWidth - 20 : containerWidth;
     const availHeight = isFs
-      ? window.innerHeight - 80
+      ? window.innerHeight - 96
       : container && container.clientHeight > 0
-      ? container.clientHeight - 16
+      ? container.clientHeight - 28
       : 640;
 
-    if (availHeight > 0 && canvasHeight > 0) {
-      const fit = availHeight / canvasHeight;
-      const clamped = Math.max(0.2, Math.min(1.5, Math.floor(fit * 100) / 100));
+    if (availHeight > 0 && canvasHeight > 0 && availWidth > 0 && fabricCanvasWidth > 0) {
+      const fitH = availHeight / canvasHeight;
+      const fitW = availWidth / fabricCanvasWidth;
+      const fit = Math.min(fitH, fitW);
+      const clamped = Math.max(0.2, Math.min(2.0, Math.floor(fit * 100) / 100));
       setZoom(clamped);
+      if (container) {
+        requestAnimationFrame(() => {
+          container.scrollTo({ left: 0, top: 0, behavior: 'auto' });
+        });
+      }
     }
-  }, [isAutoZoom, canvasHeight, isFullscreen, externalFs]);
+  }, [canvasHeight, fabricCanvasWidth, containerWidth, isFullscreen, externalFs]);
+
+  // Fit fabric cleanly edge-to-edge horizontally (default on first launch & Yatay Sığdır button)
+  const applyHorizontalFit2D = useCallback(
+    (persistAutoFlag = true) => {
+      const container = fabricContainerRef.current || techContainerRef.current;
+      const availWidth =
+        container && container.clientWidth > 0 ? container.clientWidth - 16 : containerWidth;
+      if (availWidth > 0 && fabricCanvasWidth > 0) {
+        const fitW = availWidth / fabricCanvasWidth;
+        const clamped = Math.max(0.2, Math.min(2.5, Math.floor(fitW * 100) / 100));
+        setInternalZoom(clamped);
+        if (persistAutoFlag) {
+          setInternalIsAutoZoom(true);
+          onChangeSimPrefs?.({ zoom: clamped, isAutoZoom: true });
+        } else {
+          onChangeSimPrefs?.({ zoom: clamped });
+        }
+        if (container) {
+          requestAnimationFrame(() => {
+            container.scrollTo({ left: 0, top: 0, behavior: 'auto' });
+          });
+        }
+      }
+    },
+    [fabricCanvasWidth, containerWidth, onChangeSimPrefs]
+  );
+
+  horizontalFitActionRef.current = () => {
+    if (onCustomFitHorizontal) {
+      onCustomFitHorizontal();
+    } else {
+      applyHorizontalFit2D(true);
+    }
+  };
+
+  zoomStepActionRef.current = (dir: 1 | -1) => {
+    if (dir > 0 && onCustomZoomIn) {
+      onCustomZoomIn();
+      return;
+    }
+    if (dir < 0 && onCustomZoomOut) {
+      onCustomZoomOut();
+      return;
+    }
+    if (!hasCustomViewport) {
+      setIsAutoZoom(false);
+      setZoom((prev) => {
+        const step = prev >= 2 ? 0.35 : 0.15;
+        const next =
+          dir > 0
+            ? Math.min(8.0, Math.round((prev + step) * 100) / 100)
+            : Math.max(0.25, Math.round((prev - step) * 100) / 100);
+        return next;
+      });
+    }
+  };
+
+  // Auto horizontal fit ONLY when isAutoZoom is true; preserve user's custom zoom whenever isAutoZoom is false
+  const prev2DFitKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (hasCustomViewport || !isAutoZoom) return;
+    const nextKey = `${pattern.id}_${needleCols}_${repeatX}_${repeatY}_${Math.round(containerWidth)}`;
+    if (prev2DFitKeyRef.current !== nextKey) {
+      prev2DFitKeyRef.current = nextKey;
+      applyHorizontalFit2D(false);
+    }
+  }, [hasCustomViewport, isAutoZoom, pattern.id, needleCols, repeatX, repeatY, containerWidth, applyHorizontalFit2D]);
 
   useEffect(() => {
-    calculateSimFitZoom();
-  }, [calculateSimFitZoom, needleCols, repeatX, repeatY, displayMode, isFullscreen, externalFs]);
-
-  useEffect(() => {
-    if (!isAutoZoom) return;
-    const handleResize = () => calculateSimFitZoom();
+    if (hasCustomViewport || !isAutoZoom) return;
+    const handleResize = () => applyHorizontalFit2D(false);
     window.addEventListener('resize', handleResize);
     window.addEventListener('fullscreenchange', handleResize);
     return () => {
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('fullscreenchange', handleResize);
     };
-  }, [isAutoZoom, calculateSimFitZoom]);
+  }, [hasCustomViewport, isAutoZoom, applyHorizontalFit2D]);
 
   // Simulation settings live purely in shared in-memory state (NO localStorage auto-save!)
 
@@ -1282,16 +1395,27 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
     const canvas = fabricCanvasRef.current;
     if (!canvas) return;
+    const rawDpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const maxDim = Math.max(1, fabricCanvasWidth, canvasHeight);
+    const canvasScale = Math.min(rawDpr, 8192 / maxDim);
+    const targetW = Math.max(1, Math.round(fabricCanvasWidth * canvasScale));
+    const targetH = Math.max(1, Math.round(canvasHeight * canvasScale));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(canvasScale, 0, 0, canvasScale, 0, 0);
+    ctx.clearRect(0, 0, fabricCanvasWidth, canvasHeight);
 
     const gbMap = overrideGuideBars || guideBarsState || pattern.guideBars;
     const { isLight } = drawCanvasBackdrop({
       ctx,
-      width: canvas.width,
-      height: canvas.height,
+      width: fabricCanvasWidth,
+      height: canvasHeight,
       style: backdropStyle,
       stepInterval,
       originX: padX,
@@ -1312,8 +1436,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       ctx.textAlign = 'center';
       ctx.fillText(
         'Lütfen en az bir aktif tarak görünürlüğünü açın.',
-        canvas.width / 2,
-        canvas.height / 2
+        fabricCanvasWidth / 2,
+        canvasHeight / 2
       );
       return;
     }
@@ -1485,29 +1609,61 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.strokeStyle =
-          visualStyle === 'loop_topology' && !closedLoop ? '#7dd3fc' : gb.color;
-        ctx.lineWidth = Math.max(1.0, yarnRadius * 1.25);
-        ctx.globalAlpha =
+        const crownLw = Math.max(1.05, yarnRadius * 1.32);
+        const crownAlpha =
           (visualStyle === 'inlay_focus'
             ? 0.25 * barOpacity
             : visualStyle === 'technical_centerline'
             ? 0.35 * barOpacity
             : barOpacity) * alphaScale;
         ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.moveTo(lx0, baseLy);
-        ctx.lineTo(cx - hw * 0.78, midLy);
-        ctx.lineTo(cx - hw * 0.32, topLy);
-        ctx.lineTo(cx + hw * 0.32, topLy);
-        ctx.lineTo(cx + hw * 0.78, midLy);
-        ctx.lineTo(rx0, baseLy);
+
+        const traceCrownPath = (ox = 0, oy = 0) => {
+          ctx.beginPath();
+          ctx.moveTo(lx0 + ox, baseLy + oy);
+          ctx.lineTo(cx - hw * 0.78 + ox, midLy + oy);
+          ctx.lineTo(cx - hw * 0.32 + ox, topLy + oy);
+          ctx.lineTo(cx + hw * 0.32 + ox, topLy + oy);
+          ctx.lineTo(cx + hw * 0.78 + ox, midLy + oy);
+          ctx.lineTo(rx0 + ox, baseLy + oy);
+        };
+
+        // AO drop shadow + crisp dark contour outline separating overlap crown from underlap legs
+        if (visualStyle === 'realistic_twist' || visualStyle === 'loop_topology') {
+          ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.26)' : 'rgba(2, 5, 11, 0.56)';
+          ctx.lineWidth = crownLw + 1.6;
+          ctx.globalAlpha = crownAlpha;
+          traceCrownPath(1.1, 1.35);
+          ctx.stroke();
+
+          ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.55)' : 'rgba(4, 7, 14, 0.78)';
+          ctx.lineWidth = crownLw + 1.2;
+          ctx.globalAlpha = crownAlpha;
+          traceCrownPath(0, 0);
+          ctx.stroke();
+        }
+
+        ctx.strokeStyle =
+          visualStyle === 'loop_topology' && !closedLoop ? '#7dd3fc' : gb.color;
+        ctx.lineWidth = crownLw;
+        ctx.globalAlpha = crownAlpha;
+        traceCrownPath(0, 0);
         ctx.stroke();
+
+        // Subtle crossed-neck AO bridge dot for closed loops
+        if (closedLoop && (visualStyle === 'realistic_twist' || visualStyle === 'loop_topology')) {
+          ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.35)' : 'rgba(2, 6, 14, 0.58)';
+          ctx.globalAlpha = crownAlpha;
+          ctx.beginPath();
+          ctx.arc(cx, cy + lh * 0.14, Math.max(1.1, crownLw * 0.42), 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         if (visualStyle === 'technical_centerline') {
           ctx.strokeStyle = '#f8fafc';
           ctx.lineWidth = 0.9;
           ctx.globalAlpha = 0.9;
+          traceCrownPath(0, 0);
           ctx.stroke();
         }
         ctx.restore();
@@ -1591,19 +1747,27 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                 }
               }
 
-              // Tactile drop shadow in realistic & topology modes
+              // Ambient occlusion drop shadow + crisp dark contour outline separating overlap/underlap legs
               if (
                 (visualStyle === 'realistic_twist' || visualStyle === 'loop_topology') &&
-                !isSkipped &&
-                !isLight
+                !isSkipped
               ) {
                 ctx.save();
-                ctx.strokeStyle = 'rgba(4, 7, 14, 0.48)';
-                ctx.lineWidth = lw * 1.15;
+                ctx.setLineDash([]);
+                ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.22)' : 'rgba(3, 6, 13, 0.52)';
+                ctx.lineWidth = lw + 1.5;
                 ctx.globalAlpha = barOpacity;
                 ctx.beginPath();
                 ctx.moveTo(prevX + 1.2, prevY + 1.4);
                 ctx.lineTo(endX + 1.2, endY + 1.4);
+                ctx.stroke();
+
+                ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.48)' : 'rgba(5, 8, 16, 0.72)';
+                ctx.lineWidth = lw + 1.15;
+                ctx.globalAlpha = barOpacity;
+                ctx.beginPath();
+                ctx.moveTo(prevX, prevY);
+                ctx.lineTo(endX, endY);
                 ctx.stroke();
                 ctx.restore();
               }
@@ -1653,7 +1817,11 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
             if (y > clipMaxY) return;
 
-            if (!isSkipped && needlePitch >= 10 && visualStyle !== 'xray_wireframe') {
+            if (
+              !isSkipped &&
+              (needlePitch * Math.max(1, zoom) >= 8 || needlePitch >= 5.5) &&
+              visualStyle !== 'xray_wireframe'
+            ) {
               if (topo.hasFrontOverlap) {
                 const fPx = padX + (g + topo.frontCenterStep) * needlePitch;
                 const fPy = topo.hasBackOverlap ? y - coursePitch * 0.1 : y;
@@ -1806,14 +1974,20 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   ) => {
     const overlay = fabricOverlayCanvasRef.current;
     if (!overlay) return;
-    if (overlay.width !== fabricCanvasWidth || overlay.height !== canvasHeight) {
-      overlay.width = fabricCanvasWidth;
-      overlay.height = canvasHeight;
+    const rawDpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const maxDim = Math.max(1, fabricCanvasWidth, canvasHeight);
+    const overlayScale = Math.min(rawDpr, 8192 / maxDim);
+    const targetW = Math.max(1, Math.round(fabricCanvasWidth * overlayScale));
+    const targetH = Math.max(1, Math.round(canvasHeight * overlayScale));
+    if (overlay.width !== targetW || overlay.height !== targetH) {
+      overlay.width = targetW;
+      overlay.height = targetH;
     }
     const ctx = overlay.getContext('2d');
     if (!ctx) return;
 
-    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    ctx.setTransform(overlayScale, 0, 0, overlayScale, 0, 0);
+    ctx.clearRect(0, 0, fabricCanvasWidth, canvasHeight);
     if (activeAndVisibleBars.length === 0) return;
 
     const isLight = isActiveThemeLight();
@@ -1943,10 +2117,15 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         yarnThicknessScale: Math.max(0.2, Math.min(2.0, simPrefs?.yarnThicknessScale ?? 0.55)),
         stitchVisualStyle: visualStyle,
         activeCourseProgress: effectiveCourseProgress,
+        displayZoom: zoom,
       });
 
       if (result.rendered) {
         drawFabricTechnicalOverlay(gbMap, activeAndVisibleBars);
+        // Keep HiDPI Canvas2D synced when the 4x ProCAD Loupe is active so WebGPU swapchain clearing never blanks the lens
+        if (loupeEnabled) {
+          drawFabricSimulationCanvas2D(overrideGuideBars);
+        }
         setWebgpuDrawInfo({
           active: true,
           drawMs: result.drawMs,
@@ -2009,6 +2188,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     visualStyle,
     simPrefs?.yarnThicknessScale,
     zoom,
+    loupeEnabled,
   ]);
 
   // Fast 60 FPS course-playback redraw path without extra debounce timers
@@ -2826,31 +3006,16 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       {/* Default-Open Sections: Simülasyon + FPS, Taraklar, Desen Ölçeği & İplik */}
       {leftSidebarTop}
 
-      {/* Unified Collapsible Gelişmiş Ayarlar Accordion (collapsed by default) */}
-      <div className="p-2.5 space-y-2 text-xs">
-        <button
-          type="button"
-          onClick={() => setShowAdvancedTools((prev) => !prev)}
-          aria-expanded={showAdvancedTools}
-          className={`w-full px-2.5 py-2 rounded-lg border text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
-            showAdvancedTools
-              ? 'bg-[#3D5A80]/30 border-[#98C1D9]/60 text-[#E0FBFC]'
-              : 'bg-[#151B26] border-[#324056] text-[#F1F5F9] hover:bg-[#293241]'
-          }`}
-        >
-          <span className="flex items-center gap-1.5">
+      {/* Always-Open Gelişmiş Ayarlar Section */}
+      <div className="p-2.5 space-y-3 text-xs">
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#98C1D9]">
             <SlidersHorizontal className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
             <span>Gelişmiş Ayarlar</span>
           </span>
-          {showAdvancedTools ? (
-            <ChevronUp className="w-3.5 h-3.5 text-[#98C1D9]" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-[#A7B7CC]" />
-          )}
-        </button>
+        </div>
 
-        {showAdvancedTools && (
-          <div className="pt-2 space-y-3 border-t border-[#253042]">
+        <div className="space-y-3">
             {/* Mode-Specific Viewport Controls (Vektör 2D / 3D Kumaş / 3D Tarak) */}
             {leftSidebarAdvancedTop}
 
@@ -3079,81 +3244,99 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                 </select>
               </div>
 
-              {/* Direct Inline Soft Yarn Swatches & Palettes */}
-              <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] space-y-2">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] font-semibold text-[#A7B7CC]">
-                    İp Renkleri ({editingGbId})
+              {/* Collapsible İp Renkleri Button & Swatches */}
+              <div className="bg-[#151B26] rounded-lg border border-[#324056] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowColorPicker((v) => !v)}
+                  aria-expanded={showColorPicker}
+                  className={`w-full px-2.5 py-2 flex items-center justify-between gap-1.5 text-[11px] font-semibold cursor-pointer transition-colors ${
+                    showColorPicker
+                      ? 'bg-[#3D5A80]/25 text-[#E0FBFC]'
+                      : 'text-[#F1F5F9] hover:bg-[#293241]'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className="w-3 h-3 rounded-full border border-white/30 shrink-0"
+                      style={{ backgroundColor: currentGb?.color || '#6E9AC8' }}
+                    />
+                    <span>İp Renkleri ({editingGbId})</span>
                   </span>
-                  <span
-                    className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0"
-                    style={{ backgroundColor: currentGb?.color || '#6E9AC8' }}
-                  />
-                </div>
+                  {showColorPicker ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-[#98C1D9]" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-[#A7B7CC]" />
+                  )}
+                </button>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {SOFT_YARN_SWATCHES.map((sw) => {
-                    const isActive = currentGb?.color?.toLowerCase() === sw.hex.toLowerCase();
-                    return (
-                      <button
-                        key={sw.hex}
-                        type="button"
-                        onClick={() => {
-                          const updatedGb: GuideBarConfig = { ...currentGb, color: sw.hex };
-                          const nextMap = { ...currentGuideBars, [editingGbId]: updatedGb };
-                          setGuideBarsState(nextMap);
-                          onChangeGuideBar(editingGbId, updatedGb);
-                          scheduleRedraw(nextMap);
-                        }}
-                        title={`${editingGbId}: ${sw.name}`}
-                        className={`w-5 h-5 rounded-full border border-[#10151F] cursor-pointer transition-transform ${
-                          isActive ? 'ring-2 ring-[#E0FBFC] scale-110' : 'opacity-85 hover:opacity-100 hover:scale-110'
-                        }`}
-                        style={{ backgroundColor: sw.hex }}
-                      />
-                    );
-                  })}
-                </div>
+                {showColorPicker && (
+                  <div className="p-2.5 pt-2 border-t border-[#253042] space-y-2 wk-animate-fade">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {SOFT_YARN_SWATCHES.map((sw) => {
+                        const isActive = currentGb?.color?.toLowerCase() === sw.hex.toLowerCase();
+                        return (
+                          <button
+                            key={sw.hex}
+                            type="button"
+                            onClick={() => {
+                              const updatedGb: GuideBarConfig = { ...currentGb, color: sw.hex };
+                              const nextMap = { ...currentGuideBars, [editingGbId]: updatedGb };
+                              setGuideBarsState(nextMap);
+                              onChangeGuideBar(editingGbId, updatedGb);
+                              scheduleRedraw(nextMap);
+                            }}
+                            title={`${editingGbId}: ${sw.name}`}
+                            className={`w-5 h-5 rounded-full border border-[#10151F] cursor-pointer transition-transform ${
+                              isActive ? 'ring-2 ring-[#E0FBFC] scale-110' : 'opacity-85 hover:opacity-100 hover:scale-110'
+                            }`}
+                            style={{ backgroundColor: sw.hex }}
+                          />
+                        );
+                      })}
+                    </div>
 
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-medium text-[#A7B7CC] block">
-                    Önerilen İplik Paletleri
-                  </span>
-                  <div className="flex flex-wrap gap-1">
-                    {SOFT_YARN_PALETTES.map((pal) => (
-                      <button
-                        key={pal.id}
-                        type="button"
-                        onClick={() => {
-                          const nextMap = { ...currentGuideBars };
-                          ALL_GB_IDS.forEach((gbId) => {
-                            if (!nextMap[gbId]) return;
-                            const updated = { ...nextMap[gbId], color: pal.colors[gbId] };
-                            nextMap[gbId] = updated;
-                            onChangeGuideBar(gbId, updated);
-                          });
-                          setGuideBarsState(nextMap);
-                          scheduleRedraw(nextMap);
-                          setCopyFeedback(`"${pal.name}" ip renk paleti uygulandı.`);
-                          setTimeout(() => setCopyFeedback(null), 2000);
-                        }}
-                        title={pal.description}
-                        className="px-2 py-1 bg-[#10151F] hover:bg-[#293241] border border-[#324056] hover:border-[#98C1D9]/60 rounded text-[11px] font-medium text-[#F1F5F9] flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <span className="inline-flex items-center -space-x-1">
-                          {(['GB1', 'GB2', 'GB3', 'GB4'] as GuideBarId[]).map((gId) => (
-                            <span
-                              key={gId}
-                              className="w-2 h-2 rounded-full border border-[#10151F]"
-                              style={{ backgroundColor: pal.colors[gId] }}
-                            />
-                          ))}
-                        </span>
-                        <span>{pal.name}</span>
-                      </button>
-                    ))}
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-medium text-[#A7B7CC] block">
+                        Önerilen İplik Paletleri
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {SOFT_YARN_PALETTES.map((pal) => (
+                          <button
+                            key={pal.id}
+                            type="button"
+                            onClick={() => {
+                              const nextMap = { ...currentGuideBars };
+                              ALL_GB_IDS.forEach((gbId) => {
+                                if (!nextMap[gbId]) return;
+                                const updated = { ...nextMap[gbId], color: pal.colors[gbId] };
+                                nextMap[gbId] = updated;
+                                onChangeGuideBar(gbId, updated);
+                              });
+                              setGuideBarsState(nextMap);
+                              scheduleRedraw(nextMap);
+                              setCopyFeedback(`"${pal.name}" ip renk paleti uygulandı.`);
+                              setTimeout(() => setCopyFeedback(null), 2000);
+                            }}
+                            title={pal.description}
+                            className="px-2 py-1 bg-[#10151F] hover:bg-[#293241] border border-[#324056] hover:border-[#98C1D9]/60 rounded text-[11px] font-medium text-[#F1F5F9] flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <span className="inline-flex items-center -space-x-1">
+                              {(['GB1', 'GB2', 'GB3', 'GB4'] as GuideBarId[]).map((gId) => (
+                                <span
+                                  key={gId}
+                                  className="w-2 h-2 rounded-full border border-[#10151F]"
+                                  style={{ backgroundColor: pal.colors[gId] }}
+                                />
+                              ))}
+                            </span>
+                            <span>{pal.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             </div>
 
@@ -3193,7 +3376,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                     onClick={() => {
                       setIsAutoZoom(false);
                       setZoom((prev) => {
-                        const next = Math.min(2.5, Math.round((prev + 0.15) * 100) / 100);
+                        const next = Math.min(8.0, Math.round((prev + 0.2) * 100) / 100);
                         onChangeSimPrefs?.({ zoom: next });
                         return next;
                       });
@@ -3205,32 +3388,20 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const container = fabricContainerRef.current || techContainerRef.current;
-                      if (container) {
-                        const availW = container.clientWidth - 12;
-                        if (availW > 0 && fabricCanvasWidth > 0) {
-                          const fitW = Math.max(0.2, Math.min(1.8, availW / fabricCanvasWidth));
-                          const next = Math.floor(fitW * 100) / 100;
-                          setIsAutoZoom(false);
-                          setZoom(next);
-                          onChangeSimPrefs?.({ zoom: next });
-                        }
-                      }
-                    }}
+                    onClick={() => applyHorizontalFit2D(true)}
                     className="p-1.5 rounded bg-[#293241] text-[#E0FBFC] hover:bg-[#323E52] border border-[#324056] transition-colors cursor-pointer"
-                    title="Yatay Sığdır"
+                    title="Yatay Tam Sığdır (H)"
                   >
                     <MoveHorizontal className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      setIsAutoZoom(true);
+                      setIsAutoZoom(false);
                       setTimeout(() => calculateSimFitZoom(), 20);
                     }}
                     className="p-1.5 rounded bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] transition-colors cursor-pointer"
-                    title="Dikey Sığdır"
+                    title="Ekrana Tam Sığdır"
                   >
                     <MoveVertical className="w-3.5 h-3.5" />
                   </button>
@@ -3347,7 +3518,6 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
               </div>
             </div>
           </div>
-        )}
       </div>
     </div>
   );
@@ -3411,7 +3581,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         )}
 
         {/* RIGHT FULL-BLEED SIMULATION VIEWPORT + FLOATING OVERLAYS */}
-        <div className="flex-1 min-w-0 w-full relative">
+        <div ref={viewportHostRef} className="flex-1 min-w-0 w-full relative">
           {/* 1. Floating Top-Left Bar: Sidebar Toggle + Collapsed Taar Chip */}
           <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 bg-[#1D2432]/92 backdrop-blur-xs border border-[#324056] rounded-lg px-2 py-1 shadow-lg max-w-[calc(100%-24px)]">
             <button
@@ -3595,11 +3765,50 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
             </div>
           )}
 
-          {/* 3. Floating Top-Right Bar: Active Mode + Zoom & Sığdır */}
-          <div className="hidden sm:flex absolute top-3 right-3 z-20 items-center gap-1 bg-[#1D2432]/92 backdrop-blur-xs border border-[#324056] rounded-lg px-2 py-1 shadow-lg text-xs">
-            <span className="px-1.5 font-semibold text-[#98C1D9]">
+          {/* 3. Floating Top-Right Bar: 4x Büyüteç + Yatay Tam Sığdır + Zoom */}
+          <div className="hidden sm:flex absolute top-3 right-3 z-20 items-center gap-1 bg-[#1D2432]/94 border border-[#324056] rounded-lg px-2 py-1 shadow-lg text-xs">
+            <span className="px-1 font-semibold text-[#98C1D9]">
               {activeModeLabel || 'Kumaş 2D'}
             </span>
+            <span className="text-[#4F617B]">·</span>
+
+            {/* Interactive 4x ProCAD Optical Loupe Toggle */}
+            <button
+              type="button"
+              onClick={() => setLoupeEnabled((v) => !v)}
+              aria-pressed={loupeEnabled}
+              title="4x ProCAD İlmek Büyütecini Aç / Kapat (L)"
+              className={`h-6 px-2 rounded font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap border ${
+                loupeEnabled
+                  ? 'bg-[#0369a1] border-[#38bdf8] text-[#E0FBFC]'
+                  : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
+              }`}
+            >
+              <Search className="w-3 h-3 shrink-0" />
+              <span>{loupeEnabled ? '4x Büyüteç' : 'Büyüteç'}</span>
+            </button>
+
+            {/* Horizontal Fit Button right next to Loupe */}
+            <button
+              type="button"
+              onClick={() => {
+                if (onCustomFitHorizontal) {
+                  onCustomFitHorizontal();
+                } else {
+                  applyHorizontalFit2D(true);
+                }
+              }}
+              title="Kumaşı yatay olarak ekrana tam sığdır (H)"
+              className={`h-6 px-2 rounded font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap border ${
+                isAutoZoom && !hasCustomViewport
+                  ? 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC]'
+                  : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
+              }`}
+            >
+              <MoveHorizontal className="w-3 h-3 shrink-0" />
+              <span>Yatay Sığdır</span>
+            </button>
+
             {(!hasCustomViewport || onCustomZoomIn || onCustomZoomOut) && (
               <>
                 <span className="text-[#4F617B]">·</span>
@@ -3611,7 +3820,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                     } else {
                       setIsAutoZoom(false);
                       setZoom((prev) => {
-                        const next = Math.max(0.25, Math.round((prev - 0.15) * 100) / 100);
+                        const step = prev > 2 ? 0.35 : 0.15;
+                        const next = Math.max(0.25, Math.round((prev - step) * 100) / 100);
                         onChangeSimPrefs?.({ zoom: next });
                         return next;
                       });
@@ -3633,7 +3843,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                     } else {
                       setIsAutoZoom(false);
                       setZoom((prev) => {
-                        const next = Math.min(2.5, Math.round((prev + 0.15) * 100) / 100);
+                        const step = prev >= 2 ? 0.35 : 0.15;
+                        const next = Math.min(8.0, Math.round((prev + step) * 100) / 100);
                         onChangeSimPrefs?.({ zoom: next });
                         return next;
                       });
@@ -3646,22 +3857,6 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                 </button>
               </>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                if (onCustomFitView) {
-                  onCustomFitView();
-                } else {
-                  setIsAutoZoom(true);
-                  setTimeout(() => calculateSimFitZoom(), 20);
-                }
-              }}
-              title="Görünümü Sığdır"
-              className="h-6 px-2 rounded bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] font-semibold inline-flex items-center gap-1 cursor-pointer ml-0.5"
-            >
-              <Maximize2 className="w-3 h-3" />
-              <span>Sığdır</span>
-            </button>
           </div>
 
           {/* 4. Simulation Canvas / 3D Viewport */}
@@ -3678,8 +3873,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                   if (e.ctrlKey || e.metaKey || e.altKey) {
                     e.preventDefault();
                     setIsAutoZoom(false);
-                    const delta = e.deltaY < 0 ? 0.08 : -0.08;
-                    setZoom((prev) => Math.max(0.2, Math.min(2.5, Math.round((prev + delta) * 100) / 100)));
+                    const delta = e.deltaY < 0 ? 0.12 : -0.12;
+                    setZoom((prev) => Math.max(0.2, Math.min(8.0, Math.round((prev + delta) * 100) / 100)));
                   }
                 }}
                 className={`px-1 pt-12 pb-16 overflow-auto bg-transparent flex justify-center touch-pan-x touch-pan-y ${
@@ -3707,8 +3902,10 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                   >
                     <canvas
                       ref={fabricCanvasRef}
-                      width={fabricCanvasWidth}
-                      height={canvasHeight}
+                      style={{
+                        width: `${fabricCanvasWidth}px`,
+                        height: `${canvasHeight}px`,
+                      }}
                       className={`bg-transparent block ${
                         webgpuDrawInfo.active ? 'opacity-0 pointer-events-none' : 'opacity-100'
                       }`}
@@ -3727,8 +3924,10 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                         />
                         <canvas
                           ref={fabricOverlayCanvasRef}
-                          width={fabricCanvasWidth}
-                          height={canvasHeight}
+                          style={{
+                            width: `${fabricCanvasWidth}px`,
+                            height: `${canvasHeight}px`,
+                          }}
                           className={`absolute inset-0 pointer-events-none block ${
                             webgpuDrawInfo.active ? 'opacity-100' : 'opacity-0'
                           }`}
@@ -3740,6 +3939,58 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
               </div>
             </div>
           )}
+
+          {/* 4.5 Interactive 4x ProCAD Optical Loupe (Works across all 4 simulation modes) */}
+          <ProCadLoupeOverlay
+            enabled={loupeEnabled}
+            containerRef={viewportHostRef}
+            zoomFactor={4}
+            modeLabel={activeModeLabel || 'Kumaş 2D'}
+            onClose={() => setLoupeEnabled(false)}
+            getSourceCanvases={() => {
+              if (hasCustomViewport) {
+                const c = customViewportCanvasGetterRef?.current?.();
+                return c ? [c] : [];
+              }
+              const list: HTMLCanvasElement[] = [];
+              if (fabricCanvasRef.current && fabricCanvasRef.current.width > 0) {
+                list.push(fabricCanvasRef.current);
+              } else {
+                if (webgpuCanvasRef.current) list.push(webgpuCanvasRef.current);
+                if (fabricOverlayCanvasRef.current) list.push(fabricOverlayCanvasRef.current);
+              }
+              return list;
+            }}
+            coordResolver={
+              hasCustomViewport
+                ? undefined
+                : (clientX, clientY) => {
+                    const targetCanvas =
+                      (webgpuDrawInfo.active ? webgpuCanvasRef.current : fabricCanvasRef.current) ||
+                      fabricCanvasRef.current;
+                    if (!targetCanvas) return null;
+                    const rect = targetCanvas.getBoundingClientRect();
+                    if (
+                      rect.width <= 0 ||
+                      rect.height <= 0 ||
+                      clientX < rect.left ||
+                      clientX > rect.right ||
+                      clientY < rect.top ||
+                      clientY > rect.bottom
+                    ) {
+                      return null;
+                    }
+                    const cssX = ((clientX - rect.left) / rect.width) * fabricCanvasWidth;
+                    const cssY = ((clientY - rect.top) / rect.height) * canvasHeight;
+                    const nIdx = Math.round((cssX - padX) / Math.max(1, needlePitch)) + 1;
+                    const cIdx = Math.floor((cssY - startY) / Math.max(1, coursePitch)) + 1;
+                    if (nIdx < 1 || nIdx > totalNeedles || cIdx < 1 || cIdx > totalCourses) {
+                      return null;
+                    }
+                    return `İ${nIdx} · K${cIdx}`;
+                  }
+            }
+          />
 
           {/* 5. Floating Bottom-Center Course Playback Bar */}
           {canvasBottomOverlay && (

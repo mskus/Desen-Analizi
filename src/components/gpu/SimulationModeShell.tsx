@@ -112,11 +112,6 @@ const STITCH_STYLE_OPTIONS: {
     title: 'Teknik İlmek & Merkez Çizgisi: %35 saydam iplik gövdesi içinde parlak eksen çizgisi',
   },
   {
-    id: 'inlay_focus',
-    label: 'Atlama Odak',
-    title: 'Atlama / Yatırma Vurgusu: Zemin ilmekler %25 saydam, atlama/yatırma iplikleri tam vurgulu',
-  },
-  {
     id: 'xray_wireframe',
     label: 'İskelet',
     title: 'İskelet / Topoloji: Temiz tel kafes ve ilmek düğüm noktaları',
@@ -186,7 +181,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
   const engineMode: SimulationEngineMode = simPrefs.engineMode || 'standard_2d';
   const visibleBars = simPrefs.visibleBars;
   const repeatX = Math.max(1, Math.min(4, simPrefs.repeatX || 1));
-  const repeatY = Math.max(1, Math.min(4, simPrefs.repeatY || 2));
+  const repeatY = Math.max(1, Math.min(4, simPrefs.repeatY || 1));
   const playbackSpeed = simPrefs.playbackSpeed || 1;
   const yarnThicknessScale = Math.max(
     0.2,
@@ -561,7 +556,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
     });
   };
   const fabric3dPreset = simPrefs.fabric3dCameraPreset ?? 'front';
-  const fabric3dZDepth = simPrefs.fabric3dZDepth ?? 1.2;
+  const fabric3dZDepth = simPrefs.fabric3dZDepth ?? 1.35;
   const fabric3dLightAngle = simPrefs.fabric3dLightAngle ?? 42;
   const fabric3dAutoRotate = simPrefs.fabric3dAutoRotate ?? false;
   const fabric3dLightBackdrop = simPrefs.fabric3dLightBackdrop ?? false;
@@ -607,9 +602,8 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
           </span>
         </div>
         <div className="grid grid-cols-2 gap-1">
-          {STITCH_STYLE_OPTIONS.map((opt, idx) => {
+          {STITCH_STYLE_OPTIONS.map((opt) => {
             const isActive = stitchVisualStyle === opt.id;
-            const spanFull = idx === 4 ? 'col-span-2' : '';
             return (
               <button
                 key={opt.id}
@@ -617,7 +611,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
                 onClick={() => handleSelectStitchVisualStyle(opt.id)}
                 title={opt.title}
                 aria-pressed={isActive}
-                className={`${spanFull} h-6.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer text-left flex items-center justify-between ${
+                className={`h-6.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer text-left flex items-center justify-between ${
                   isActive
                     ? 'bg-[#3D5A80] border-[#98C1D9] text-[#E0FBFC]'
                     : 'bg-[#1E2430] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
@@ -1204,19 +1198,26 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
       ? '3D Tarak'
       : 'Kumaş 2D';
 
+  const handleCustomFitHorizontal = () => {
+    onChangeSimPrefs({ viewFocusMode: 'full', isAutoZoom: true });
+    if (engineMode === 'gpu_2d') {
+      gpu2dActionsRef.current?.fitHorizontal();
+    } else if (engineMode === 'fabric_3d') {
+      fabric3dActionsRef.current?.fitHorizontal();
+    } else if (engineMode === 'kinematics_3d') {
+      kinematics3dActionsRef.current?.fitHorizontal();
+    }
+  };
+
   const customZoomLabel = engineMode === 'gpu_2d' ? `%${gpu2dZoomPercent}` : undefined;
   const onCustomZoomIn =
     engineMode === 'gpu_2d' ? () => gpu2dActionsRef.current?.zoomIn() : undefined;
   const onCustomZoomOut =
     engineMode === 'gpu_2d' ? () => gpu2dActionsRef.current?.zoomOut() : undefined;
   const onCustomFitView =
-    engineMode === 'gpu_2d'
-      ? () => gpu2dActionsRef.current?.fitView()
-      : engineMode === 'fabric_3d'
-      ? () => fabric3dActionsRef.current?.applyPreset('front')
-      : engineMode === 'kinematics_3d'
-      ? () => kinematics3dActionsRef.current?.applyPreset('front')
-      : undefined;
+    engineMode === 'standard_2d' ? undefined : handleCustomFitHorizontal;
+  const onCustomFitHorizontal =
+    engineMode === 'standard_2d' ? undefined : handleCustomFitHorizontal;
 
   return (
     <div className="w-full">
@@ -1250,6 +1251,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
         onCustomZoomIn={onCustomZoomIn}
         onCustomZoomOut={onCustomZoomOut}
         onCustomFitView={onCustomFitView}
+        onCustomFitHorizontal={onCustomFitHorizontal}
         customViewport={customViewport}
         customViewportLabel={customViewportLabel}
         customViewportSuffix={customViewportSuffix}

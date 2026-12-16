@@ -12,6 +12,9 @@ import {
   buildFourStepCourseBundles,
   buildTexMindFabricGeometriesV2,
   computeFitCameraDistance,
+  createTwistedWarpTubeGeometry,
+  createYarnMicroAlbedoTexture,
+  createYarnMicroRoughnessTexture,
   createYarnTwistBumpTexture,
   detectCourseClashes,
   detectGpuCapability,
@@ -27,6 +30,8 @@ import { getActiveCanvasColorHex } from '../../utils/themePalettes';
 export interface Kinematics3DViewerActions {
   applyPreset: (preset: Kinematics3DCameraPreset) => void;
   jumpToCourse: (courseIndex: number) => void;
+  fitHorizontal: () => void;
+  fitFull: () => void;
 }
 
 export interface KinematicsTelemetry {
@@ -175,11 +180,18 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
         cam.position.set(cx + secDist * 0.9, 2.8, secDist * 0.42);
         break;
       }
-      case 'macro':
-        // Close-up right onto the compound needles, sliding tongues, guide eyes & newly formed Omega loops
-        ctrl.target.set(cx, 0.8, 0.15);
-        cam.position.set(cx + 5.5, 2.6, 9.5);
+      case 'macro': {
+        // Close-up framing center 12-16 compound needles, guide eyes, twisted warp yarns & top 8-10 courses
+        const macroW = Math.min(Math.max(6, needleSpan), 14.5);
+        const macroH = 9.5;
+        const macroDist = Math.max(
+          7.2,
+          computeFitCameraDistance(macroW, macroH, cam.fov, cam.aspect, 1.12)
+        );
+        ctrl.target.set(cx, 0.25, 0.15);
+        cam.position.set(cx + macroDist * 0.28, 2.35, macroDist * 0.94);
         break;
+      }
       case 'top':
         ctrl.target.set(cx, 1.2, 0);
         cam.position.set(cx, fullFitDist * 0.95, fullFitDist * 0.28);
@@ -214,7 +226,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     renderer.toneMappingExposure = lightBackdrop ? 1.04 : 1.15;
     renderer.localClippingEnabled = true;
     renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, gpuInfo.isSoftwareRenderer ? 1 : 2)
+      Math.min(window.devicePixelRatio || 1, gpuInfo.isSoftwareRenderer ? 1 : 2.5)
     );
     renderer.setSize(width, height);
     container.innerHTML = '';
@@ -251,7 +263,9 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     controls.maxDistance = maxExtent * 5 + 80;
     controlsRef.current = controls;
 
-    positionCameraForPreset(camPreset, camera, controls);
+    const initialPreset: KinematicsCameraPreset =
+      camPreset === 'macro' ? 'front' : camPreset;
+    positionCameraForPreset(initialPreset, camera, controls);
 
     // Three-point mechanical + textile studio lighting scaled to full machine bed width
     const lightDist = Math.max(24, maxExtent * 0.85);
@@ -387,29 +401,52 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       repeatY: Math.max(2, Math.ceil(totalScrollCourses / bundleCount)),
       visibleBars: { GB1: true, GB2: true, GB3: true, GB4: true, GB5: true, GB6: true },
       thicknessMultiplier: yarnThicknessScale,
-      zDepthMultiplier: 1.12,
-      radialSegments: gpuInfo.isSoftwareRenderer ? 4 : 6,
+      zDepthMultiplier: 1.32,
+      radialSegments: gpuInfo.isSoftwareRenderer ? 6 : 12,
+      highDetailMacro: camPreset === 'macro',
       pitchX: 1.0,
       pitchY: fabricPitchY,
       overrideCourses: totalScrollCourses,
     });
 
-    const bumpTex = createYarnTwistBumpTexture();
-    if (bumpTex) {
-      bumpTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    }
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const bumpTex = createYarnTwistBumpTexture({
+      twistDirection: 'Z',
+      totalCourses: totalScrollCourses,
+    });
+    const roughTex = createYarnMicroRoughnessTexture({
+      twistDirection: 'Z',
+      totalCourses: totalScrollCourses,
+    });
+    const albedoTex = createYarnMicroAlbedoTexture({
+      twistDirection: 'Z',
+      totalCourses: totalScrollCourses,
+    });
+    const warpBumpTex = createYarnTwistBumpTexture({
+      twistDirection: 'S',
+      totalCourses: 6,
+    });
+    [bumpTex, roughTex, albedoTex, warpBumpTex].forEach((t) => {
+      if (t) t.anisotropy = maxAniso;
+    });
+
     const fabricBarMeshes: Partial<Record<GuideBarId, THREE.Mesh>> = {};
 
     fabricData.barMeshes.forEach((bm) => {
+      const baseColor = new THREE.Color(bm.color);
+      const layerShade = 0.76 + bm.layerOrder * 0.24;
       const mat = new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color(bm.color),
-        roughness: 0.64,
-        metalness: 0.03,
-        sheen: 0.72,
-        sheenRoughness: 0.52,
-        sheenColor: new THREE.Color('#ffffff'),
+        color: baseColor.clone().multiplyScalar(layerShade),
+        map: albedoTex || undefined,
+        roughness: 0.62,
+        roughnessMap: roughTex || undefined,
+        metalness: 0.0,
+        sheen: 0.38,
+        sheenRoughness: 0.64,
+        sheenColor: baseColor.clone().lerp(new THREE.Color('#ffffff'), 0.42),
+        envMapIntensity: 0.5 + bm.layerOrder * 0.25,
         bumpMap: bumpTex || undefined,
-        bumpScale: bumpTex ? 0.052 : 0,
+        bumpScale: bumpTex ? 0.09 : 0,
         clippingPlanes: [topClipPlane, bottomClipPlane],
         clipShadows: true,
         side: THREE.DoubleSide,
@@ -444,13 +481,14 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     catchLineBar.position.set(cx, 1.0, 0.21);
     scene.add(catchLineBar);
 
-    // 4. ALL SIX GUIDE BARS (GB1–GB6) + REAL-THICKNESS 3D CYLINDRICAL WARP YARN RODS
+    // 4. ALL SIX GUIDE BARS (GB1–GB6) + SEMI-TRANSPARENT CYLINDRICAL WARP YARNS + ACTIVE GUIDE-EYE RINGS
     const guideBarEntries: Partial<
       Record<
         GuideBarId,
         {
           group: THREE.Group;
           railMat: THREE.MeshStandardMaterial;
+          eyeRingMat: THREE.MeshStandardMaterial;
           upperYarnMat: THREE.MeshPhysicalMaterial;
           lowerYarnMat: THREE.MeshPhysicalMaterial;
           baseColor: THREE.Color;
@@ -464,14 +502,12 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       >
     > = {};
 
-    const eyeGeo = new THREE.CylinderGeometry(0.048, 0.038, 1.12, 6);
-    const tipGeo = new THREE.TorusGeometry(0.072, 0.022, 6, 10);
-    const warpYarnGeo = new THREE.CylinderGeometry(
-      1,
-      1,
-      1,
-      gpuInfo.isSoftwareRenderer ? 6 : 8,
-      1
+    const eyeGeo = new THREE.CylinderGeometry(0.048, 0.038, 1.12, 8);
+    const tipGeo = new THREE.TorusGeometry(0.072, 0.022, 8, 12);
+    const activeEyeRingGeo = new THREE.TorusGeometry(0.115, 0.026, 8, 16);
+    const warpYarnGeo = createTwistedWarpTubeGeometry(
+      gpuInfo.isSoftwareRenderer ? 8 : 12,
+      14
     );
 
     GUIDE_BAR_IDS.forEach((gbId, barIdx) => {
@@ -485,9 +521,18 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
         metalness: 0.45,
         roughness: 0.34,
       });
+      const eyeRingMat = new THREE.MeshStandardMaterial({
+        color: baseColor.clone().lerp(new THREE.Color('#ffffff'), 0.45),
+        emissive: new THREE.Color('#38bdf8'),
+        emissiveIntensity: 0.45,
+        metalness: 0.25,
+        roughness: 0.22,
+        transparent: true,
+        opacity: 0.9,
+      });
 
       const barGroup = new THREE.Group();
-      const baseZ = (barIdx - 2.5) * 0.58;
+      const baseZ = (barIdx - 2.5) * 0.66;
       const baseY = 3.05 + Math.abs(barIdx - 2.5) * 0.14;
       barGroup.position.set(0, baseY, baseZ);
 
@@ -506,8 +551,14 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       if (threadedCols.length > 0) {
         const eyeInst = new THREE.InstancedMesh(eyeGeo, railMat, threadedCols.length);
         const tipInst = new THREE.InstancedMesh(tipGeo, railMat, threadedCols.length);
+        const activeRingInst = new THREE.InstancedMesh(
+          activeEyeRingGeo,
+          eyeRingMat,
+          threadedCols.length
+        );
         eyeInst.frustumCulled = false;
         tipInst.frustumCulled = false;
+        activeRingInst.frustumCulled = false;
         threadedCols.forEach((nIdx, k) => {
           dummy.position.set(nIdx, -0.05, 0);
           dummy.rotation.set(0, 0, 0);
@@ -519,34 +570,52 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
           dummy.rotation.set(0, Math.PI / 2, 0);
           dummy.updateMatrix();
           tipInst.setMatrixAt(k, dummy.matrix);
+
+          // Glowing active-step guide-eye indicator ring encircling each eyelet tip
+          dummy.position.set(nIdx, -0.64, 0);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          activeRingInst.setMatrixAt(k, dummy.matrix);
         });
         eyeInst.instanceMatrix.needsUpdate = true;
         tipInst.instanceMatrix.needsUpdate = true;
+        activeRingInst.instanceMatrix.needsUpdate = true;
         barGroup.add(eyeInst);
         barGroup.add(tipInst);
+        barGroup.add(activeRingInst);
       }
 
+      // Upper warp yarns: slim semi-transparent cylindrical multi-filament yarns from beam to guide eyes
       const upperYarnMat = new THREE.MeshPhysicalMaterial({
         color: baseColor.clone(),
-        roughness: 0.64,
-        metalness: 0.03,
-        sheen: 0.72,
-        sheenRoughness: 0.52,
-        sheenColor: new THREE.Color('#ffffff'),
-        bumpMap: bumpTex || undefined,
-        bumpScale: bumpTex ? 0.048 : 0,
+        roughness: 0.62,
+        metalness: 0.0,
+        sheen: 0.38,
+        sheenRoughness: 0.62,
+        sheenColor: baseColor.clone().lerp(new THREE.Color('#ffffff'), 0.42),
+        envMapIntensity: 0.72,
+        bumpMap: warpBumpTex || undefined,
+        bumpScale: warpBumpTex ? 0.075 : 0,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
       });
+      // Lower active knitting yarns: full-clarity twisted cylindrical yarns feeding the compound needle hooks
       const lowerYarnMat = new THREE.MeshPhysicalMaterial({
         color: baseColor.clone(),
         emissive: baseColor.clone(),
         emissiveIntensity: 0,
         roughness: 0.58,
-        metalness: 0.03,
-        sheen: 0.78,
-        sheenRoughness: 0.48,
-        sheenColor: new THREE.Color('#ffffff'),
-        bumpMap: bumpTex || undefined,
-        bumpScale: bumpTex ? 0.048 : 0,
+        metalness: 0.0,
+        sheen: 0.38,
+        sheenRoughness: 0.58,
+        sheenColor: baseColor.clone().lerp(new THREE.Color('#ffffff'), 0.45),
+        envMapIntensity: 0.75,
+        bumpMap: warpBumpTex || undefined,
+        bumpScale: warpBumpTex ? 0.085 : 0,
+        transparent: true,
+        opacity: 0.94,
       });
 
       let upperYarnInst: THREE.InstancedMesh | null = null;
@@ -564,6 +633,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       guideBarEntries[gbId] = {
         group: barGroup,
         railMat,
+        eyeRingMat,
         upperYarnMat,
         lowerYarnMat,
         baseColor,
@@ -578,6 +648,12 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
 
     const clock = new THREE.Clock();
     const dangerColor = new THREE.Color('#ef4444');
+    const stepPhaseColors = [
+      new THREE.Color('#38bdf8'), // Adım 1: İğne Önü Başlangıç
+      new THREE.Color('#fb923c'), // Adım 2: Overlap (Sıcak Mercan/Turuncu)
+      new THREE.Color('#34d399'), // Adım 3: İğne Arkası Dönüş
+      new THREE.Color('#22d3ee'), // Adım 4: Underlap
+    ];
     const upVec = new THREE.Vector3(0, 1, 0);
     const pStart = new THREE.Vector3();
     const pEnd = new THREE.Vector3();
@@ -752,18 +828,40 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
         entry.group.position.z = entry.baseZ + barSwingZ;
         entry.group.position.y = entry.baseY + swingArcY;
 
+        // Highlight the luminous guide-eye ring according to active Step 1–4 motion
+        const stepDelta =
+          pBucket === 0
+            ? Math.abs(s1 - (curBundle ? s1 : 0))
+            : pBucket === 1
+            ? Math.abs(s2 - s1)
+            : pBucket === 2
+            ? Math.abs(s3 - s2)
+            : Math.abs(s4 - s3) + Math.abs(nextS1 - s4);
+        const phasePulse = 0.55 + 0.45 * Math.sin(((frac * 4) % 1) * Math.PI);
+        const isMovingThisStep = stepDelta > 0.01;
+
         if (clashSet.has(gbId)) {
           entry.railMat.color.lerpColors(entry.baseColor, dangerColor, 0.82);
           entry.railMat.emissive.set('#991b1b');
+          entry.eyeRingMat.color.copy(dangerColor);
+          entry.eyeRingMat.emissive.copy(dangerColor);
+          entry.eyeRingMat.emissiveIntensity = 1.15;
           entry.lowerYarnMat.emissive.set('#ef4444');
           entry.lowerYarnMat.emissiveIntensity = 0.55;
         } else {
           entry.railMat.color.copy(entry.baseColor);
           entry.railMat.emissive.set('#000000');
+          const phaseCol = stepPhaseColors[pBucket];
+          entry.eyeRingMat.color.lerpColors(entry.baseColor, phaseCol, isMovingThisStep ? 0.72 : 0.35);
+          entry.eyeRingMat.emissive.copy(phaseCol);
+          entry.eyeRingMat.emissiveIntensity = isMovingThisStep
+            ? 0.65 + phasePulse * 0.7
+            : 0.25 + phasePulse * 0.2;
+          entry.eyeRingMat.opacity = isMovingThisStep ? 0.96 : 0.68;
           // Subtle brightness/tension highlight when needle hook catches the yarn in Phases 2 & 3
           const activeCatch = isFrontSuppressed ? catchPulse * 0.15 : catchPulse;
           entry.lowerYarnMat.emissive.copy(entry.baseColor).lerp(new THREE.Color('#ffffff'), 0.28);
-          entry.lowerYarnMat.emissiveIntensity = activeCatch * 0.42;
+          entry.lowerYarnMat.emissiveIntensity = activeCatch * 0.36;
         }
 
         if (entry.upperYarnInst && entry.lowerYarnInst && visible) {
@@ -771,7 +869,8 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
           const eyeZ = entry.group.position.z;
           const hookZ = isFrontSuppressed ? -0.18 : 0.14;
           const anchorStep = barMode === 'back_bed' ? (s3 + s4) * 0.5 : (s1 + s2) * 0.5;
-          // Slight dynamic tension tightening on the lower knitting segment during Phases 2-3
+          // Slimmer semi-transparent upper warp filament + crisp tensioned lower knitting yarn
+          const upperRadius = entry.yarnRadius * 0.82;
           const lowerRadius = entry.yarnRadius * (1 + catchPulse * 0.08);
 
           for (let k = 0; k < entry.threadedCols.length; k++) {
@@ -787,7 +886,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
               eyeX,
               eyeY,
               eyeZ,
-              entry.yarnRadius
+              upperRadius
             );
 
             orientYarnRod(
@@ -818,6 +917,9 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       const curH = Math.max(460, container.clientHeight);
       camera.aspect = curW / curH;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(
+        Math.min(window.devicePixelRatio || 1, gpuInfo.isSoftwareRenderer ? 1 : 2.5)
+      );
       renderer.setSize(curW, curH);
     });
     resizeObserver.observe(container);
@@ -851,10 +953,14 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
       tongueGeo.dispose();
       eyeGeo.dispose();
       tipGeo.dispose();
+      activeEyeRingGeo.dispose();
       warpYarnGeo.dispose();
       catchGlowGeo.dispose();
       catchLineGeo.dispose();
       if (bumpTex) bumpTex.dispose();
+      if (roughTex) roughTex.dispose();
+      if (albedoTex) albedoTex.dispose();
+      if (warpBumpTex) warpBumpTex.dispose();
       envTex.dispose();
       disposeObject3D(scene);
       renderer.dispose();
@@ -874,6 +980,8 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     actionsRef.current = {
       applyPreset: applyCameraPreset,
       jumpToCourse,
+      fitHorizontal: () => applyCameraPreset('front'),
+      fitFull: () => applyCameraPreset('front'),
     };
     return () => {
       actionsRef.current = null;

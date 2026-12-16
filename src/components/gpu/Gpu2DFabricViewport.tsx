@@ -19,6 +19,8 @@ export interface Gpu2DViewerActions {
   zoomIn: () => void;
   zoomOut: () => void;
   fitView: () => void;
+  fitHorizontal: () => void;
+  fitFull: () => void;
 }
 
 interface Gpu2DFabricViewportProps {
@@ -49,8 +51,8 @@ const PITCH_Y = 1.15;
 export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
   pattern,
   visibleBars,
-  repeatX = 2,
-  repeatY = 2,
+  repeatX = 1,
+  repeatY = 1,
   onChangeRepeatX,
   onChangeRepeatY,
   simPrefs,
@@ -72,13 +74,20 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
   const rx = onChangeRepeatX ? Math.max(1, Math.min(4, repeatX)) : internalRx;
   const ry = onChangeRepeatY ? Math.max(1, Math.min(4, repeatY)) : internalRy;
 
+  const isAutoZoom = simPrefs?.isAutoZoom ?? true;
   const [internalZoomFactor, setInternalZoomFactor] = useState(simPrefs?.gpu2dZoomFactor ?? 1);
   const zoomFactor = simPrefs?.gpu2dZoomFactor ?? internalZoomFactor;
-  const setZoomFactor = (updater: number | ((prev: number) => number)) => {
+  const setZoomFactor = (
+    updater: number | ((prev: number) => number),
+    nextAutoZoom?: boolean
+  ) => {
     const raw = typeof updater === 'function' ? updater(zoomFactor) : updater;
-    const next = Math.round(Math.max(0.4, Math.min(14, raw)) * 100) / 100;
+    const next = Math.round(Math.max(0.4, Math.min(24, raw)) * 100) / 100;
     setInternalZoomFactor(next);
-    onChangeSimPrefs?.({ gpu2dZoomFactor: next });
+    onChangeSimPrefs?.({
+      gpu2dZoomFactor: next,
+      ...(nextAutoZoom !== undefined ? { isAutoZoom: nextAutoZoom } : {}),
+    });
   };
 
   const panOffsetRef = useRef({ x: 0, y: 0 });
@@ -88,7 +97,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
   const updateRevealRef = useRef<((progress: number | null) => void) | null>(null);
   const activeCourseProgressRef = useRef<number | null>(activeCourseProgress);
   activeCourseProgressRef.current = activeCourseProgress;
-  const prevFitKeyRef = useRef<string>(`${pattern.id}_${rx}_${ry}`);
+  const prevFitKeyRef = useRef<string>('');
 
   const backdropStyle = simPrefs?.canvasBackdropStyle || 'dots_grid';
   const stepInterval = simPrefs?.canvasStepInterval || 1;
@@ -99,33 +108,59 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     [pattern, rx, ry, visibleBars, yarnThicknessScale]
   );
 
+  // Compute orthographic zoom factor that cleanly fits the fabric width edge-to-edge horizontally
+  const computeHorizontalFitZoom = () => {
+    const container = containerRef.current;
+    const curW = Math.max(300, container?.clientWidth || 960);
+    const curH = Math.max(420, container?.clientHeight || 620);
+    const curAspect = curW / curH;
+    const fitW = Math.max(8, built.bounds.width + 2.5);
+    const fitH = Math.max(8, built.bounds.height + 2.5);
+    const baseHalfH = Math.max(fitH * 0.54, (fitW * 0.54) / curAspect);
+    const horizHalfH = (fitW * 0.52) / curAspect;
+    if (horizHalfH <= 0.01) return 1;
+    return Math.round(Math.max(0.6, Math.min(24, baseHalfH / horizHalfH)) * 100) / 100;
+  };
+
+  const applyFitHorizontal = () => {
+    const nextZoom = computeHorizontalFitZoom();
+    panOffsetRef.current = { x: 0, y: 0 };
+    zoomRef.current = nextZoom;
+    setZoomFactor(nextZoom, true);
+    updateFrustumRef.current?.();
+  };
+
+  const applyFitFull = () => {
+    panOffsetRef.current = { x: 0, y: 0 };
+    zoomRef.current = 1;
+    setZoomFactor(1, false);
+    updateFrustumRef.current?.();
+  };
+
   useEffect(() => {
     if (!actionsRef) return;
     actionsRef.current = {
-      zoomIn: () => setZoomFactor((z) => Math.min(14, z * 1.25)),
-      zoomOut: () => setZoomFactor((z) => Math.max(0.4, z * 0.8)),
-      fitView: () => {
-        panOffsetRef.current = { x: 0, y: 0 };
-        zoomRef.current = 1;
-        setZoomFactor(1);
-        updateFrustumRef.current?.();
-      },
+      zoomIn: () => setZoomFactor((z) => Math.min(24, z * 1.25), false),
+      zoomOut: () => setZoomFactor((z) => Math.max(0.4, z * 0.8), false),
+      fitView: applyFitHorizontal,
+      fitHorizontal: applyFitHorizontal,
+      fitFull: applyFitFull,
     };
     return () => {
       actionsRef.current = null;
     };
   });
 
-  // Reset pan & zoom ONLY when pattern or repeats change after mount
+  // Fit horizontally automatically ONLY when isAutoZoom is active; preserve manual user zoom otherwise
   useEffect(() => {
     const nextKey = `${pattern.id}_${rx}_${ry}`;
     if (prevFitKeyRef.current !== nextKey) {
       prevFitKeyRef.current = nextKey;
-      panOffsetRef.current = { x: 0, y: 0 };
-      zoomRef.current = 1;
-      setZoomFactor(1);
+      if (isAutoZoom) {
+        applyFitHorizontal();
+      }
     }
-  }, [pattern.id, rx, ry]);
+  }, [pattern.id, rx, ry, isAutoZoom]);
 
   // Apply zoom button updates immediately to the active OrthographicCamera
   useEffect(() => {
@@ -156,7 +191,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.localClippingEnabled = true;
     renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, gpuInfo.isSoftwareRenderer ? 1 : 2)
+      Math.min(window.devicePixelRatio || 1, gpuInfo.isSoftwareRenderer ? 1 : 2.5)
     );
     renderer.setSize(width, height);
     container.innerHTML = '';
@@ -306,38 +341,66 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
       const isTopology = visualStyle === 'loop_topology';
       const isRealistic = visualStyle === 'realistic_twist';
 
-      // Optional drop shadow layer in realistic_twist mode for tactile 2D depth
-      if (isRealistic && !lightBackdrop) {
+      // Ambient-occlusion drop shadow + crisp dark contour silhouette for overlap/underlap leg separation
+      if (isRealistic || isTopology) {
+        const isLightSurface = lightBackdrop || isActiveThemeLight();
         const shadowMat = new THREE.MeshBasicMaterial({
-          color: '#060910',
+          color: isLightSurface ? '#1e293b' : '#04070d',
           transparent: true,
-          opacity: 0.36 * bar.opacity,
+          opacity: (isLightSurface ? 0.2 : 0.44) * bar.opacity,
           depthWrite: false,
           clippingPlanes: clipPlanes,
         });
         const shadowMesh = new THREE.InstancedMesh(unitCyl, shadowMat, totalSegs);
         shadowMesh.frustumCulled = false;
+
+        const outlineMat = new THREE.MeshBasicMaterial({
+          color: isLightSurface ? '#0f172a' : '#050810',
+          transparent: true,
+          opacity: (isLightSurface ? 0.55 : 0.72) * bar.opacity,
+          depthWrite: false,
+          clippingPlanes: clipPlanes,
+        });
+        const outlineMesh = new THREE.InstancedMesh(unitCyl, outlineMat, totalSegs);
+        outlineMesh.frustumCulled = false;
+
         let shIdx = 0;
         bar.strands.forEach((strand) => {
           for (let i = 0; i < strand.length - 1; i++) {
             const pt = strand[i];
             const nxt = strand[i + 1];
-            p1.set(pt.x + 0.08, pt.y - 0.08, bar.zLayer * 0.45 - 0.14);
-            p2.set(nxt.x + 0.08, nxt.y - 0.08, bar.zLayer * 0.45 - 0.14);
+            const zBase = bar.zLayer * 0.45;
+            const segR = pt.isSkip || nxt.isSkip ? bar.radius * 0.74 : bar.radius * 1.1;
+
+            // Soft offset AO shadow
+            p1.set(pt.x + 0.085, pt.y - 0.095, zBase - 0.16);
+            p2.set(nxt.x + 0.085, nxt.y - 0.095, zBase - 0.16);
             dirVec.subVectors(p2, p1);
             const len = dirVec.length();
             midVec.addVectors(p1, p2).multiplyScalar(0.5);
             dummy.position.copy(midVec);
             if (len > 0.0001) dummy.quaternion.setFromUnitVectors(upVec, dirVec.normalize());
             else dummy.quaternion.identity();
-            const segR = (pt.isSkip || nxt.isSkip ? bar.radius * 0.72 : bar.radius * 1.12);
-            dummy.scale.set(segR, Math.max(0.01, len), segR * 0.4);
+            dummy.scale.set(segR * 1.18, Math.max(0.01, len), segR * 0.35);
             dummy.updateMatrix();
-            shadowMesh.setMatrixAt(shIdx++, dummy.matrix);
+            shadowMesh.setMatrixAt(shIdx, dummy.matrix);
+
+            // Crisp dark contour rim directly behind each yarn leg
+            p1.set(pt.x, pt.y, zBase - 0.055);
+            p2.set(nxt.x, nxt.y, zBase - 0.055);
+            midVec.addVectors(p1, p2).multiplyScalar(0.5);
+            dummy.position.copy(midVec);
+            dummy.scale.set(segR * 1.24, Math.max(0.01, len + segR * 0.35), segR * 0.42);
+            dummy.updateMatrix();
+            outlineMesh.setMatrixAt(shIdx, dummy.matrix);
+
+            shIdx++;
           }
         });
         shadowMesh.instanceMatrix.needsUpdate = true;
+        outlineMesh.instanceMatrix.needsUpdate = true;
         group.add(shadowMesh);
+        group.add(outlineMesh);
       }
 
       // Main knit / full segment mesh
@@ -517,6 +580,9 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
       camera.position.set(cx, cy, 35);
       camera.lookAt(cx, cy, 0);
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(
+        Math.min(window.devicePixelRatio || 1, gpuInfo.isSoftwareRenderer ? 1 : 2.5)
+      );
       renderer.setSize(curW, curH);
       applyReveal(activeCourseProgressRef.current);
     };
@@ -559,7 +625,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.14 : 0.88;
-      const next = Math.max(0.4, Math.min(14, zoomRef.current * factor));
+      const next = Math.max(0.4, Math.min(24, zoomRef.current * factor));
       zoomRef.current = next;
       setZoomFactor(next);
       updateCameraFrustum();

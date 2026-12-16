@@ -36,6 +36,12 @@ import {
   FlipVertical,
   CopyPlus,
   Hand,
+  BoxSelect,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowDown,
+  X,
 } from 'lucide-react';
 import { calculateGuideBarMetrics, GuideBarCalcBadge } from '../utils/fabricCalculator';
 import { ALL_GB_IDS } from '../utils/patternTableCalc';
@@ -90,6 +96,23 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
   const [isCanvasFullscreen, setIsCanvasFullscreen] = useState(false);
   const [isTableFullscreen, setIsTableFullscreen] = useState(false);
   const [isNavMode, setIsNavMode] = useState(false);
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const [marqueeRect, setMarqueeRect] = useState<{
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+  } | null>(null);
+  const marqueeRef = useRef<{
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+    additive: boolean;
+    baseSelection: number[];
+    startCourseIdx: number;
+    shiftKey: boolean;
+  } | null>(null);
   const previewGpuRendererRef = useRef<WebGl2DFilamentRenderer | null>(null);
   const previewGpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [previewGpuReady, setPreviewGpuReady] = useState(false);
@@ -361,12 +384,16 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     courseIdx: number;
     gbId: GuideBarId;
     currentNeedle: number;
+    anchorNeedle: number;
+    bulkInitialNeedles?: Record<number, number>;
   } | null>(null);
 
   const [draggingNode, setDraggingNode] = useState<{
     courseIdx: number;
     gbId: GuideBarId;
     currentNeedle: number;
+    anchorNeedle: number;
+    bulkInitialNeedles?: Record<number, number>;
   } | null>(null);
 
   const [hoverInfo, setHoverInfo] = useState<{
@@ -535,6 +562,21 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     [coursePitch, rows.length, startY]
   );
 
+  const getCanvasCoordsFromClient = useCallback(
+    (clientX: number, clientY: number): { x: number; y: number } => {
+      const canvas = canvasRef.current;
+      if (!canvas) return { x: 0, y: 0 };
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / Math.max(1, rect.width);
+      const scaleY = canvas.height / Math.max(1, rect.height);
+      return {
+        x: (clientX - rect.left) * scaleX,
+        y: (clientY - rect.top) * scaleY,
+      };
+    },
+    []
+  );
+
   const getSoftColorBg = (hexColor: string, alpha = 0.12) => {
     if (hexColor && hexColor.startsWith('#')) {
       const hex = hexColor.replace('#', '');
@@ -595,6 +637,37 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
       }
     }
 
+    const selectedSet = new Set(
+      selectedRowIndices.filter((idx) => idx >= 0 && idx < rows.length)
+    );
+
+    const resolveLiveNeedle = (rIdx: number, gbId: GuideBarId, fallback: number): number => {
+      if (!currentDrag || currentDrag.gbId !== gbId) return fallback;
+      if (currentDrag.bulkInitialNeedles && rIdx in currentDrag.bulkInitialNeedles) {
+        const delta = currentDrag.currentNeedle - currentDrag.anchorNeedle;
+        return Math.max(0, Math.min(needleCols - 1, currentDrag.bulkInitialNeedles[rIdx] + delta));
+      }
+      if (currentDrag.courseIdx === rIdx) {
+        return currentDrag.currentNeedle;
+      }
+      return fallback;
+    };
+
+    // Highlight selected course rows with soft cyan band
+    if (selectedSet.size > 0) {
+      const rowLeft = startX - 8;
+      const rowWidth = (needleCols - 1) * needlePitch + 16;
+      selectedSet.forEach((cIdx) => {
+        const cy = startY + cIdx * coursePitch;
+        ctx.save();
+        ctx.fillStyle = isLight ? 'rgba(2, 132, 199, 0.11)' : 'rgba(56, 189, 248, 0.13)';
+        ctx.fillRect(rowLeft, cy + 2, rowWidth, coursePitch - 4);
+        ctx.fillStyle = isLight ? '#0284c7' : '#38bdf8';
+        ctx.fillRect(rowLeft, cy + 2, 3, coursePitch - 4);
+        ctx.restore();
+      });
+    }
+
     for (let c = 0; c <= rows.length; c++) {
       const cy = startY + c * coursePitch;
       if (backdropStyle !== 'clean_solid') {
@@ -608,7 +681,8 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
 
       // Draw Course labels on both left and right for visual symmetry
       if (c < rows.length) {
-        ctx.fillStyle = labelColor;
+        const isRowSel = selectedSet.has(c);
+        ctx.fillStyle = isRowSel ? (isLight ? '#0284c7' : '#38bdf8') : labelColor;
         ctx.font = 'bold 10px "JetBrains Mono", monospace';
         ctx.textAlign = 'right';
         ctx.fillText(`K${c + 1}`, startX - 12, cy + coursePitch / 2 + 4);
@@ -644,15 +718,8 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
       for (let rIdx = 1; rIdx < rows.length; rIdx++) {
         const row = rows[rIdx];
         const prevRow = rows[rIdx - 1];
-        let needleVal = row[gbId] || 0;
-        let prevVal = prevRow[gbId] || 0;
-
-        if (currentDrag && currentDrag.courseIdx === rIdx && currentDrag.gbId === gbId) {
-          needleVal = currentDrag.currentNeedle;
-        }
-        if (currentDrag && currentDrag.courseIdx === rIdx - 1 && currentDrag.gbId === gbId) {
-          prevVal = currentDrag.currentNeedle;
-        }
+        const needleVal = resolveLiveNeedle(rIdx, gbId, row[gbId] || 0);
+        const prevVal = resolveLiveNeedle(rIdx - 1, gbId, prevRow[gbId] || 0);
 
         const px = startX + needleVal * needlePitch;
         const py = startY + rIdx * coursePitch + coursePitch / 2;
@@ -672,11 +739,14 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
         ctx.restore();
       }
 
-      // 2. Draw Nodes / Circles (with clean border & specular highlight dot)
+      // 2. Draw Nodes / Circles (with clean border, selection ring & specular highlight dot)
       rows.forEach((row, rIdx) => {
-        let needleVal = row[gbId] || 0;
-        const isDraggingThis = currentDrag && currentDrag.courseIdx === rIdx && currentDrag.gbId === gbId;
-        if (isDraggingThis) needleVal = currentDrag.currentNeedle;
+        const needleVal = resolveLiveNeedle(rIdx, gbId, row[gbId] || 0);
+        const isDraggingThis =
+          Boolean(currentDrag && currentDrag.gbId === gbId) &&
+          (currentDrag?.courseIdx === rIdx ||
+            Boolean(currentDrag?.bulkInitialNeedles && rIdx in currentDrag.bulkInitialNeedles));
+        const isRowSelected = isSelected && selectedSet.has(rIdx);
 
         const px = startX + needleVal * needlePitch;
         const py = startY + rIdx * coursePitch + coursePitch / 2;
@@ -686,12 +756,20 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
         ctx.save();
         ctx.globalAlpha = isSkipped ? 0.35 : 1.0;
 
+        if (isRowSelected) {
+          ctx.beginPath();
+          ctx.arc(px, py, nodeRadius + 4.5, 0, Math.PI * 2);
+          ctx.strokeStyle = isLight ? '#0284c7' : '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+
         ctx.beginPath();
         ctx.arc(px, py, nodeRadius, 0, Math.PI * 2);
         ctx.fillStyle = gb.color;
         ctx.fill();
 
-        ctx.strokeStyle = isDraggingThis ? '#38bdf8' : isLight ? '#0f172a' : '#ffffff';
+        ctx.strokeStyle = isDraggingThis || isRowSelected ? '#38bdf8' : isLight ? '#0f172a' : '#ffffff';
         ctx.lineWidth = isDraggingThis ? 2.5 : 1.2;
         ctx.stroke();
 
@@ -703,6 +781,24 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
         ctx.restore();
       });
     });
+
+    // Draw marquee selection box if active
+    if (marqueeRect) {
+      const rx = Math.min(marqueeRect.startX, marqueeRect.curX);
+      const ry = Math.min(marqueeRect.startY, marqueeRect.curY);
+      const rw = Math.abs(marqueeRect.curX - marqueeRect.startX);
+      const rh = Math.abs(marqueeRect.curY - marqueeRect.startY);
+      if (rw > 3 || rh > 3) {
+        ctx.save();
+        ctx.fillStyle = isLight ? 'rgba(2, 132, 199, 0.14)' : 'rgba(56, 189, 248, 0.16)';
+        ctx.strokeStyle = isLight ? '#0284c7' : '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeRect(rx, ry, rw, rh);
+        ctx.restore();
+      }
+    }
   }, [
     rows,
     activeBars,
@@ -718,6 +814,8 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     backdropStyle,
     stepInterval,
     themeVersion,
+    selectedRowIndices,
+    marqueeRect,
   ]);
 
   // Mini Floating Preview Window: Full-Pattern Auto-Fit GPU Fabric Surface Simulation
@@ -1063,8 +1161,71 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     e.preventDefault();
     const courseIdx = getCourseFromClientY(e.clientY);
     const targetNeedle = getNeedleFromClientX(e.clientX);
+    const pt = getCanvasCoordsFromClient(e.clientX, e.clientY);
 
-    const node = { courseIdx, gbId: activeGbId, currentNeedle: targetNeedle };
+    const existingNeedle = rows[courseIdx]?.[activeGbId] ?? 0;
+    const isHitOnSelectedRow = validSelectedIndices.includes(courseIdx);
+    const isNearExistingNode = Math.abs(targetNeedle - existingNeedle) <= 1;
+
+    // Ctrl/Cmd + Click: toggle single course in multi-selection
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
+      toggleRowSelection(courseIdx, false);
+      return;
+    }
+
+    // Bulk horizontal drag when grabbing a node on an already-selected course
+    if (
+      validSelectedIndices.length > 0 &&
+      isHitOnSelectedRow &&
+      isNearExistingNode &&
+      !e.shiftKey &&
+      (isSelectMode || validSelectedIndices.length > 1)
+    ) {
+      const bulkInitialNeedles: Record<number, number> = {};
+      validSelectedIndices.forEach((idx) => {
+        bulkInitialNeedles[idx] = rows[idx]?.[activeGbId] ?? 0;
+      });
+      const node = {
+        courseIdx,
+        gbId: activeGbId,
+        currentNeedle: targetNeedle,
+        anchorNeedle: targetNeedle,
+        bulkInitialNeedles,
+      };
+      draggingRef.current = node;
+      setDraggingNode(node);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {}
+      return;
+    }
+
+    // Marquee / Box selection (Shift+Drag or Selection Mode V)
+    if (isSelectMode || e.shiftKey) {
+      marqueeRef.current = {
+        startX: pt.x,
+        startY: pt.y,
+        curX: pt.x,
+        curY: pt.y,
+        additive: e.ctrlKey || e.metaKey || e.shiftKey,
+        baseSelection: validSelectedIndices,
+        startCourseIdx: courseIdx,
+        shiftKey: e.shiftKey,
+      };
+      setMarqueeRect({ startX: pt.x, startY: pt.y, curX: pt.x, curY: pt.y });
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {}
+      return;
+    }
+
+    // Standard single-node edit & drag
+    const node = {
+      courseIdx,
+      gbId: activeGbId,
+      currentNeedle: targetNeedle,
+      anchorNeedle: targetNeedle,
+    };
     draggingRef.current = node;
     setDraggingNode(node);
 
@@ -1096,16 +1257,69 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
       return { courseIdx, needle, x: e.clientX, y: e.clientY };
     });
 
+    if (marqueeRef.current) {
+      const pt = getCanvasCoordsFromClient(e.clientX, e.clientY);
+      marqueeRef.current.curX = pt.x;
+      marqueeRef.current.curY = pt.y;
+      setMarqueeRect({
+        startX: marqueeRef.current.startX,
+        startY: marqueeRef.current.startY,
+        curX: pt.x,
+        curY: pt.y,
+      });
+
+      const rx1 = Math.min(marqueeRef.current.startX, pt.x);
+      const rx2 = Math.max(marqueeRef.current.startX, pt.x);
+      const ry1 = Math.min(marqueeRef.current.startY, pt.y);
+      const ry2 = Math.max(marqueeRef.current.startY, pt.y);
+
+      if (Math.hypot(rx2 - rx1, ry2 - ry1) >= 6) {
+        const hitIndices: number[] = [];
+        rows.forEach((row, rIdx) => {
+          const cy = startY + rIdx * coursePitch + coursePitch / 2;
+          const rowTop = startY + rIdx * coursePitch;
+          const rowBot = rowTop + coursePitch;
+          const yOverlaps = rowBot >= ry1 && rowTop <= ry2;
+          if (!yOverlaps) return;
+          const nx = startX + (row[activeGbId] ?? 0) * needlePitch;
+          // Select if node X is inside horizontal span OR marquee spans vertically across the row
+          if ((nx >= rx1 - 10 && nx <= rx2 + 10) || rx2 - rx1 < needlePitch * 0.5) {
+            if (cy >= ry1 - coursePitch * 0.35 && cy <= ry2 + coursePitch * 0.35) {
+              hitIndices.push(rIdx);
+            }
+          }
+        });
+        const nextSel = marqueeRef.current.additive
+          ? Array.from(new Set([...marqueeRef.current.baseSelection, ...hitIndices]))
+          : hitIndices;
+        setSelectedRowIndices(nextSel);
+      }
+      return;
+    }
+
     if (!draggingRef.current) return;
     if (needle !== draggingRef.current.currentNeedle) {
       draggingRef.current.currentNeedle = needle;
       setDraggingNode({ ...draggingRef.current });
-      const dragCourse = draggingRef.current.courseIdx;
-      const dragGb = draggingRef.current.gbId;
-      const updated = rows.map((r, idx) =>
-        idx === dragCourse ? { ...r, [dragGb]: needle } : r
-      );
-      onChangeRows(updated);
+
+      if (draggingRef.current.bulkInitialNeedles) {
+        const delta = needle - draggingRef.current.anchorNeedle;
+        const initMap = draggingRef.current.bulkInitialNeedles;
+        const dragGb = draggingRef.current.gbId;
+        const updated = rows.map((r, idx) =>
+          idx in initMap
+            ? { ...r, [dragGb]: Math.max(0, Math.min(needleCols - 1, initMap[idx] + delta)) }
+            : r
+        );
+        onChangeRows(updated);
+      } else {
+        const dragCourse = draggingRef.current.courseIdx;
+        const dragGb = draggingRef.current.gbId;
+        const updated = rows.map((r, idx) =>
+          idx === dragCourse ? { ...r, [dragGb]: needle } : r
+        );
+        onChangeRows(updated);
+      }
     }
   };
 
@@ -1117,13 +1331,33 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
       }
     } catch {}
 
+    if (marqueeRef.current) {
+      const mq = marqueeRef.current;
+      const dist = Math.hypot(mq.curX - mq.startX, mq.curY - mq.startY);
+      if (dist < 6) {
+        // Click in select mode or Shift+Click -> range/toggle course selection
+        toggleRowSelection(mq.startCourseIdx, mq.shiftKey);
+      }
+      marqueeRef.current = null;
+      setMarqueeRect(null);
+      return;
+    }
+
     const drag = draggingRef.current || draggingNode;
     if (drag) {
-      const { courseIdx, gbId, currentNeedle } = drag;
-      const updated = rows.map((r, idx) =>
-        idx === courseIdx ? { ...r, [gbId]: currentNeedle } : r
-      );
-      onChangeRows(updated);
+      if (drag.bulkInitialNeedles) {
+        const delta = drag.currentNeedle - drag.anchorNeedle;
+        if (delta !== 0) {
+          const count = Object.keys(drag.bulkInitialNeedles).length;
+          showMsg(`${count} seçili kurs ${drag.gbId} için ${delta > 0 ? `+${delta}` : delta} iğne taşındı.`);
+        }
+      } else {
+        const { courseIdx, gbId, currentNeedle } = drag;
+        const updated = rows.map((r, idx) =>
+          idx === courseIdx ? { ...r, [gbId]: currentNeedle } : r
+        );
+        onChangeRows(updated);
+      }
     }
     draggingRef.current = null;
     setDraggingNode(null);
@@ -1485,6 +1719,195 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     showMsg(`${selSet.size} satır silindi.`);
   };
 
+  const handleBatchMoveVertical = (dir: -1 | 1) => {
+    if (validSelectedIndices.length === 0) return;
+    if (dir === -1 && validSelectedIndices[0] === 0) return;
+    if (dir === 1 && validSelectedIndices[validSelectedIndices.length - 1] === rows.length - 1) return;
+
+    const updated = [...rows];
+    const selSet = new Set(validSelectedIndices);
+    const nextSel: number[] = [];
+
+    if (dir === -1) {
+      for (let i = 1; i < updated.length; i++) {
+        if (selSet.has(i) && !selSet.has(i - 1)) {
+          const tmp = updated[i - 1];
+          updated[i - 1] = updated[i];
+          updated[i] = tmp;
+          selSet.delete(i);
+          selSet.add(i - 1);
+        }
+      }
+    } else {
+      for (let i = updated.length - 2; i >= 0; i--) {
+        if (selSet.has(i) && !selSet.has(i + 1)) {
+          const tmp = updated[i + 1];
+          updated[i + 1] = updated[i];
+          updated[i] = tmp;
+          selSet.delete(i);
+          selSet.add(i + 1);
+        }
+      }
+    }
+
+    selSet.forEach((idx) => nextSel.push(idx));
+    nextSel.sort((a, b) => a - b);
+
+    const reindexed = updated.map((r, i) => ({
+      ...r,
+      courseIndex: i + 1,
+      stepIndex: i + 1,
+    }));
+    onChangeRows(reindexed);
+    setSelectedRowIndices(nextSel);
+    showMsg(`${nextSel.length} kurs ${dir === -1 ? 'yukarı' : 'aşağı'} taşındı.`);
+  };
+
+  const handleBatchDuplicateSelected = () => {
+    if (validSelectedIndices.length === 0) return;
+    const insertAt = validSelectedIndices[validSelectedIndices.length - 1] + 1;
+    const cloned = validSelectedIndices.map((idx, k) => ({
+      ...rows[idx],
+      skips: rows[idx].skips ? { ...rows[idx].skips } : undefined,
+      id: `dup-${Date.now()}-${k}-${Math.random().toString(36).slice(2, 6)}`,
+    }));
+    const updated = [...rows.slice(0, insertAt), ...cloned, ...rows.slice(insertAt)].map((r, i) => ({
+      ...r,
+      courseIndex: i + 1,
+      stepIndex: i + 1,
+    }));
+    onChangeRows(updated);
+    setSelectedRowIndices(cloned.map((_, k) => insertAt + k));
+    showMsg(`${cloned.length} seçili kurs çoğaltıldı.`);
+  };
+
+  // Full keyboard shortcut support for Editor multi-select, bulk move, copy/paste, undo/redo, and bar switching
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      if (mod && key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) onRedo();
+        else onUndo();
+        return;
+      }
+      if (mod && key === 'y') {
+        e.preventDefault();
+        onRedo();
+        return;
+      }
+      if (mod && key === 'a') {
+        e.preventDefault();
+        setSelectedRowIndices(rows.map((_, i) => i));
+        showMsg(`Tüm ${rows.length} kurs seçildi.`);
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (validSelectedIndices.length > 0 || isSelectMode || isNavMode) {
+          setSelectedRowIndices([]);
+          setIsSelectMode(false);
+          setIsNavMode(false);
+          marqueeRef.current = null;
+          setMarqueeRect(null);
+        }
+        return;
+      }
+
+      if (mod && key === 'c' && validSelectedIndices.length > 0) {
+        e.preventDefault();
+        handleBatchCopySelected();
+        return;
+      }
+      if (mod && key === 'v' && copiedBatchRows.length > 0) {
+        e.preventDefault();
+        handleBatchPasteRows();
+        return;
+      }
+      if (mod && key === 'd' && validSelectedIndices.length > 0) {
+        e.preventDefault();
+        handleBatchDuplicateSelected();
+        return;
+      }
+
+      if (!mod && !e.altKey) {
+        if (key === 'v') {
+          e.preventDefault();
+          setIsSelectMode((prev) => {
+            const next = !prev;
+            if (next) setIsNavMode(false);
+            return next;
+          });
+          return;
+        }
+        if (key === 'h') {
+          e.preventDefault();
+          setIsNavMode((prev) => {
+            const next = !prev;
+            if (next) setIsSelectMode(false);
+            return next;
+          });
+          return;
+        }
+        if (key >= '1' && key <= '6') {
+          const candidate = `GB${key}` as GuideBarId;
+          if (pattern.guideBars[candidate]?.active) {
+            e.preventDefault();
+            setActiveGbId(candidate);
+          }
+          return;
+        }
+        if (validSelectedIndices.length > 0) {
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            handleBatchShiftSelected(e.shiftKey ? -2 : -1);
+            return;
+          }
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            handleBatchShiftSelected(e.shiftKey ? 2 : 1);
+            return;
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            handleBatchMoveVertical(-1);
+            return;
+          }
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            handleBatchMoveVertical(1);
+            return;
+          }
+          if (key === 'x') {
+            e.preventDefault();
+            handleBatchToggleSkipSelected();
+            return;
+          }
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            e.preventDefault();
+            handleBatchDeleteSelected();
+            return;
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const toggleCellSkip = (rowIndex: number, gbId: GuideBarId) => {
     const updated = rows.map((r, idx) => {
       if (idx === rowIndex) {
@@ -1731,13 +2154,33 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
       {/* 4. Viewport, Zoom & GPU Preview */}
       <CadSidebarSection title="Görünüm & Gezinme">
         <div className="space-y-1.5">
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-3 gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setIsSelectMode((prev) => {
+                  const next = !prev;
+                  if (next) setIsNavMode(false);
+                  return next;
+                });
+              }}
+              title="Kutu Seçim & Toplu Taşıma Modu (V)"
+              className={`h-8 px-1.5 rounded-lg border text-[11px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
+                isSelectMode
+                  ? 'bg-sky-600 text-white border-sky-400'
+                  : 'bg-[#151B26] text-[#F1F5F9] border-[#324056] hover:bg-[#293241]'
+              }`}
+            >
+              <BoxSelect className="w-3.5 h-3.5 shrink-0" />
+              <span>Seç</span>
+            </button>
             <button
               type="button"
               onClick={() => {
                 setIsNavMode((prev) => {
                   const next = !prev;
                   if (next) {
+                    setIsSelectMode(false);
                     draggingRef.current = null;
                     setDraggingNode(null);
                     setHoverInfo(null);
@@ -1745,26 +2188,28 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                   return next;
                 });
               }}
-              className={`h-8 px-2 rounded-lg border text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
+              title="Tuvali Kaydır (H)"
+              className={`h-8 px-1.5 rounded-lg border text-[11px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
                 isNavMode
                   ? 'bg-[#EE6C4D] text-white border-[#EE6C4D]'
                   : 'bg-[#151B26] text-[#F1F5F9] border-[#324056] hover:bg-[#293241]'
               }`}
             >
               <Hand className="w-3.5 h-3.5 shrink-0" />
-              <span>{isNavMode ? 'Kaydır Açık' : 'Kaydır'}</span>
+              <span>Kaydır</span>
             </button>
             <button
               type="button"
               onClick={() => setIsLivePreviewOpen((prev) => !prev)}
-              className={`h-8 px-2 rounded-lg border text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
+              title="Canlı Önizleme Penceresi"
+              className={`h-8 px-1.5 rounded-lg border text-[11px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
                 isLivePreviewOpen
                   ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
                   : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:bg-[#293241] hover:text-white'
               }`}
             >
               <Eye className="w-3.5 h-3.5 shrink-0" />
-              <span>Önizleme</span>
+              <span>Önizle</span>
             </button>
           </div>
 
@@ -2021,6 +2466,126 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
                 className="px-2 py-0.5 rounded bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
               >
                 Çizime Dön
+              </button>
+            </div>
+          )}
+
+          {isSelectMode && !isNavMode && (
+            <div className="px-3 py-1.5 bg-sky-950/60 border-b border-sky-700/60 text-xs font-medium text-sky-100 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5">
+                <BoxSelect className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <span>
+                  Toplu Seçim Modu (V): Sürükleyerek kutu seçimi yapın; seçili düğümleri sağa/sola sürükleyerek veya ok tuşlarıyla toplu taşıyın.
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsSelectMode(false)}
+                className="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+              >
+                Çizime Dön
+              </button>
+            </div>
+          )}
+
+          {validSelectedIndices.length > 0 && (
+            <div className="px-3 py-1.5 bg-[#192436] border-b border-[#3D5A80] text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded bg-sky-600/90 text-white font-mono font-bold text-[11px] tabular-nums">
+                  {validSelectedIndices.length} Kurs Seçili ({activeGbId})
+                </span>
+                <div className="inline-flex items-center gap-0.5 bg-[#10151F] border border-[#324056] rounded-md p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleBatchShiftSelected(-1)}
+                    title="Seçili düğümleri 1 iğne sola taşı (←)"
+                    className="h-6 px-1.5 rounded hover:bg-[#293241] text-[#E0FBFC] inline-flex items-center gap-0.5 font-mono text-[11px] cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3 h-3" />
+                    <span>-1İ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBatchShiftSelected(1)}
+                    title="Seçili düğümleri 1 iğne sağa taşı (→)"
+                    className="h-6 px-1.5 rounded hover:bg-[#293241] text-[#E0FBFC] inline-flex items-center gap-0.5 font-mono text-[11px] cursor-pointer"
+                  >
+                    <span>+1İ</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBatchMoveVertical(-1)}
+                    title="Seçili kursları yukarı taşı (↑)"
+                    className="h-6 px-1.5 rounded hover:bg-[#293241] text-[#98C1D9] inline-flex items-center cursor-pointer"
+                  >
+                    <ArrowUp className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBatchMoveVertical(1)}
+                    title="Seçili kursları aşağı taşı (↓)"
+                    className="h-6 px-1.5 rounded hover:bg-[#293241] text-[#98C1D9] inline-flex items-center cursor-pointer"
+                  >
+                    <ArrowDown className="w-3 h-3" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleBatchCopySelected}
+                  title="Seçili kursları kopyala (Ctrl+C)"
+                  className="h-7 px-2 rounded-md bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3 text-[#98C1D9]" />
+                  <span>Kopyala</span>
+                </button>
+                {copiedBatchRows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleBatchPasteRows}
+                    title="Kopyalanan kursları altına yapıştır (Ctrl+V)"
+                    className="h-7 px-2 rounded-md bg-emerald-800/80 hover:bg-emerald-700 text-emerald-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <ClipboardPaste className="w-3 h-3" />
+                    <span>Yapıştır ({copiedBatchRows.length})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleBatchDuplicateSelected}
+                  title="Seçili kursları çoğalt (Ctrl+D)"
+                  className="h-7 px-2 rounded-md bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#F1F5F9] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <CopyPlus className="w-3 h-3 text-[#98C1D9]" />
+                  <span>Çoğalt</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBatchToggleSkipSelected}
+                  title="Seçili kurslarda atlama aç/kapa (X)"
+                  className="h-7 px-2 rounded-md bg-amber-950/80 hover:bg-amber-900 border border-amber-700/70 text-amber-200 text-[11px] font-semibold cursor-pointer"
+                >
+                  Atla (X)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBatchDeleteSelected}
+                  title="Seçili kursları sil (Del)"
+                  className="h-7 px-2 rounded-md bg-rose-950/80 hover:bg-rose-900 border border-rose-700/70 text-rose-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Sil</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedRowIndices([])}
+                title="Seçimi temizle (Esc)"
+                className="h-7 px-2 rounded-md text-[#98C1D9] hover:text-white hover:bg-[#293241] inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+                <span>Temizle</span>
               </button>
             </div>
           )}

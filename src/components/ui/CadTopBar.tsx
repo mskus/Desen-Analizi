@@ -21,6 +21,7 @@ import {
   Search,
   Upload,
 } from 'lucide-react';
+import { ShortcutsPopover } from './ShortcutsPopover';
 
 interface CadTopBarProps {
   activeTab: ActiveTab;
@@ -40,6 +41,7 @@ interface CadTopBarProps {
   onOpenExport: () => void;
   onOpenImport: () => void;
   onOpenCommandPalette?: () => void;
+  pageQuickControls?: React.ReactNode;
   brandName?: string;
   logoUrl?: string;
 }
@@ -75,6 +77,7 @@ export const CadTopBar: React.FC<CadTopBarProps> = ({
   onOpenExport,
   onOpenImport,
   onOpenCommandPalette,
+  pageQuickControls,
   brandName = 'WARPKNITT',
   logoUrl,
 }) => {
@@ -184,64 +187,77 @@ export const CadTopBar: React.FC<CadTopBarProps> = ({
         </div>
       </div>
 
-      {/* CENTER: Contextual Sub-View Tabs */}
-      <div className="flex items-center justify-center min-w-0">
+      {/* CENTER: Contextual Sub-View Tabs & Per-Page Quick Controls */}
+      <div className="flex items-center justify-center gap-2 min-w-0">
         {activeTab === 'simulation' ? (
-          <div
-            role="tablist"
-            aria-label="Simülasyon Görünüm Modları"
-            className="flex items-center gap-0.5 bg-[#151B26] border border-[#324056] p-0.5 rounded-lg overflow-x-auto no-scrollbar"
-          >
-            {(
-              [
-                { id: 'standard_2d', label: 'Kumaş 2D', shortLabel: '2D', icon: LayoutTemplate, locked: false },
-                { id: 'gpu_2d', label: 'Vektör 2D', shortLabel: 'Vektör', icon: Cpu, locked: false },
-                { id: 'fabric_3d', label: '3D Kumaş', shortLabel: '3D Kumaş', icon: Box, locked: !canUse3D },
-                { id: 'kinematics_3d', label: '3D Tarak', shortLabel: '3D Tarak', icon: Cog, locked: !canUse3D },
-              ] as const
-            ).map((item) => {
-              const Icon = item.icon;
-              const active = simEngineMode === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => onSelectSimEngine(item.id)}
-                  className={`h-7 px-2 sm:px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[#293241] text-[#F1F5F9] border border-[#98C1D9]/50'
-                      : 'text-[#A7B7CC] hover:text-[#F1F5F9] border border-transparent'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden md:inline">{item.label}</span>
-                  <span className="md:hidden">{item.shortLabel}</span>
-                  {item.locked && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
-                </button>
-              );
-            })}
+          <>
+            <div
+              role="tablist"
+              aria-label="Simülasyon Görünüm Modları"
+              className="flex items-center gap-0.5 bg-[#151B26] border border-[#324056] p-0.5 rounded-lg overflow-x-auto no-scrollbar"
+            >
+              {(
+                [
+                  { id: 'standard_2d', label: 'Kumaş 2D', shortLabel: '2D', icon: LayoutTemplate, locked: false },
+                  { id: 'gpu_2d', label: 'Vektör 2D', shortLabel: 'Vektör', icon: Cpu, locked: false },
+                  { id: 'fabric_3d', label: '3D Kumaş', shortLabel: '3D Kumaş', icon: Box, locked: !canUse3D },
+                  { id: 'kinematics_3d', label: '3D Tarak', shortLabel: '3D Tarak', icon: Cog, locked: !canUse3D },
+                ] as const
+              ).map((item) => {
+                const Icon = item.icon;
+                const active = simEngineMode === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => onSelectSimEngine(item.id)}
+                    className={`h-7 px-2 sm:px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#293241] text-[#F1F5F9] border border-[#98C1D9]/50'
+                        : 'text-[#A7B7CC] hover:text-[#F1F5F9] border border-transparent'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden md:inline">{item.label}</span>
+                    <span className="md:hidden">{item.shortLabel}</span>
+                    {item.locked && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+            {pageQuickControls && (
+              <div className="hidden xl:flex items-center gap-1.5 shrink-0">
+                {pageQuickControls}
+              </div>
+            )}
+          </>
+        ) : pageQuickControls ? (
+          <div className="hidden md:flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {pageQuickControls}
           </div>
         ) : (
-          <div className="hidden lg:inline-flex items-center px-3 py-1 rounded-lg bg-[#151B26] border border-[#253042] text-xs font-semibold text-[#98C1D9]">
+          <div className="hidden lg:inline-flex items-center px-3 py-1 rounded-lg bg-[#151B26] border border-[#253042] text-xs font-semibold text-[#98C1D9] whitespace-nowrap">
             {MODULE_CONTEXT_TITLES[activeTab] || 'Stüdyo'}
           </div>
         )}
       </div>
 
-      {/* RIGHT: Quick Command Search + Unified Kaydet & Dışa Aktar Dropdown */}
+      {/* RIGHT: Shortcuts Popover + Quick Command Search + Unified Kaydet & Dışa Aktar Dropdown */}
       <div className="flex items-center gap-1.5 shrink-0 relative" ref={dropdownWrapRef}>
+        <ShortcutsPopover activeTab={activeTab} />
+
         {onOpenCommandPalette && (
           <button
             type="button"
             onClick={onOpenCommandPalette}
             title="Hızlı Komut & Desen Arama (Ctrl+K)"
-            className="h-8 px-2 sm:px-2.5 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-xs font-medium text-[#F1F5F9] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="h-8 px-2 sm:px-2.5 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-xs font-medium text-[#F1F5F9] inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
           >
             <Search className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
             <span className="hidden sm:inline">Ara</span>
-            <kbd className="hidden lg:inline px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
+            <kbd className="hidden xl:inline px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
               Ctrl+K
             </kbd>
           </button>

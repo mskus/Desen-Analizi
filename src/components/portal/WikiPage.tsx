@@ -12,6 +12,7 @@ import {
   X,
   Tag,
   MessageSquare,
+  Keyboard,
 } from 'lucide-react';
 
 interface WikiPageProps {
@@ -19,7 +20,7 @@ interface WikiPageProps {
   onStartDemo: () => void;
 }
 
-const POPULAR_SEARCH_TAGS = ['tahar', 'hedef tel', 'rack', 'fayn', 'dtex', 'sürüm', 'demo', 'ilmek'];
+const POPULAR_SEARCH_TAGS = ['kısayol', 'tahar', 'hedef tel', 'rack', 'fayn', 'dtex', 'sürüm', 'ilmek'];
 
 export const WikiPage: React.FC<WikiPageProps> = ({ onNavigate, onStartDemo }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -46,7 +47,18 @@ export const WikiPage: React.FC<WikiPageProps> = ({ onNavigate, onStartDemo }) =
           (s.tip && s.tip.toLowerCase().includes(q)) ||
           s.bullets?.some((b) => b.toLowerCase().includes(q))
       );
-      return inTitle || inSummary || inTags || inSections;
+      const inShortcuts = art.shortcutGroups?.some(
+        (g) =>
+          g.title.toLowerCase().includes(q) ||
+          g.subtitle.toLowerCase().includes(q) ||
+          g.items.some(
+            (it) =>
+              it.action.toLowerCase().includes(q) ||
+              (it.detail && it.detail.toLowerCase().includes(q)) ||
+              it.keys.some((k) => k.toLowerCase().includes(q))
+          )
+      );
+      return inTitle || inSummary || inTags || inSections || Boolean(inShortcuts);
     });
   }, [searchQuery, selectedCategory]);
 
@@ -245,6 +257,56 @@ export const WikiPage: React.FC<WikiPageProps> = ({ onNavigate, onStartDemo }) =
                   )}
                 </section>
               ))}
+
+              {activeArticle.shortcutGroups && activeArticle.shortcutGroups.length > 0 && (
+                <div className="space-y-5 pt-2">
+                  {activeArticle.shortcutGroups.map((group) => (
+                    <section
+                      key={group.id}
+                      className="rounded-xl border border-[#324056] bg-[#151B26] overflow-hidden"
+                    >
+                      <div className="px-4 py-3 border-b border-[#253042] bg-[#19202D] flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Keyboard className="w-4 h-4 text-[#98C1D9] shrink-0" />
+                          <h4 className="text-sm font-bold text-[#F1F5F9]">{group.title}</h4>
+                        </div>
+                        <span className="text-xs text-[#A7B7CC]">{group.subtitle}</span>
+                      </div>
+                      <div className="divide-y divide-[#253042]">
+                        {group.items.map((item, sIdx) => (
+                          <div
+                            key={sIdx}
+                            className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-[#1D2432]/70 transition-colors"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-[#F1F5F9]">{item.action}</div>
+                              {item.detail && (
+                                <div className="text-xs text-[#A7B7CC] mt-0.5">{item.detail}</div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {item.keys.map((k, kIdx) => (
+                                <React.Fragment key={kIdx}>
+                                  {kIdx > 0 && k !== '–' && item.keys[kIdx - 1] !== '–' && (
+                                    <span className="text-[11px] text-[#7C90AA] font-mono">+</span>
+                                  )}
+                                  {k === '–' ? (
+                                    <span className="text-[11px] text-[#7C90AA] font-mono px-0.5">–</span>
+                                  ) : (
+                                    <kbd className="min-w-[26px] h-6.5 px-2 inline-flex items-center justify-center rounded-md bg-[#293241] border border-[#3B4C66] border-b-2 text-xs font-mono font-bold text-[#E0FBFC] whitespace-nowrap">
+                                      {k}
+                                    </kbd>
+                                  )}
+                                </React.Fragment>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Article Prev / Next Stepper */}
