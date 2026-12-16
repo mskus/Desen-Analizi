@@ -4,7 +4,6 @@ import {
   Search,
   CheckCircle2,
   ArrowRight,
-  BookmarkPlus,
   Trash2,
   Share2,
   Copy,
@@ -34,6 +33,8 @@ interface LibraryTabProps {
     pattern: PatternData,
     updates: { isFavorite?: boolean; tags?: string[] }
   ) => void;
+  scope?: LibraryScopeOption;
+  onChangeScope?: (scope: LibraryScopeOption) => void;
 }
 
 const CATEGORIES = [
@@ -71,13 +72,19 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
   onDeletePattern,
   onOpenVersionHistory,
   onUpdatePatternMetadata,
+  scope: controlledScope,
+  onChangeScope,
 }) => {
-  const [libraryScope, setLibraryScope] = useState<LibraryScopeOption>('all');
+  const [internalLibraryScope, setInternalLibraryScope] = useState<LibraryScopeOption>('all');
+  const libraryScope = controlledScope ?? internalLibraryScope;
+  const setLibraryScope = (next: LibraryScopeOption) => {
+    setInternalLibraryScope(next);
+    onChangeScope?.(next);
+  };
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Tümü');
   const [selectedGauge, setSelectedGauge] = useState<string>('Tümü');
   const [barRange, setBarRange] = useState<BarRangeOption>('all');
-  const [onlyFavorites, setOnlyFavorites] = useState<boolean>(false);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [ownerFilter, setOwnerFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('recent');
@@ -193,11 +200,6 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
   }, [allPatterns, isSuperAdmin]);
 
-  const favoriteCount = useMemo(
-    () => allPatterns.filter((p) => Boolean(p.isFavorite)).length,
-    [allPatterns]
-  );
-
   const scopeCounts = useMemo(() => {
     const valid = Array.isArray(allPatterns) ? allPatterns.filter((p) => p && p.id) : [];
     const mine = valid.filter((p) => !BUILTIN_IDS.has(p.id)).length;
@@ -218,7 +220,6 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
         (k) => guideBars[k as GuideBarId]?.active
       ).length;
 
-      if (onlyFavorites && !pat.isFavorite) return false;
       if (selectedCategory !== 'Tümü' && pat.category !== selectedCategory) return false;
       if (selectedGauge !== 'Tümü' && (pat.machine?.gauge || '') !== selectedGauge) return false;
 
@@ -278,7 +279,6 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     selectedCategory,
     selectedGauge,
     barRange,
-    onlyFavorites,
     selectedTag,
     ownerFilter,
     isSuperAdmin,
@@ -292,7 +292,6 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     selectedCategory !== 'Tümü' ||
     selectedGauge !== 'Tümü' ||
     barRange !== 'all' ||
-    onlyFavorites ||
     selectedTag !== null ||
     ownerFilter !== 'all';
 
@@ -302,45 +301,15 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     setSelectedCategory('Tümü');
     setSelectedGauge('Tümü');
     setBarRange('all');
-    setOnlyFavorites(false);
     setSelectedTag(null);
     setOwnerFilter('all');
   };
 
+  // Mark prop used for backward compatibility with App caller
+  void onSaveCurrentToLibrary;
+
   const librarySidebar = (
     <>
-      <CadSidebarSection title="Kütüphane İşlemleri">
-        <div className="space-y-1.5">
-          <button
-            type="button"
-            onClick={onSaveCurrentToLibrary}
-            className="w-full h-8 px-2.5 bg-[#EE6C4D] hover:bg-[#E05A3B] text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
-            <span>Aktif Deseni Kaydet</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setOnlyFavorites((prev) => !prev)}
-            className={`w-full h-7.5 px-2.5 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
-              onlyFavorites
-                ? 'bg-amber-950/60 text-amber-200 border-amber-600/80'
-                : 'bg-[#151B26] text-[#A7B7CC] hover:text-white border-[#324056]'
-            }`}
-          >
-            <span className="flex items-center gap-1.5">
-              <Star
-                className={`w-3.5 h-3.5 ${
-                  onlyFavorites ? 'text-amber-400 fill-amber-400' : 'text-[#98C1D9]'
-                }`}
-              />
-              <span>Yalnızca Favoriler</span>
-            </span>
-            <span className="font-mono text-[11px] tabular-nums">{favoriteCount}</span>
-          </button>
-        </div>
-      </CadSidebarSection>
-
       <CadSidebarSection title="Gelişmiş Arama & Filtre">
         <div className="space-y-1.5">
           <div className="relative">
@@ -530,42 +499,6 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
           )}
         </div>
       )}
-
-      {/* Kayıt Kaynağı Sekme Şeridi (Kayıtlılarım / Tüm Kütüphane / Hazır Şablonlar) */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#151B26] border border-[#324056]">
-          {(
-            [
-              { id: 'all', label: 'Tüm Kütüphane', count: scopeCounts.all },
-              { id: 'mine', label: 'Kayıtlılarım', count: scopeCounts.mine },
-              { id: 'builtin', label: 'Hazır Şablonlar', count: scopeCounts.builtin },
-            ] as const
-          ).map((scope) => {
-            const active = libraryScope === scope.id;
-            return (
-              <button
-                key={scope.id}
-                type="button"
-                onClick={() => setLibraryScope(scope.id)}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                  active
-                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                    : 'text-[#A7B7CC] hover:text-white hover:bg-[#1D2432]'
-                }`}
-              >
-                <span>{scope.label}</span>
-                <span className="font-mono text-[10px] opacity-80 tabular-nums">
-                  {scope.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <span className="text-[11px] font-mono text-[#7C90AA]">
-          {filteredPatterns.length} desen listeleniyor
-        </span>
-      </div>
 
       {filteredPatterns.length === 0 ? (
         <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-10 text-center space-y-3">

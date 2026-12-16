@@ -2,8 +2,6 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
   memoryLocalCache,
   setLogLevel,
   doc,
@@ -37,34 +35,16 @@ export function createGoogleAuthProvider(includeGmailScopes = false): GoogleAuth
   return provider;
 }
 
-// Initialize Firestore with custom Database ID, persistent offline cache, and reliable long-polling
-function createFirestoreInstance() {
-  try {
-    return initializeFirestore(
-      app,
-      {
-        experimentalForceLongPolling: true,
-        ignoreUndefinedProperties: true,
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
-        }),
-      },
-      firebaseConfig.firestoreDatabaseId
-    );
-  } catch {
-    return initializeFirestore(
-      app,
-      {
-        experimentalForceLongPolling: true,
-        ignoreUndefinedProperties: true,
-        localCache: memoryLocalCache(),
-      },
-      firebaseConfig.firestoreDatabaseId
-    );
-  }
-}
-
-export const db = createFirestoreInstance();
+// Initialize Firestore strictly with in-memory cache ONLY (zero IndexedDB / disk persistence for license & pattern security)
+export const db = initializeFirestore(
+  app,
+  {
+    experimentalForceLongPolling: true,
+    ignoreUndefinedProperties: true,
+    localCache: memoryLocalCache(),
+  },
+  firebaseConfig.firestoreDatabaseId
+);
 
 // Firestore Error Handling Standard as per Firebase Skill
 export enum OperationType {
@@ -127,7 +107,7 @@ export async function testConnection() {
     );
     await Promise.race([connectionCheck, timeout]);
   } catch {
-    // Offline cache keeps the app working seamlessly when backend is temporarily unreachable
+    // Live onlineLicenseGuard enforces full-screen lock when backend is unreachable
   }
 }
 

@@ -21,14 +21,12 @@ import {
   getPatternNeedleSpan,
   resolveStitchVisualStyle,
 } from './gpuUtils';
-import { calculateGuideBarMetrics } from '../../utils/fabricCalculator';
 import type { Gpu2DViewerActions } from './Gpu2DFabricViewport';
 import type { Fabric3DViewerActions } from './Fabric3DViewer';
 import type { Kinematics3DViewerActions, KinematicsTelemetry } from './NeedleKinematics3DViewer';
 import {
   Lock,
   ArrowRight,
-  Eye,
   ArrowRightLeft,
   ArrowUpDown,
   Activity,
@@ -389,41 +387,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
   }, [simPrefs.activeThreadingBar, pattern.guideBars, activeGuideBarIds]);
 
   const needleSpan = useMemo(() => getPatternNeedleSpan(pattern), [pattern]);
-
-  // Exact total wire count (toplam tel sayısı) per active guide bar across the full fabric width
-  const guideBarWireMetrics = useMemo(() => {
-    const map: Partial<Record<GuideBarId, ReturnType<typeof calculateGuideBarMetrics>>> = {};
-    activeGuideBarIds.forEach((gbId) => {
-      const cfg = pattern.guideBars?.[gbId];
-      if (cfg) {
-        map[gbId] = calculateGuideBarMetrics(
-          gbId,
-          cfg,
-          pattern.rows,
-          pattern.machine,
-          pattern.safety,
-          fabricWidthCm
-        );
-      }
-    });
-    return map;
-  }, [activeGuideBarIds, pattern.guideBars, pattern.rows, pattern.machine, pattern.safety, fabricWidthCm]);
-
-  const totalVisibleWires = useMemo(() => {
-    return activeGuideBarIds.reduce((sum, gbId) => {
-      if (visibleBars[gbId] === false) return sum;
-      return sum + (guideBarWireMetrics[gbId]?.requiredYarnCount || 0);
-    }, 0);
-  }, [activeGuideBarIds, visibleBars, guideBarWireMetrics]);
-
-  // Single click: select guide bar for threading editing
-  const handleSelectGuideBar = (gbId: GuideBarId) => {
-    onChangeSimPrefs({
-      activeThreadingBar: gbId,
-      isolateActiveBar: false,
-      isolatedBar: null,
-    });
-  };
+  void maxActiveGuideBars;
 
   // Double click: toggle guide bar passive/hidden vs active/visible in simulation
   const handleToggleGuideBarPassive = (gbId: GuideBarId) => {
@@ -627,88 +591,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
         </div>
       </div>
 
-      {/* 2. Unified Active Guide Bars List (Single-click = Edit, Double-click = Passive/Active) */}
-      <div className="p-2.5 space-y-1.5">
-        <div className="flex items-center justify-between gap-1">
-          <span className="text-[11px] font-semibold text-[#98C1D9] flex items-center gap-1">
-            <Eye className="w-3.5 h-3.5 text-[#98C1D9]" />
-            <span>Taraklar</span>
-          </span>
-          <span
-            className="text-[11px] font-mono text-[#E0FBFC] tabular-nums"
-            title="Görünür aktif tarakların toplam tel sayısı"
-          >
-            {totalVisibleWires.toLocaleString('tr-TR')} tel
-          </span>
-        </div>
-
-        <div className="space-y-1">
-          {activeGuideBarIds.map((gbId) => {
-            const cfg = pattern.guideBars?.[gbId];
-            const metrics = guideBarWireMetrics[gbId];
-            const isVisible = visibleBars[gbId] !== false;
-            const isSelected = selectedEditingBar === gbId;
-            const wireCount = metrics?.requiredYarnCount ?? 0;
-
-            return (
-              <button
-                key={gbId}
-                type="button"
-                onClick={() => handleSelectGuideBar(gbId)}
-                onDoubleClick={(e) => {
-                  e.preventDefault();
-                  handleToggleGuideBarPassive(gbId);
-                }}
-                title={`${gbId}: ${wireCount.toLocaleString('tr-TR')} tel — Tek tık: Düzenle · Çift tık: ${
-                  isVisible ? 'Pasif Yap' : 'Aktif Et'
-                }`}
-                className={`w-full px-2 py-1.5 rounded-md text-[11px] font-mono font-semibold flex items-center justify-between gap-2 border transition-colors cursor-pointer select-none ${
-                  !isVisible
-                    ? isSelected
-                      ? 'bg-[#151B26] border-[#98C1D9]/60 text-[#7C90AA] line-through opacity-75'
-                      : 'bg-[#151B26]/80 border-[#253042] text-[#7C90AA] line-through opacity-55 hover:opacity-85'
-                    : isSelected
-                    ? 'bg-[#3D5A80]/45 border-[#98C1D9] text-[#E0FBFC]'
-                    : 'bg-[#293241] border-[#324056] text-[#E2ECF5] hover:border-[#4A6C96] hover:text-white'
-                }`}
-              >
-                <span className="flex items-center gap-1.5">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
-                    style={{
-                      backgroundColor: cfg?.color || '#98C1D9',
-                      opacity: isVisible ? 1 : 0.3,
-                    }}
-                  />
-                  <span>{gbId}</span>
-                </span>
-                <span
-                  className={`tabular-nums ${
-                    isVisible
-                      ? isSelected
-                        ? 'text-[#E0FBFC]'
-                        : 'text-[#98C1D9]'
-                      : 'text-[#7C90AA]'
-                  }`}
-                >
-                  {wireCount.toLocaleString('tr-TR')} tel
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <p className="text-[10px] text-[#7C90AA] leading-tight">
-          Tek tık: Düzenle · Çift tık: Pasif / Aktif
-        </p>
-        {maxActiveGuideBars < 6 && (
-          <p className="text-[10px] text-amber-300 leading-tight">
-            Demo: En fazla {maxActiveGuideBars} aktif tarak kullanılabilir.
-          </p>
-        )}
-      </div>
-
-      {/* 3. Pattern Scale (Width X, Height Y, & Global Yarn Thickness) */}
+      {/* 2. Pattern Scale (Width X, Height Y, & Global Yarn Thickness) */}
       <div className="p-2.5 space-y-1.5">
         <div className="flex items-center justify-between text-[11px]">
           <span className="font-semibold text-[#98C1D9]">Desen Ölçeği &amp; İplik</span>
@@ -1209,6 +1092,17 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
     }
   };
 
+  const handleCustomFitVertical = () => {
+    onChangeSimPrefs({ viewFocusMode: 'full', isAutoZoom: false });
+    if (engineMode === 'gpu_2d') {
+      gpu2dActionsRef.current?.fitVertical();
+    } else if (engineMode === 'fabric_3d') {
+      fabric3dActionsRef.current?.fitFull();
+    } else if (engineMode === 'kinematics_3d') {
+      kinematics3dActionsRef.current?.fitFull();
+    }
+  };
+
   const customZoomLabel = engineMode === 'gpu_2d' ? `%${gpu2dZoomPercent}` : undefined;
   const onCustomZoomIn =
     engineMode === 'gpu_2d' ? () => gpu2dActionsRef.current?.zoomIn() : undefined;
@@ -1218,6 +1112,8 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
     engineMode === 'standard_2d' ? undefined : handleCustomFitHorizontal;
   const onCustomFitHorizontal =
     engineMode === 'standard_2d' ? undefined : handleCustomFitHorizontal;
+  const onCustomFitVertical =
+    engineMode === 'standard_2d' ? undefined : handleCustomFitVertical;
 
   return (
     <div className="w-full">
@@ -1252,6 +1148,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
         onCustomZoomOut={onCustomZoomOut}
         onCustomFitView={onCustomFitView}
         onCustomFitHorizontal={onCustomFitHorizontal}
+        onCustomFitVertical={onCustomFitVertical}
         customViewport={customViewport}
         customViewportLabel={customViewportLabel}
         customViewportSuffix={customViewportSuffix}

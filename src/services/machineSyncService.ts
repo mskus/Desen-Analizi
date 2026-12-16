@@ -7,7 +7,7 @@ import {
   query,
   limit,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { MachineProfile, SavedMachineProfile } from '../types';
 import { defaultMachine } from '../data/patternLibrary';
 
@@ -51,6 +51,7 @@ function normalizeSavedMachine(raw: unknown): SavedMachineProfile | null {
     name: item.name.trim().slice(0, 120),
     widthCm,
     machine: mergedMachine,
+    ownerUid: typeof item.ownerUid === 'string' && item.ownerUid.trim() ? item.ownerUid.trim().slice(0, 128) : undefined,
     createdAt: typeof item.createdAt === 'string' && item.createdAt ? item.createdAt.slice(0, 60) : new Date().toISOString(),
     updatedAt: typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt.slice(0, 60) : undefined,
   };
@@ -107,6 +108,9 @@ export function createMachineSlugId(name: string): string {
 export function subscribeToSavedMachines(
   onUpdate: (machines: SavedMachineProfile[]) => void
 ): () => void {
+  if (!auth.currentUser) {
+    return () => {};
+  }
   const q = query(collection(db, 'machines'), limit(100));
   const unsubscribe = onSnapshot(
     q,
@@ -146,11 +150,13 @@ export async function saveMachineProfileToCloud(
     if (cleanMachine.totalNeedles === undefined) {
       delete cleanMachine.totalNeedles;
     }
+    const currentUid = auth.currentUser?.uid || '';
     const payload: Record<string, unknown> = {
       id: safe.id,
       name: safe.name,
       widthCm: safe.widthCm,
       machine: cleanMachine,
+      ownerUid: safe.ownerUid || currentUid,
       createdAt: safe.createdAt,
     };
     if (safe.updatedAt) {

@@ -5,15 +5,33 @@ import { FabricTensionChart } from './FabricTensionChart';
 import { CadWorkspaceLayout, CadSidebarSection } from './ui/StudioPrimitives';
 import { NumericInput } from './common/NumericInput';
 import { buildTechnicalDossierPdf } from '../utils/technicalReportPdf';
-import { computeTechnicalAnalysis, GUIDE_BAR_ORDER } from '../utils/technicalAnalysisHelper';
+import {
+  computeTechnicalAnalysis,
+  GUIDE_BAR_ORDER,
+  TechnicalAnalysisResult,
+} from '../utils/technicalAnalysisHelper';
+import {
+  computeTechnicalAnalysisAsync,
+  isStaleWorkerError,
+} from '../workers/cadWorkerClient';
+import {
+  AdvisorRecommendation,
+  evaluatePatternAdvisor,
+  PatternAdvisorReport,
+} from '../utils/patternAdvisor';
 import {
   BarChart3,
   Activity,
   LayoutGrid,
   ShieldCheck,
   AlertTriangle,
+  AlertOctagon,
+  ArrowUpRight,
   CheckCircle2,
+  Lightbulb,
   Scale,
+  Sparkles,
+  Wrench,
   FileText,
   Download,
   Share2,
@@ -27,6 +45,9 @@ interface AnalysisTabProps {
   userEmail?: string;
   onChangeMachine?: (machine: MachineProfile) => void;
   onOpenSafetySettings?: () => void;
+  advisorReport?: PatternAdvisorReport;
+  onApplyAdvisorFix?: (recommendation: AdvisorRecommendation, useSecondary?: boolean) => void;
+  onApplyAllSafeFixes?: () => void;
 }
 
 type AnalysisSectionFilter = 'all' | 'summary' | 'consumption' | 'tension' | 'report';
@@ -37,6 +58,9 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
   userEmail,
   onChangeMachine,
   onOpenSafetySettings,
+  advisorReport,
+  onApplyAdvisorFix,
+  onApplyAllSafeFixes,
 }) => {
   const [sectionFilter, setSectionFilter] = useState<AnalysisSectionFilter>('all');
   const [targetFabricMeters, setTargetFabricMeters] = useState<number>(500);
@@ -58,15 +82,66 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
   const machine = pattern.machine;
   const rows = pattern.rows || [];
 
-  const { activeBars, barCalculations, alerts, autoSummary, difficulty, readinessStatus, consumption } = useMemo(
-    () =>
-      computeTechnicalAnalysis({
+  const [technicalResult, setTechnicalResult] = useState<TechnicalAnalysisResult>(() =>
+    computeTechnicalAnalysis({
+      pattern,
+      fabricWidthCm,
+      targetFabricMeters,
+      wastePct,
+    })
+  );
+
+  const isFirstAnalysisMountRef = React.useRef(true);
+  useEffect(() => {
+    if (isFirstAnalysisMountRef.current) {
+      isFirstAnalysisMountRef.current = false;
+      return;
+    }
+    let cancelled = false;
+    computeTechnicalAnalysisAsync(
+      {
         pattern,
         fabricWidthCm,
         targetFabricMeters,
         wastePct,
+      },
+      'analysis-tab'
+    )
+      .then((res) => {
+        if (!cancelled) {
+          setTechnicalResult(res);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && !isStaleWorkerError(err)) {
+          setTechnicalResult(
+            computeTechnicalAnalysis({
+              pattern,
+              fabricWidthCm,
+              targetFabricMeters,
+              wastePct,
+            })
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pattern, fabricWidthCm, targetFabricMeters, wastePct]);
+
+  const { activeBars, barCalculations, alerts, autoSummary, difficulty, readinessStatus, consumption } =
+    technicalResult;
+
+  const effectiveAdvisor = useMemo(
+    () =>
+      advisorReport ??
+      evaluatePatternAdvisor({
+        pattern,
+        fabricWidthCm,
+        analysis: technicalResult,
       }),
-    [pattern, fabricWidthCm, targetFabricMeters, wastePct]
+    [advisorReport, pattern, fabricWidthCm, technicalResult]
   );
 
   // Sync readiness badge with dynamic peak tension (same threshold model as FabricTensionChart)
@@ -359,6 +434,105 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
               <div className="p-3 rounded-lg bg-[#151B26] border border-[#253042] text-xs text-[#E0FBFC] leading-relaxed">
                 {autoSummary}
               </div>
+
+              {/* Akıllı Mühendislik Asistanı — Tek Tıkla Düzeltme Kartları */}
+              {effectiveAdvisor.recommendations.length > 0 && (
+                <div className="pt-2 border-t border-[#253042] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#98C1D9]" />
+                      <h3 className="text-xs font-bold text-[#F1F5F9]">
+                        Akıllı Mühendislik Asistanı Önerileri
+                      </h3>
+                      <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#151B26] border border-[#324056] text-[#98C1D9] tabular-nums">
+                        Sağlık {effectiveAdvisor.healthScore}/100
+                      </span>
+                    </div>
+                    {onApplyAllSafeFixes && effectiveAdvisor.safeAutoFixCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={onApplyAllSafeFixes}
+                        className="h-7.5 px-3 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer wk-press"
+                      >
+                        <Wrench className="w-3.5 h-3.5" />
+                        <span>
+                          Tüm Güvenli Düzeltmeleri Uygula ({effectiveAdvisor.safeAutoFixCount})
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {effectiveAdvisor.recommendations.map((rec) => {
+                      const isCrit = rec.severity === 'critical';
+                      const isWarn = rec.severity === 'warning';
+                      return (
+                        <div
+                          key={rec.id}
+                          className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 text-xs wk-card-hover ${
+                            isCrit
+                              ? 'bg-rose-950/35 border-rose-700/70 text-rose-100'
+                              : isWarn
+                              ? 'bg-amber-950/30 border-amber-700/65 text-amber-100'
+                              : 'bg-[#151B26] border-[#324056] text-[#E0FBFC]'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2">
+                            {isCrit ? (
+                              <AlertOctagon className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                            ) : isWarn ? (
+                              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                            ) : (
+                              <Lightbulb className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                            )}
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="font-bold">{rec.title}</div>
+                              <p className="text-[11px] opacity-90 leading-relaxed">
+                                {rec.description}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                            <span className="text-[10px] font-mono text-[#98C1D9]">
+                              {rec.impactLabel}
+                            </span>
+                            {onApplyAdvisorFix && (
+                              <div className="flex items-center gap-1.5 ml-auto">
+                                {rec.secondaryActionLabel && rec.secondaryFixType && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onApplyAdvisorFix(rec, true)}
+                                    className="h-7 px-2.5 rounded-lg bg-[#293241] hover:bg-[#323E52] border border-[#3B4C66] text-[11px] font-semibold text-[#E2ECF5] cursor-pointer wk-press"
+                                  >
+                                    {rec.secondaryActionLabel}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => onApplyAdvisorFix(rec, false)}
+                                  className={`h-7 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer wk-press ${
+                                    isCrit
+                                      ? 'bg-rose-600/90 hover:bg-rose-500 text-white'
+                                      : isWarn
+                                      ? 'bg-amber-600/90 hover:bg-amber-500 text-white'
+                                      : 'bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC]'
+                                  }`}
+                                >
+                                  <span>{rec.actionLabel}</span>
+                                  {rec.fixType === 'jump_to_course' && (
+                                    <ArrowUpRight className="w-3 h-3 shrink-0" />
+                                  )}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {alerts.map((al, idx) => (

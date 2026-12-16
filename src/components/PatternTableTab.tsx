@@ -24,8 +24,13 @@ import {
   Filter,
   CheckSquare,
   Square,
+  BookOpen,
+  Code2,
+  X,
+  Repeat,
+  Zap,
 } from 'lucide-react';
-import { CadWorkspaceLayout, CadSidebarSection } from './ui/StudioPrimitives';
+import { CadWorkspaceLayout } from './ui/StudioPrimitives';
 import {
   ALL_GB_IDS,
   ALL_DOUBLE_MODES,
@@ -51,11 +56,16 @@ import {
 import { calculateGuideBarMetrics } from '../utils/fabricCalculator';
 
 export type { StitchLoopMode, SkipBehaviorMode };
+export type TableNotationMode = '4_step' | '2_step';
 
 interface PatternTableTabProps {
   pattern: PatternData;
   fabricWidthCm?: number;
   userEmail?: string;
+  notationMode?: TableNotationMode;
+  onChangeNotationMode?: (mode: TableNotationMode) => void;
+  stitchGuideOpen?: boolean;
+  onChangeStitchGuideOpen?: (open: boolean) => void;
   onUpdateTableExtras?: (
     mayDensity: string,
     rackTensionRows: RackTensionRow[],
@@ -65,90 +75,189 @@ interface PatternTableTabProps {
   ) => void;
 }
 
+type StitchGuideCategory = 'Temel Örme' | 'Çözgülü Örgü' | 'Çift Plaka & Özel';
+
 interface StitchModeMeta {
   label: string;
   shortCode: string;
+  category: StitchGuideCategory;
   formula: string;
+  formula2Step: string;
+  example4Step: string;
+  example2Step: string;
   description: string;
+  detailedMechanics: string;
+  usageArea: string;
   badgeClass: string;
 }
+
+const ALL_STITCH_LOOP_MODES: StitchLoopMode[] = [
+  'closed_lap',
+  'open_lap',
+  'pillar',
+  'tricot',
+  'cord',
+  'atlas',
+  'double_bed',
+  'front_bed',
+  'back_bed',
+  'inlay',
+  'terry_pile',
+];
 
 const MODE_LABELS: Record<StitchLoopMode, StitchModeMeta> = {
   closed_lap: {
     label: 'Kapalı İlmek',
     shortCode: 'KP',
+    category: 'Temel Örme',
     formula: "N · N+w · N'+w · N'",
+    formula2Step: '1-0 / 1-2 (Zıt Yön)',
+    example4Step: '0-1-2-1 · 2-1-0-1',
+    example2Step: '1-0, 1-2',
     description: 'Overlap ve Underlap zıt yönlü (çapraz bacaklı kapalı boyun)',
+    detailedMechanics:
+      'İğne önü yatırma (Overlap: N→N+w) ile iğne arkası dönüş/geçiş (Underlap: N+w→N\') zıt yönde gerçekleşir. İplik bacakları ilmek boğazında birbirini çaprazlar, kilitli ve yüksek boyutsal kararlılığa sahip sıkı bir ilmek başı oluşturur.',
+    usageArea: 'Zemin kilitleme, boyutsal stabilite gerektiren triko ve raşel dokular',
     badgeClass: 'bg-sky-950/80 text-sky-200 border-sky-700/70',
   },
   open_lap: {
     label: 'Açık İlmek',
     shortCode: 'AÇ',
+    category: 'Temel Örme',
     formula: "N · N+w · N' · N'+w",
+    formula2Step: '0-1 / 0-1 (Aynı Yön)',
+    example4Step: '0-1-0-1 · 0-1-0-1',
+    example2Step: '1-1, 1-1',
     description: 'Overlap ve Underlap aynı yönlü (paralel açık bacak)',
+    detailedMechanics:
+      'İğne önü yatırma ve iğne arkası geçiş aynı yanal yönde hareket eder. İlmek bacakları çaprazlanmadan paralel açık kalır; kumaşa yüksek esneklik, yumuşak tuşe ve pürüzsüz yüzey kazandırır.',
+    usageArea: 'Elastik dantel, tül, ince astar ve yüksek esnemeli spor kumaşlar',
     badgeClass: 'bg-teal-950/80 text-teal-200 border-teal-700/70',
   },
   pillar: {
     label: 'Zincir (Pillar)',
     shortCode: 'ZN',
+    category: 'Temel Örme',
     formula: 'N · N+w · N+w · N',
+    formula2Step: '1-0 / 1-0 (Dikey Zincir)',
+    example4Step: '0-1-1-0 · 0-1-1-0',
+    example2Step: '1-0, 1-0',
     description: 'Tek iğne ekseninde yanal kaymasız dikey zincir kolonu',
+    detailedMechanics:
+      'İplik her kursta yalnızca kendi iğnesi etrafında (N↔N+w) dönerek komşu çubuğa geçmez. Boyuna yönde sıfıra yakın uzama ve çok yüksek çekme mukavemeti sağlar; komşu atkı/dolgu ipliklerini dikey sütunda bağlar.',
+    usageArea: 'Teknik tekstil, ağ/file kenar kilidi, atkılı zemin taşıyıcı sütun',
     badgeClass: 'bg-indigo-950/80 text-indigo-200 border-indigo-700/70',
   },
   tricot: {
     label: 'Triko (1×1)',
     shortCode: 'TR',
+    category: 'Çözgülü Örgü',
     formula: 'N · N+1 · N+2 · N+1',
+    formula2Step: '1-0 / 1-2 (1 İğne Zikzak)',
+    example4Step: '0-1-2-1 · 2-1-0-1',
+    example2Step: '1-0, 1-2',
     description: '1 iğne atlamalı standart çözgülü triko zikzak örgüsü',
+    detailedMechanics:
+      'İki komşu iğne arasında simetrik kapalı zikzak hareketi kurar. Tek tarakta dahi bağımsız kumaş oluşturabilir; çift taraklı yapılarda karşı yönlü yatırmayla kıvrılmayı sıfırlar.',
+    usageArea: 'Klasik triko astar, gömleklik, zemin sabitleme ve hafif rölyef tabanı',
     badgeClass: 'bg-emerald-950/80 text-emerald-200 border-emerald-700/70',
   },
   cord: {
     label: 'Kord (2×1)',
     shortCode: 'KR',
+    category: 'Çözgülü Örgü',
     formula: 'N · N+1 · N+3 · N+2',
+    formula2Step: '1-0 / 2-3 (2 İğne Yatırım)',
+    example4Step: '0-1-3-2 · 3-2-0-1',
+    example2Step: '1-0, 2-3',
     description: '2 iğne atlamalı geniş yatırımlı kord stabilizasyon örgüsü',
+    detailedMechanics:
+      'Underlap adımında 2 iğne aralığı atlayarak arka yüzde belirgin çapraz iplik yüzdürmeleri üretir. Enine esnemeyi ciddi ölçüde sınırlar, gramaj ve mekanik rijitliği yükseltir.',
+    usageArea: 'Otomotiv döşemelik, halı taşıyıcı taban, yüksek gramajlı koruyucu katman',
     badgeClass: 'bg-cyan-950/80 text-cyan-200 border-cyan-700/70',
   },
   atlas: {
     label: 'Atlas (Merdiven)',
     shortCode: 'AT',
+    category: 'Çözgülü Örgü',
     formula: 'Açık İlerleme · Kapalı Dönüş',
+    formula2Step: '0-1 / 1-2 / 2-3 / 3-2',
+    example4Step: '0-1-1-2 · 2-3-3-2',
+    example2Step: '1-1, 2-2, 3-2, 2-1',
     description: 'Çok kurslu kademeli ilerleme ve dönüş tepesinde kapalı kilit',
+    detailedMechanics:
+      'Birden fazla kurs boyunca aynı yönde açık ilmeklerle kademeli ilerler, dönüş tepe/vadi noktasında iğne deliği oluşumunu engellemek için tek kurs kapalı ilmekle geri döner.',
+    usageArea: 'Simetrik merdiven efektli yüzeyler, pürüzsüz giyimlik ve desenli şeritler',
     badgeClass: 'bg-violet-950/80 text-violet-200 border-violet-700/70',
   },
   double_bed: {
     label: 'Çift Ray İlmek',
     shortCode: 'ÇR',
+    category: 'Çift Plaka & Özel',
     formula: 'N · N+w · N · N+w',
+    formula2Step: '1-1 / 1-1 (Çift Plaka)',
+    example4Step: '3-4-3-4 · 3-4-3-4',
+    example2Step: '4-4, 4-4',
     description: 'Ön ve arka iğne yatağında çift plaka ilmek oluşumu',
+    detailedMechanics:
+      'Hem ön plaka hem arka plaka iğnelerinde ilmek başı oluşturarak iki katmanı birbirine kenetler. Spacer, çift yüzlü halı ve HRD6-EL kilit katmanlarında temel bağlama hareketidir.',
+    usageArea: 'Çift plaka raşel (HRD6-EL), spacer ve çift yüzlü teknik kumaşlar',
     badgeClass: 'bg-[#293241] text-[#E0FBFC] border-[#3D5A80]',
   },
   front_bed: {
     label: 'Ön Ray İlmek',
     shortCode: 'ÖR',
+    category: 'Çift Plaka & Özel',
     formula: 'N · N+w · N+w · N+w',
+    formula2Step: '1-1 (Ön Plaka)',
+    example4Step: '3-4-4-4 · 3-4-4-4',
+    example2Step: '4-4, 4-4',
     description: 'Yalnızca ön iğne yatağında ilmek, arka yatakta bekleme',
+    detailedMechanics:
+      'İğne arkası (Step 3–4) aşamalarında iplik aynı iğne ekseninde kalarak yalnızca ön yüzey iğnelerinde ilmek oluşturur. Ön yüz desen ve pelüş tabanı oluşturmada kullanılır.',
+    usageArea: 'Çift plaka makinelerde ön yüz yüzeyi ve efekt tarakları',
     badgeClass: 'bg-blue-950/80 text-blue-200 border-blue-700/70',
   },
   back_bed: {
     label: 'Arka Ray İlmek',
     shortCode: 'AR',
+    category: 'Çift Plaka & Özel',
     formula: 'N · N · N · N+w',
+    formula2Step: '0-1 (Arka Plaka)',
+    example4Step: '3-3-3-4 · 3-3-3-4',
+    example2Step: '3-4, 3-4',
     description: 'Yalnızca arka iğne yatağında ilmek, ön yatakta geçiş',
+    detailedMechanics:
+      'Ön plaka adımlarında sabit kalıp yalnızca arka plaka dönüşünde +w ilmek atar. Arka yüzey taban kilitleme ve çift plaka dengesi sağlamak için tercih edilir.',
+    usageArea: 'Çift plaka arka yüz tabanı ve taşıyıcı denge tarağı',
     badgeClass: 'bg-slate-800/90 text-slate-200 border-slate-600/70',
   },
   inlay: {
     label: 'Atkı / Sabit (Inlay)',
     shortCode: 'TK',
+    category: 'Çift Plaka & Özel',
     formula: 'N · N · N · N',
+    formula2Step: '0-0 / 3-3 (İlmeksiz Atkı)',
+    example4Step: '0-0-0-0 · 3-3-3-3',
+    example2Step: '0-0, 3-3',
     description: 'İlmek başı oluşturmadan düz atkı / dolgu yatırması',
+    detailedMechanics:
+      'Overlap yapmadan iğne arkasından yalnızca yatay dolgu/atkı konumuna kayar. Zincir veya triko tarağının ilmekleri arasında sıkıştırılarak enine dayanım, dolgunluk ve rölyef kabartısı verir.',
+    usageArea: 'Rölyef dolgu, kalın halı atkısı, jakar desen efekt ve teknik takviye',
     badgeClass: 'bg-amber-950/80 text-amber-200 border-amber-700/70',
   },
   terry_pile: {
     label: 'Havlu / Bukle',
     shortCode: 'HV',
+    category: 'Çift Plaka & Özel',
     formula: "N · N+w · N+3w · N'",
+    formula2Step: '1-0 / 4-0 (Yüksek Hav)',
+    example4Step: '0-1-4-0 · 0-1-4-0',
+    example2Step: '1-0, 4-0',
     description: 'Yüzeyde hav halkası oluşturacak yüksek salınımlı bukle adımı',
+    detailedMechanics:
+      'Step 3 aşamasında platin/hav pimi üzerinden yüksek genlikli yatırma (N+3w ve üzeri) yaparak kumaş yüzeyinde hacimli bukle halkaları oluşturur. Atlama (ATLA) aktifken hav yüksekliği dinamik değişir.',
+    usageArea: 'Havlu, bukle yüzeyli otomotiv/ev tekstili ve yüksek havlı rölyef halı',
     badgeClass: 'bg-rose-950/80 text-rose-200 border-rose-700/70',
   },
 };
@@ -179,163 +288,115 @@ const STEP_PHASE_META: Record<
   },
 };
 
+const STITCH_PATH_BY_MODE: Record<StitchLoopMode, string> = {
+  closed_lap:
+    'M 8 21 C 11 16, 17 13, 18 8 C 18.5 4.2, 16.5 2.5, 14 2.5 C 11.5 2.5, 9.5 4.2, 10 8 C 11 13, 17 16, 20 21',
+  open_lap:
+    'M 7 21 C 8.5 14, 9.5 11, 9.5 7.5 C 9.5 4, 11.5 2.5, 14 2.5 C 16.5 2.5, 18.5 4, 18.5 7.5 C 18.5 11, 19.5 14, 21 21',
+  pillar:
+    'M 11 10 C 10 6, 11.2 3, 14 3 C 16.8 3, 18 6, 17 10 C 16 13, 12 13, 11 16 C 10 19, 11.5 21.5, 14 21.5 C 16.5 21.5, 18 19, 17 16',
+  tricot:
+    'M 6 20 C 5.5 16, 10.5 16, 10 20 L 18 7 C 17.5 3.2, 22.5 3.2, 22 7 L 10 18',
+  cord: 'M 4 19 C 3.5 15.5, 7 15.5, 6.5 19 L 21.5 6 C 21 2.8, 24.5 2.8, 24 6 L 6.5 19',
+  atlas: 'M 5 21 L 12 15 L 21 9 C 23.5 7.5, 23.5 4.5, 20.5 4.5 L 12 9 L 6 14',
+  double_bed:
+    'M 6 9 C 6 3.5, 11.5 3.5, 11.5 9 L 16.5 15 C 16.5 20.5, 22 20.5, 22 15',
+  front_bed: 'M 8 15 L 10 8 C 10.5 3.2, 17.5 3.2, 18 8 L 20 15',
+  back_bed: 'M 8 9 L 10 16 C 10.5 20.8, 17.5 20.8, 18 16 L 20 9',
+  inlay: 'M 3 12 L 25 12',
+  terry_pile: 'M 4 19 L 9 19 C 9.5 10, 10.5 3, 14 3 C 17.5 3, 18.5 10, 19 19 L 24 19',
+};
+
 const StitchModeSvgIcon: React.FC<{
   mode: StitchLoopMode;
   color?: string;
   className?: string;
-}> = ({ mode, color = '#98C1D9', className = 'w-7 h-6' }) => {
+  animate?: boolean;
+}> = ({ mode, color = '#98C1D9', className = 'w-7 h-6', animate = false }) => {
   const stroke = color;
   const muted = '#4F617B';
+  const pathD = STITCH_PATH_BY_MODE[mode];
+  const needleClass = animate ? 'wk-needle-beat' : '';
 
   return (
-    <svg
-      viewBox="0 0 28 24"
-      fill="none"
-      className={className}
-      aria-hidden="true"
-    >
-      {mode === 'closed_lap' && (
-        <>
-          <circle cx="14" cy="6" r="1.4" fill={muted} />
-          <path
-            d="M 8 21 C 11 16, 17 13, 18 8 C 18.5 4.2, 16.5 2.5, 14 2.5 C 11.5 2.5, 9.5 4.2, 10 8 C 11 13, 17 16, 20 21"
-            stroke={stroke}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </>
-      )}
-      {mode === 'open_lap' && (
-        <>
-          <circle cx="14" cy="6.5" r="1.4" fill={muted} />
-          <path
-            d="M 7 21 C 8.5 14, 9.5 11, 9.5 7.5 C 9.5 4, 11.5 2.5, 14 2.5 C 16.5 2.5, 18.5 4, 18.5 7.5 C 18.5 11, 19.5 14, 21 21"
-            stroke={stroke}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </>
-      )}
+    <svg viewBox="0 0 28 24" fill="none" className={className} aria-hidden="true">
+      {mode === 'closed_lap' && <circle cx="14" cy="6" r="1.4" fill={muted} className={needleClass} />}
+      {mode === 'open_lap' && <circle cx="14" cy="6.5" r="1.4" fill={muted} className={needleClass} />}
       {mode === 'pillar' && (
-        <>
-          <line x1="14" y1="2" x2="14" y2="22" stroke={muted} strokeWidth="1" strokeDasharray="2 2" />
-          <path
-            d="M 11 10 C 10 6, 11.2 3, 14 3 C 16.8 3, 18 6, 17 10 C 16 13, 12 13, 11 16 C 10 19, 11.5 21.5, 14 21.5 C 16.5 21.5, 18 19, 17 16"
-            stroke={stroke}
-            strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </>
+        <line x1="14" y1="2" x2="14" y2="22" stroke={muted} strokeWidth="1" strokeDasharray="2 2" />
       )}
       {mode === 'tricot' && (
         <>
-          <circle cx="8" cy="6" r="1.2" fill={muted} />
-          <circle cx="20" cy="6" r="1.2" fill={muted} />
-          <circle cx="8" cy="18" r="1.2" fill={muted} />
-          <circle cx="20" cy="18" r="1.2" fill={muted} />
-          <path
-            d="M 6 20 C 5.5 16, 10.5 16, 10 20 L 18 7 C 17.5 3.2, 22.5 3.2, 22 7 L 10 18"
-            stroke={stroke}
-            strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <circle cx="8" cy="6" r="1.2" fill={muted} className={needleClass} />
+          <circle cx="20" cy="6" r="1.2" fill={muted} className={needleClass} />
+          <circle cx="8" cy="18" r="1.2" fill={muted} className={needleClass} />
+          <circle cx="20" cy="18" r="1.2" fill={muted} className={needleClass} />
         </>
       )}
       {mode === 'cord' && (
         <>
-          <circle cx="5" cy="12" r="1.1" fill={muted} />
-          <circle cx="14" cy="12" r="1.1" fill={muted} />
-          <circle cx="23" cy="12" r="1.1" fill={muted} />
-          <path
-            d="M 4 19 C 3.5 15.5, 7 15.5, 6.5 19 L 21.5 6 C 21 2.8, 24.5 2.8, 24 6 L 6.5 19"
-            stroke={stroke}
-            strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <circle cx="5" cy="12" r="1.1" fill={muted} className={needleClass} />
+          <circle cx="14" cy="12" r="1.1" fill={muted} className={needleClass} />
+          <circle cx="23" cy="12" r="1.1" fill={muted} className={needleClass} />
         </>
       )}
       {mode === 'atlas' && (
         <>
-          <circle cx="6" cy="19" r="1.1" fill={muted} />
-          <circle cx="14" cy="12" r="1.1" fill={muted} />
-          <circle cx="22" cy="5" r="1.1" fill={muted} />
-          <path
-            d="M 5 21 L 12 15 L 21 9 C 23.5 7.5, 23.5 4.5, 20.5 4.5 L 12 9 L 6 14"
-            stroke={stroke}
-            strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <circle cx="6" cy="19" r="1.1" fill={muted} className={needleClass} />
+          <circle cx="14" cy="12" r="1.1" fill={muted} className={needleClass} />
+          <circle cx="22" cy="5" r="1.1" fill={muted} className={needleClass} />
         </>
       )}
       {mode === 'double_bed' && (
         <>
           <line x1="3" y1="6" x2="25" y2="6" stroke={muted} strokeWidth="1.2" strokeDasharray="2 2" />
           <line x1="3" y1="18" x2="25" y2="18" stroke={muted} strokeWidth="1.2" strokeDasharray="2 2" />
-          <path
-            d="M 6 9 C 6 3.5, 11.5 3.5, 11.5 9 L 16.5 15 C 16.5 20.5, 22 20.5, 22 15"
-            stroke={stroke}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
         </>
       )}
       {mode === 'front_bed' && (
         <>
           <line x1="3" y1="6" x2="25" y2="6" stroke={stroke} strokeOpacity="0.45" strokeWidth="1.2" />
           <line x1="3" y1="18" x2="25" y2="18" stroke={muted} strokeWidth="1" strokeDasharray="2 2" />
-          <path
-            d="M 8 15 L 10 8 C 10.5 3.2, 17.5 3.2, 18 8 L 20 15"
-            stroke={stroke}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
         </>
       )}
       {mode === 'back_bed' && (
         <>
           <line x1="3" y1="6" x2="25" y2="6" stroke={muted} strokeWidth="1" strokeDasharray="2 2" />
           <line x1="3" y1="18" x2="25" y2="18" stroke={stroke} strokeOpacity="0.45" strokeWidth="1.2" />
-          <path
-            d="M 8 9 L 10 16 C 10.5 20.8, 17.5 20.8, 18 16 L 20 9"
-            stroke={stroke}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
         </>
       )}
       {mode === 'inlay' && (
         <>
-          <circle cx="7" cy="9" r="1.3" fill={muted} />
-          <circle cx="14" cy="15" r="1.3" fill={muted} />
-          <circle cx="21" cy="9" r="1.3" fill={muted} />
-          <path
-            d="M 3 12 L 25 12"
-            stroke={stroke}
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          />
+          <circle cx="7" cy="9" r="1.3" fill={muted} className={needleClass} />
+          <circle cx="14" cy="15" r="1.3" fill={muted} className={needleClass} />
+          <circle cx="21" cy="9" r="1.3" fill={muted} className={needleClass} />
         </>
       )}
       {mode === 'terry_pile' && (
-        <>
-          <line x1="3" y1="19" x2="25" y2="19" stroke={muted} strokeWidth="1.2" strokeDasharray="2 2" />
-          <path
-            d="M 4 19 L 9 19 C 9.5 10, 10.5 3, 14 3 C 17.5 3, 18.5 10, 19 19 L 24 19"
-            stroke={stroke}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </>
+        <line x1="3" y1="19" x2="25" y2="19" stroke={muted} strokeWidth="1.2" strokeDasharray="2 2" />
+      )}
+
+      {/* Base yarn silhouette */}
+      <path
+        d={pathD}
+        stroke={stroke}
+        strokeOpacity={animate ? 0.35 : 1}
+        strokeWidth={mode === 'inlay' ? '2.2' : '2'}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Live animated yarn flow tracer when animate=true */}
+      {animate && (
+        <path
+          d={pathD}
+          pathLength={16}
+          stroke="#E0FBFC"
+          strokeWidth={mode === 'inlay' ? '2.4' : '2.1'}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="wk-stitch-tracer"
+        />
       )}
     </svg>
   );
@@ -369,8 +430,26 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
   pattern,
   fabricWidthCm = 410,
   userEmail,
+  notationMode: controlledNotationMode,
+  onChangeNotationMode,
+  stitchGuideOpen: controlledStitchGuideOpen,
+  onChangeStitchGuideOpen,
   onUpdateTableExtras,
 }) => {
+  const [internalNotationMode, setInternalNotationMode] = useState<TableNotationMode>('4_step');
+  const notationMode = controlledNotationMode ?? internalNotationMode;
+  const setNotationMode = (next: TableNotationMode) => {
+    setInternalNotationMode(next);
+    onChangeNotationMode?.(next);
+  };
+
+  const [internalStitchGuideOpen, setInternalStitchGuideOpen] = useState<boolean>(false);
+  const isStitchGuideOpen = controlledStitchGuideOpen ?? internalStitchGuideOpen;
+  const setStitchGuideOpen = (open: boolean) => {
+    setInternalStitchGuideOpen(open);
+    onChangeStitchGuideOpen?.(open);
+  };
+
   const initialSettings = useMemo(() => resolvePatternTableSettings(pattern), [pattern.id]);
   const [barModes, setBarModes] = useState<Record<GuideBarId, StitchLoopMode>>(initialSettings.barModes);
   const [skipBehaviors, setSkipBehaviors] = useState<Record<GuideBarId, SkipBehaviorMode>>(
@@ -385,6 +464,15 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
   const [selectedCourse, setSelectedCourse] = useState<number | null>(1);
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>('1-1');
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
+
+  // Stitch Guide Modal & 2'li / 4'lü Code Writer State
+  const [guideCategory, setGuideCategory] = useState<'Tümü' | StitchGuideCategory>('Tümü');
+  const [guideApplyBar, setGuideApplyBar] = useState<GuideBarId | 'ALL'>('GB1');
+  const [codeWriterOpen, setCodeWriterOpen] = useState<boolean>(true);
+  const [codeWriterBar, setCodeWriterBar] = useState<GuideBarId>('GB1');
+  const [codeWriterType, setCodeWriterType] = useState<TableNotationMode>('2_step');
+  const [codeWriterInput, setCodeWriterInput] = useState<string>('1-0, 1-2');
+  const [codeWriterRepeat, setCodeWriterRepeat] = useState<boolean>(true);
 
   // Manual Kumaş Sıklığı (May), Rack Tansiyon Tablosu, Not & Table-only 4-Step Edits
   const initialExtras = useMemo(() => loadPatternTableExtras(pattern), [pattern.id]);
@@ -427,7 +515,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
     selectedCourse: number | null;
   };
 
-  const [showStitchConfig, setShowStitchConfig] = useState<boolean>(true);
+  const [showStitchConfig, setShowStitchConfig] = useState<boolean>(false);
   const [rowFilter, setRowFilter] = useState<'all' | 'skips' | 'manual'>('all');
   const [focusBarFilter, setFocusBarFilter] = useState<'ALL' | GuideBarId>('ALL');
   const [courseSearch, setCourseSearch] = useState<string>('');
@@ -1489,265 +1577,274 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
     return map;
   }, [pattern.guideBars, pattern.machine, pattern.safety, fabricWidthCm, rows, finalExpandedRows]);
 
-  const tableSidebar = (
-    <>
-      <CadSidebarSection title="Dışa Aktar & Görünüm">
-        <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="h-9 px-3 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Download className="w-4 h-4 shrink-0" />
-              <span>CSV İndir</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleCopyTable}
-              className="h-9 px-3 bg-[#293241] hover:bg-[#323E52] text-[#F1F5F9] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Copy className="w-4 h-4 text-[#98C1D9] shrink-0" />
-              <span>Kopyala</span>
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowAllBars((prev) => !prev)}
-            className="w-full h-9 px-3 bg-[#151B26] hover:bg-[#293241] text-[#E2ECF5] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <span className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-[#98C1D9]" />
-              <span>Sütun Filtresi</span>
-            </span>
-            <span className="font-mono text-xs text-[#98C1D9] font-bold">
-              {showAllBars ? 'Tüm Taraklar' : 'Yalnızca Aktif'}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowStitchConfig((prev) => !prev)}
-            className={`w-full h-9 px-3 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
-              showStitchConfig
-                ? 'bg-[#3D5A80]/30 text-[#E0FBFC] border-[#98C1D9]/50'
-                : 'bg-[#151B26] hover:bg-[#293241] text-[#A7B7CC] border-[#324056]'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <SlidersHorizontal className="w-4 h-4" />
-              <span>Tarak İlmek Kartları</span>
-            </span>
-            <span className="font-mono text-xs font-bold">{showStitchConfig ? 'Açık' : 'Kapalı'}</span>
-          </button>
-          {(isTableManualOverride || tableEditCount > 0) && (
-            <button
-              type="button"
-              onClick={handleResetManualTableOverrides}
-              className="w-full h-9 px-3 bg-amber-950/60 hover:bg-amber-900/70 text-amber-200 border border-amber-700/70 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>Otomatik Hesaba Dön</span>
-            </button>
-          )}
-        </div>
-      </CadSidebarSection>
+  const visibleExpandedRows = useMemo<ComputedStepRow[]>(() => {
+    if (notationMode === '2_step') {
+      // In 2-step notation view, show Step 2 (OV - Overlap) and Step 4 (UN - Underlap) for every course
+      return filteredExpandedRows.filter(
+        (item) => item.stepInCourse === 2 || item.stepInCourse === 4
+      );
+    }
+    return filteredExpandedRows;
+  }, [filteredExpandedRows, notationMode]);
 
-      <CadSidebarSection title="Hızlı İlmek Presetleri">
-        <div className="space-y-1.5">
-          <button
-            type="button"
-            onClick={() => applySettingsUpdate({ barModes: { ...DEFAULT_HRD6_MODES } })}
-            className="w-full py-2 px-3 bg-[#3D5A80]/30 hover:bg-[#3D5A80]/50 text-[#E0FBFC] border border-[#3D5A80] rounded-lg text-xs font-semibold text-left cursor-pointer transition-colors flex flex-col gap-0.5"
-          >
-            <span>HRD6-EL Karma Yapı</span>
-            <span className="text-[11px] font-normal text-[#A7B7CC]">Ön / Arka / Çift ray standart dağılım</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => applySettingsUpdate({ barModes: { ...ALL_DOUBLE_MODES } })}
-            className="w-full py-2 px-3 bg-[#151B26] hover:bg-[#293241] text-[#E2ECF5] hover:text-white border border-[#324056] rounded-lg text-xs font-semibold text-left cursor-pointer transition-colors flex flex-col gap-0.5"
-          >
-            <span>Tümü Çift Ray İlmek</span>
-            <span className="text-[11px] font-normal text-[#7C90AA]">Tüm tarakları çift plaka ilmek yap</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              applySettingsUpdate({
-                barModes: { ...DEFAULT_HRD6_MODES },
-                skipBehaviors: { ...DEFAULT_SKIP_BEHAVIORS },
-                loopWidth: 1,
-                descendingStartModes: { ...DEFAULT_DESCENDING_MODES },
-              });
-              setSelectedDescendingTarget('ALL');
-            }}
-            className="w-full h-9 px-3 bg-[#151B26] hover:bg-[#293241] text-[#C8D5E5] hover:text-white border border-[#324056] rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-[#98C1D9]" />
-            <span>Tüm Ayarları Varsayılana Sıfırla</span>
-          </button>
-        </div>
-      </CadSidebarSection>
+  // Parse 2'li (pairs: [OV, UN]) or 4'lü (quads: [ÖN, OV, AR, UN]) sequences for the selected Guide Bar
+  const parsedCodeSequence = useMemo<{
+    courses: Array<[number, number, number, number]>;
+    error: string | null;
+  }>(() => {
+    const rawTokens = codeWriterInput
+      .trim()
+      .split(/[\s,;\/|–]+/)
+      .filter(Boolean);
+    if (rawTokens.length === 0) {
+      return { courses: [], error: null };
+    }
+    const nums: number[] = [];
+    for (const tok of rawTokens) {
+      if (!/^-?\d+$/.test(tok)) {
+        return { courses: [], error: `Geçersiz değer: "${tok}". Yalnızca tam sayı ve ayraç (- , / boşluk) kullanın.` };
+      }
+      nums.push(parseInt(tok, 10));
+    }
 
-      <CadSidebarSection
-        title="Hedef Tarak & Atlama"
-        right={<span className="text-xs font-mono font-bold text-[#E0FBFC]">{targetControlLabel}</span>}
-      >
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedDescendingTarget('ALL')}
-              className={`h-8 px-2.5 rounded-md text-xs font-bold border cursor-pointer transition-colors ${
-                selectedDescendingTarget === 'ALL'
-                  ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
-                  : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
-              }`}
-            >
-              Tümü
-            </button>
-            {displayBars.map((gbId) => {
-              const isSelectedTarget = selectedDescendingTarget === gbId;
-              const gbColor = pattern.guideBars[gbId]?.color || '#98C1D9';
-              return (
-                <button
-                  key={gbId}
-                  type="button"
-                  onClick={() => setSelectedDescendingTarget(gbId)}
-                  className={`h-8 px-2.5 rounded-md text-xs font-mono font-bold border cursor-pointer transition-colors ${
-                    isSelectedTarget
-                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]'
-                      : 'bg-[#151B26] text-[#C8D5E5] border-[#324056] hover:text-white'
-                  }`}
-                  style={
-                    !isSelectedTarget
-                      ? { borderBottomColor: gbColor, borderBottomWidth: '2px' }
-                      : undefined
-                  }
-                >
-                  {gbId}
-                </button>
-              );
-            })}
-          </div>
+    if (codeWriterType === '4_step') {
+      if (nums.length % 4 !== 0) {
+        return {
+          courses: [],
+          error: `4'lü format için kurs başına 4 sayı gerekir (şu an ${nums.length} sayı girildi).`,
+        };
+      }
+      const courses: Array<[number, number, number, number]> = [];
+      for (let i = 0; i < nums.length; i += 4) {
+        courses.push([nums[i], nums[i + 1], nums[i + 2], nums[i + 3]]);
+      }
+      return { courses, error: null };
+    }
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-amber-300 font-semibold">
-              <span>Atlama Davranışı (Skip)</span>
-              {!allSameSkipForControls && <span className="text-[11px] font-mono">Karma</span>}
-            </div>
-            {[
-              { id: 'front_skip' as const, label: 'Ön Atla', formula: 'a · a · a · b' },
-              { id: 'back_skip' as const, label: 'Arka Atla', formula: 'a · b · b · b' },
-              { id: 'full_skip' as const, label: 'Tam Atla', formula: 'N · N · N · N' },
-            ].map((opt) => {
-              const isActiveSkip = allSameSkipForControls && firstSkipForControls === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    const updated = { ...skipBehaviors };
-                    if (selectedDescendingTarget === 'ALL') {
-                      ALL_GB_IDS.forEach((id) => {
-                        updated[id] = opt.id;
-                      });
-                    } else {
-                      updated[selectedDescendingTarget] = opt.id;
-                    }
-                    applySettingsUpdate({ skipBehaviors: updated });
-                  }}
-                  className={`w-full h-8.5 px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors flex items-center justify-between gap-2 ${
-                    isActiveSkip
-                      ? 'bg-[#EE6C4D] text-white border-[#EE6C4D]'
-                      : 'bg-[#151B26] text-[#C8D5E5] border-[#324056] hover:text-white hover:bg-[#1E2736]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  <span className={`font-mono text-[11px] ${isActiveSkip ? 'text-white/90' : 'text-[#8EA2BA]'}`}>
-                    {opt.formula}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+    // 2_step: pairs of [OV, UN] per course
+    if (nums.length % 2 !== 0) {
+      return {
+        courses: [],
+        error: `2'li format için kurs başına 2 sayı (OV-UN) gerekir (şu an ${nums.length} sayı girildi).`,
+      };
+    }
+    const pairCount = nums.length / 2;
+    const isOpenMode = barModes[codeWriterBar] === 'open_lap';
+    const courses: Array<[number, number, number, number]> = [];
+    for (let c = 0; c < pairCount; c++) {
+      const ov = nums[c * 2];
+      const un = nums[c * 2 + 1];
+      const prevUn = nums[((c - 1 + pairCount) % pairCount) * 2 + 1];
+      const s1 = isOpenMode ? ov : prevUn;
+      const s2 = ov;
+      const s3 = ov;
+      const s4 = un;
+      courses.push([s1, s2, s3, s4]);
+    }
+    return { courses, error: null };
+  }, [codeWriterInput, codeWriterType, barModes, codeWriterBar]);
 
-          <div className="space-y-2 pt-1">
-            <div className="text-xs text-[#C8D5E5] font-semibold">İlmek Adım Genişliği</div>
-            <div className="grid grid-cols-2 gap-2">
-              {[1, 2].map((w) => (
-                <button
-                  key={w}
-                  type="button"
-                  onClick={() => applySettingsUpdate({ loopWidth: w })}
-                  className={`h-8.5 rounded-lg text-xs font-mono font-bold border cursor-pointer transition-colors ${
-                    loopWidth === w
-                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
-                      : 'bg-[#151B26] text-[#A7B7CC] border-[#324056] hover:text-white'
-                  }`}
-                >
-                  +{w} İğne
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const updated = { ...descendingStartModes };
-                if (selectedDescendingTarget === 'ALL') {
-                  ALL_GB_IDS.forEach((id) => {
-                    updated[id] = nextDescModeForControls;
-                  });
-                } else {
-                  updated[selectedDescendingTarget] = nextDescModeForControls;
-                }
-                applySettingsUpdate({ descendingStartModes: updated });
-              }}
-              className="w-full h-9 px-3 rounded-lg text-xs font-semibold border bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] border-[#3B4C66] flex items-center justify-center gap-2 cursor-pointer transition-colors"
-            >
-              <ArrowDownUp className="w-3.5 h-3.5 shrink-0 text-[#98C1D9]" />
-              <span className="truncate">{descModeLabel}</span>
-            </button>
-          </div>
-        </div>
-      </CadSidebarSection>
+  const handleLoadBarToCodeWriter = (gbId: GuideBarId, targetType: TableNotationMode) => {
+    setCodeWriterBar(gbId);
+    setCodeWriterType(targetType);
+    const totalCourses = Math.max(1, displayCourseCount);
+    const segments: string[] = [];
+    for (let c = 1; c <= totalCourses; c++) {
+      const courseRows = finalExpandedRows.filter((r) => r.courseIndex === c);
+      if (courseRows.length >= 4) {
+        if (targetType === '2_step') {
+          segments.push(`${courseRows[1].values[gbId]}-${courseRows[3].values[gbId]}`);
+        } else {
+          segments.push(
+            `${courseRows[0].values[gbId]}-${courseRows[1].values[gbId]}-${courseRows[2].values[gbId]}-${courseRows[3].values[gbId]}`
+          );
+        }
+      }
+    }
+    setCodeWriterInput(segments.join(', '));
+    setCodeWriterOpen(true);
+  };
 
-      <CadSidebarSection title="Tablo Özeti">
-        <div className="space-y-2 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#8EA2BA]">Kurs / Adım</span>
-            <span className="font-mono font-semibold text-[#E0FBFC] tabular-nums">
-              {displayCourseCount}K · {finalExpandedRows.length} Adım
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#8EA2BA]">Maks Tel</span>
-            <span className="font-mono font-semibold text-[#F1F5F9] tabular-nums">
-              {maxTelCount.toLocaleString('tr-TR')}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#8EA2BA]">Örme Zorluğu</span>
-            <span className="font-mono font-semibold text-[#98C1D9]">{difficultyInfo.shortLabel}</span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#8EA2BA]">Atlama Sayısı</span>
-            <span className="font-mono font-semibold text-amber-300 tabular-nums">{totalSkipCount}</span>
-          </div>
-        </div>
-      </CadSidebarSection>
-    </>
-  );
+  const handleApplyCodeWriter = () => {
+    if (parsedCodeSequence.error || parsedCodeSequence.courses.length === 0) return;
+    pushUndoSnapshot();
+    const gbId = displayBars.includes(codeWriterBar) ? codeWriterBar : displayBars[0] || 'GB1';
+    const baseList =
+      isTableManualOverride && lockedTableRows.length > 0
+        ? cloneComputedRows(lockedTableRows)
+        : cloneComputedRows(finalExpandedRows);
+
+    const nextOverrides = { ...manualTableOverrides };
+    const seq = parsedCodeSequence.courses;
+
+    const nextLockedRows = baseList.map((row) => {
+      const courseZeroIdx = Math.max(0, row.courseIndex - 1);
+      const stepIdx = row.stepInCourse - 1;
+      const shouldApply = codeWriterRepeat || courseZeroIdx < seq.length;
+      if (!shouldApply) return row;
+
+      const tuple = seq[courseZeroIdx % seq.length];
+      const val = tuple[stepIdx] ?? row.values[gbId];
+      nextOverrides[`${row.rowKey}-${gbId}`] = val;
+      return {
+        ...row,
+        values: { ...row.values, [gbId]: val },
+        sourceValues: { ...row.sourceValues },
+        skippedBars: { ...(row.skippedBars || {}) },
+      };
+    });
+
+    setIsTableManualOverride(true);
+    setLockedTableRows(nextLockedRows);
+    setManualTableOverrides(nextOverrides);
+    persistExtras({
+      isTableManualOverride: true,
+      lockedTableRows: nextLockedRows,
+      manualTableOverrides: nextOverrides,
+    });
+    setCopyStatus(
+      `${gbId} tarağına ${seq.length} kursluk ${
+        codeWriterType === '2_step' ? "2'li (OV/UN)" : "4'lü (ÖN·OV·AR·UN)"
+      } ilmek yapısı uygulandı.`
+    );
+    setTimeout(() => setCopyStatus(null), 2800);
+  };
+
+  const handleApplyStitchModeFromGuide = (mode: StitchLoopMode) => {
+    const updated = { ...barModes };
+    if (guideApplyBar === 'ALL') {
+      ALL_GB_IDS.forEach((id) => {
+        updated[id] = mode;
+      });
+    } else {
+      updated[guideApplyBar] = mode;
+    }
+    applySettingsUpdate({ barModes: updated });
+    setCopyStatus(
+      `${guideApplyBar === 'ALL' ? 'Tüm taraklar' : guideApplyBar} için "${
+        MODE_LABELS[mode].label
+      }" yapısı aktif edildi.`
+    );
+    setTimeout(() => setCopyStatus(null), 2600);
+  };
 
   return (
     <CadWorkspaceLayout
       title="Desen Tablosu"
-      subtitle="4-adımlı zincir & rack tansiyon"
+      subtitle="2'li / 4'lü zincir & rack tansiyon"
       meta={`${displayCourseCount}K · ${finalExpandedRows.length} Adım · Maks ${maxTelCount.toLocaleString('tr-TR')} Tel`}
-      sidebar={tableSidebar}
-      mobileTriggerLabel="Tablo Ayarları"
+      sidebar={null}
     >
-      <div className="space-y-4 font-sans">
+      <div className="space-y-3.5 font-sans">
+        {/* Streamlined Top Workspace Summary & Quick Controls Strip */}
+        <section className="bg-[#1D2432] border border-[#324056] rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="flex items-center gap-1.5">
+              <Table2 className="w-4 h-4 text-[#98C1D9] shrink-0" />
+              <span className="font-bold text-[#F1F5F9]">Desen Tablosu</span>
+            </div>
+            <span className="text-[#4F617B]">·</span>
+            <span className="font-mono text-[#E0FBFC] font-semibold tabular-nums">
+              {displayCourseCount}K ({notationMode === '2_step' ? `${displayCourseCount * 2} Adım · 2'li` : `${finalExpandedRows.length} Adım · 4'lü`})
+            </span>
+            <span className="text-[#4F617B] hidden sm:inline">·</span>
+            <span className="font-mono text-[#C8D5E5] tabular-nums hidden sm:inline">
+              Maks {maxTelCount.toLocaleString('tr-TR')} Tel
+            </span>
+            <span className="text-[#4F617B] hidden md:inline">·</span>
+            <span className="font-mono text-[#98C1D9] hidden md:inline">
+              {difficultyInfo.shortLabel}
+            </span>
+            {totalSkipCount > 0 && (
+              <>
+                <span className="text-[#4F617B] hidden lg:inline">·</span>
+                <span className="font-mono text-amber-300 tabular-nums hidden lg:inline">
+                  {totalSkipCount} ATLA
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* 2'li / 4'lü Table View Toggle */}
+            <div className="inline-flex items-center bg-[#151B26] border border-[#324056] rounded-lg p-0.5">
+              {(
+                [
+                  { id: '2_step', label: "2'li (OV/UN)" },
+                  { id: '4_step', label: "4'lü (ÖN·OV·AR·UN)" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setNotationMode(opt.id)}
+                  className={`h-7 px-2.5 rounded-md text-[11px] font-mono font-bold cursor-pointer transition-colors ${
+                    notationMode === opt.id
+                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                      : 'text-[#8EA2BA] hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowAllBars((prev) => !prev)}
+              className="h-8 px-2.5 bg-[#151B26] hover:bg-[#293241] text-[#E2ECF5] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5 text-[#98C1D9]" />
+              <span>{showAllBars ? 'Tüm Taraklar' : 'Aktif Taraklar'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCodeWriterOpen((prev) => !prev)}
+              className={`h-8 px-2.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 cursor-pointer ${
+                codeWriterOpen
+                  ? 'bg-[#3D5A80]/35 text-[#E0FBFC] border-[#98C1D9]/55'
+                  : 'bg-[#151B26] hover:bg-[#293241] text-[#C8D5E5] border-[#324056]'
+              }`}
+            >
+              <Code2 className="w-3.5 h-3.5 text-[#98C1D9]" />
+              <span>Kod Yaz</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowStitchConfig((prev) => !prev)}
+              className={`h-8 px-2.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 cursor-pointer ${
+                showStitchConfig
+                  ? 'bg-[#3D5A80]/35 text-[#E0FBFC] border-[#98C1D9]/55'
+                  : 'bg-[#151B26] hover:bg-[#293241] text-[#C8D5E5] border-[#324056]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#98C1D9]" />
+              <span>Tarak Yapıları</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyTable}
+              className="h-8 px-2.5 bg-[#293241] hover:bg-[#323E52] text-[#F1F5F9] border border-[#324056] rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+              title="Tabloyu panoya kopyala"
+            >
+              <Copy className="w-3.5 h-3.5 text-[#98C1D9]" />
+              <span className="hidden sm:inline">Kopyala</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="h-8 px-2.5 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>CSV</span>
+            </button>
+          </div>
+        </section>
+
         {copyStatus && (
           <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-4 py-2.5 rounded-lg text-xs font-medium flex items-center gap-2">
             <Check className="w-4 h-4 text-[#98C1D9] shrink-0" />
@@ -1755,29 +1852,199 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
           </div>
         )}
 
+        {/* 2'li & 4'lü Stitch Code Writer Panel */}
+        {codeWriterOpen && (
+          <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Code2 className="w-4 h-4 text-[#98C1D9] shrink-0" />
+                <span className="text-xs sm:text-sm font-bold text-[#F1F5F9]">
+                  2'li ve 4'lü İlmek Yapısı Yaz &amp; Uygula
+                </span>
+                <span className="text-[11px] text-[#8EA2BA] hidden sm:inline">
+                  Seçili tarağa zincir kodu yazarak tüm adımları tek tıkla doldurun
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {displayBars.map((gbId) => {
+                  const gbColor = pattern.guideBars[gbId]?.color || '#98C1D9';
+                  const active = codeWriterBar === gbId;
+                  return (
+                    <button
+                      key={gbId}
+                      type="button"
+                      onClick={() => setCodeWriterBar(gbId)}
+                      className={`h-7 px-2.5 rounded-md text-xs font-mono font-bold border cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                        active
+                          ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]'
+                          : 'bg-[#151B26] text-[#C8D5E5] border-[#324056] hover:text-white'
+                      }`}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: gbColor }}
+                      />
+                      <span>{gbId}</span>
+                    </button>
+                  );
+                })}
+                <span className="h-4 w-px bg-[#253042] mx-0.5" />
+                {(
+                  [
+                    { id: '2_step', label: "2'li (OV-UN)" },
+                    { id: '4_step', label: "4'lü (ÖN-OV-AR-UN)" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setCodeWriterType(t.id);
+                      if (t.id === '2_step' && codeWriterInput.includes('0-1-2-1')) {
+                        setCodeWriterInput('1-0, 1-2');
+                      } else if (t.id === '4_step' && codeWriterInput === '1-0, 1-2') {
+                        setCodeWriterInput('0-1-2-1, 2-1-0-1');
+                      }
+                    }}
+                    className={`h-7 px-2.5 rounded-md text-[11px] font-mono font-bold border cursor-pointer transition-colors ${
+                      codeWriterType === t.id
+                        ? 'bg-[#293241] text-[#E0FBFC] border-[#98C1D9]/60'
+                        : 'bg-[#151B26] text-[#8EA2BA] border-[#324056] hover:text-white'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+              <div className="flex-1 flex items-center gap-2">
+                <input
+                  type="text"
+                  value={codeWriterInput}
+                  onChange={(e) => setCodeWriterInput(e.target.value)}
+                  placeholder={
+                    codeWriterType === '2_step'
+                      ? "Örn: 1-0, 1-2 (Kurs 1 OV-UN, Kurs 2 OV-UN)"
+                      : "Örn: 0-1-2-1, 2-1-0-1 (Kurs 1 ÖN-OV-AR-UN, Kurs 2 ...)"
+                  }
+                  className="flex-1 h-9 bg-[#10151F] border border-[#324056] focus:border-[#98C1D9] rounded-lg px-3 text-xs font-mono text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleLoadBarToCodeWriter(codeWriterBar, codeWriterType)}
+                  title="Seçili tarağın mevcut tablodaki zincir kodunu buraya çek"
+                  className="h-9 px-2.5 bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#98C1D9] rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  Tablodan Çek
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs text-[#C8D5E5] cursor-pointer select-none px-2">
+                  <input
+                    type="checkbox"
+                    checked={codeWriterRepeat}
+                    onChange={(e) => setCodeWriterRepeat(e.target.checked)}
+                    className="accent-[#EE6C4D] rounded cursor-pointer"
+                  />
+                  <Repeat className="w-3.5 h-3.5 text-[#98C1D9]" />
+                  <span>Tüm Kurslara Yay</span>
+                </label>
+
+                <button
+                  type="button"
+                  disabled={Boolean(parsedCodeSequence.error) || parsedCodeSequence.courses.length === 0}
+                  onClick={handleApplyCodeWriter}
+                  className="h-9 px-3.5 bg-[#EE6C4D] hover:bg-[#F27D60] disabled:opacity-45 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>{codeWriterBar} Tarağına Uygula</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[#7C90AA] font-medium">Hazır Kalıp:</span>
+                {[
+                  { label: 'Triko', s2: '1-0, 1-2', s4: '0-1-2-1, 2-1-0-1' },
+                  { label: 'Kapalı', s2: '1-0, 1-0', s4: '0-1-1-0, 0-1-1-0' },
+                  { label: 'Açık', s2: '1-1, 1-1', s4: '0-1-0-1, 0-1-0-1' },
+                  { label: 'Kord', s2: '1-0, 2-3', s4: '0-1-3-2, 3-2-0-1' },
+                  { label: 'Atkı', s2: '0-0, 3-3', s4: '0-0-0-0, 3-3-3-3' },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() =>
+                      setCodeWriterInput(codeWriterType === '2_step' ? preset.s2 : preset.s4)
+                    }
+                    className="px-2 py-0.5 rounded bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#C8D5E5] font-mono cursor-pointer transition-colors"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              {parsedCodeSequence.error ? (
+                <span className="text-rose-300 font-medium">{parsedCodeSequence.error}</span>
+              ) : parsedCodeSequence.courses.length > 0 ? (
+                <span className="font-mono text-[#98C1D9]">
+                  Önizleme ({parsedCodeSequence.courses.length}K):{' '}
+                  {parsedCodeSequence.courses
+                    .slice(0, 3)
+                    .map((c, idx) => `K${idx + 1} [${c.join('·')}]`)
+                    .join(' | ')}
+                  {parsedCodeSequence.courses.length > 3 ? ' …' : ''}
+                </span>
+              ) : null}
+            </div>
+          </section>
+        )}
+
         {/* Detailed Per-Bar Stitch Structure Section */}
+        {showStitchConfig && (
         <section className="bg-[#1D2432] border border-[#324056] rounded-xl p-4 space-y-3.5">
-          <div className={`flex flex-wrap items-center justify-between gap-2.5 ${showStitchConfig ? 'pb-3 border-b border-[#253042]' : ''}`}>
-            <button
-              type="button"
-              onClick={() => setShowStitchConfig((prev) => !prev)}
-              className="inline-flex items-center gap-2 text-sm font-bold text-[#F1F5F9] hover:text-[#E0FBFC] cursor-pointer"
-            >
-              {showStitchConfig ? (
-                <ChevronUp className="w-4 h-4 text-[#98C1D9]" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-[#98C1D9]" />
-              )}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-[#253042]">
+            <div className="flex items-center gap-2 text-sm font-bold text-[#F1F5F9]">
               <span>Tarak Bazlı İlmek Yapısı ({displayBars.length} Tarak)</span>
-            </button>
-            <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[#98C1D9] tabular-nums">
-              <span>İlmek Genişliği: +{loopWidth} İğne</span>
-              <span className="text-[#4F617B]">·</span>
-              <span>{difficultyInfo.shortLabel}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => applySettingsUpdate({ barModes: { ...DEFAULT_HRD6_MODES } })}
+                className="h-7 px-2.5 rounded-md bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#E0FBFC] font-semibold cursor-pointer"
+              >
+                HRD6-EL Karma
+              </button>
+              <button
+                type="button"
+                onClick={() => applySettingsUpdate({ barModes: { ...ALL_DOUBLE_MODES } })}
+                className="h-7 px-2.5 rounded-md bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#C8D5E5] font-semibold cursor-pointer"
+              >
+                Tümü Çift Ray
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  applySettingsUpdate({
+                    barModes: { ...DEFAULT_HRD6_MODES },
+                    skipBehaviors: { ...DEFAULT_SKIP_BEHAVIORS },
+                    loopWidth: 1,
+                    descendingStartModes: { ...DEFAULT_DESCENDING_MODES },
+                  });
+                  setSelectedDescendingTarget('ALL');
+                }}
+                className="h-7 px-2.5 rounded-md bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#98C1D9] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Sıfırla</span>
+              </button>
             </div>
           </div>
-
-          {showStitchConfig && (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
               {displayBars.map((gbId) => {
                 const gb = pattern.guideBars[gbId];
@@ -1971,8 +2238,8 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                 );
               })}
             </div>
-          )}
         </section>
+        )}
 
       {/* Main Content Grid: Left = 4-Step Table | Right = Kumaş Sıklığı (May) + Rack Tansiyon Tablosu */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
@@ -1982,7 +2249,9 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
           <div className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2.5 text-xs bg-[#1D2432] border-[#324056] text-[#F1F5F9]">
             <div className="flex flex-wrap items-center gap-2 font-semibold">
               <span className="text-sm text-[#E0FBFC] font-bold">
-                4 Adımlı Makine Desen Zinciri
+                {notationMode === '2_step'
+                  ? "2'li Makine Desen Zinciri (OV / UN)"
+                  : "4'lü Makine Desen Zinciri"}
               </span>
               <span className="text-[#4F617B]">·</span>
               <span className="font-mono text-xs text-[#C8D5E5]">
@@ -2338,15 +2607,18 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
               </thead>
 
               <tbody>
-                {filteredExpandedRows.length === 0 ? (
+                {visibleExpandedRows.length === 0 ? (
                   <tr>
                     <td colSpan={displayBars.length + 2} className="py-8 text-center text-xs text-[#7C90AA]">
                       Seçili filtre kriterlerine uygun adım bulunamadı.
                     </td>
                   </tr>
                 ) : (
-                  filteredExpandedRows.map((item) => {
-                  const isCourseStart = item.stepInCourse === 1;
+                  visibleExpandedRows.map((item) => {
+                  const isCourseStart =
+                    notationMode === '2_step'
+                      ? item.stepInCourse === 2
+                      : item.stepInCourse === 1;
                   const isCourseEnd = item.stepInCourse === 4;
                   const isSelectedStep = activeSelectedRow?.rowKey === item.rowKey;
                   const isSelectedCourse = activeSelectedRow?.courseIndex === item.courseIndex;
@@ -2579,7 +2851,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
               </span>
             </div>
             <span className="font-mono font-semibold text-[#E0FBFC]">
-              1 Kurs = 4 Adım
+              {notationMode === '2_step' ? '1 Kurs = 2 Adım (OV / UN)' : '1 Kurs = 4 Adım (ÖN · OV · AR · UN)'}
             </span>
           </div>
         </section>
@@ -2817,6 +3089,204 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
         </div>
       </div>
       </div>
+
+      {/* Detailed Interactive İlmek Rehberi Modal */}
+      {isStitchGuideOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Detaylı İlmek Yapıları Rehberi"
+          className="fixed inset-0 z-[85] bg-[#0B1018]/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 wk-animate-fade"
+          onClick={() => setStitchGuideOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-5xl max-h-[90vh] bg-[#1D2432] border border-[#3D5A80]/70 rounded-2xl shadow-2xl flex flex-col overflow-hidden wk-modal-scale"
+          >
+            {/* Modal Header */}
+            <div className="px-5 py-3.5 bg-[#293241] border-b border-[#324056] flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#151B26] border border-[#3D5A80] flex items-center justify-center shrink-0 text-[#98C1D9]">
+                  <BookOpen className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-bold text-[#F1F5F9] truncate">
+                    Çözgülü Örme İlmek Yapıları &amp; 2'li / 4'lü Rehber
+                  </h2>
+                  <p className="text-xs text-[#98C1D9] truncate">
+                    11 temel çözgülü ilmek yapısının mekanik davranışı, 2'li (OV/UN) &amp; 4'lü (ÖN·OV·AR·UN) formülleri
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-[#A7B7CC] hidden sm:inline">Hedef Tarak:</span>
+                <select
+                  value={guideApplyBar}
+                  onChange={(e) => setGuideApplyBar(e.target.value as GuideBarId | 'ALL')}
+                  aria-label="Rehberden Uygulanacak Hedef Tarak"
+                  className="h-8 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 text-xs font-mono font-bold text-[#E0FBFC] focus:outline-none focus:border-[#98C1D9]"
+                >
+                  <option value="ALL">Tüm Taraklar</option>
+                  {displayBars.map((gbId) => (
+                    <option key={gbId} value={gbId}>
+                      {gbId}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setStitchGuideOpen(false)}
+                  aria-label="Rehberi Kapat"
+                  className="w-8 h-8 rounded-lg bg-[#151B26] border border-[#324056] text-[#A7B7CC] hover:text-white flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Visual 4'lü vs 2'li Diagram + Category Filter */}
+            <div className="px-5 py-3 bg-[#151B26] border-b border-[#253042] flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="px-2 py-1 rounded bg-sky-950/80 border border-sky-700/60 text-sky-300 font-mono font-bold">
+                  1 · ÖN (Başlangıç)
+                </span>
+                <span className="text-[#4F617B]">→</span>
+                <span className="px-2 py-1 rounded bg-emerald-950/80 border border-emerald-700/60 text-emerald-300 font-mono font-bold">
+                  2 · OV (Overlap / İğne Önü)
+                </span>
+                <span className="text-[#4F617B]">→</span>
+                <span className="px-2 py-1 rounded bg-indigo-950/80 border border-indigo-700/60 text-indigo-300 font-mono font-bold">
+                  3 · AR (Arka Dönüş)
+                </span>
+                <span className="text-[#4F617B]">→</span>
+                <span className="px-2 py-1 rounded bg-amber-950/80 border border-amber-700/60 text-amber-300 font-mono font-bold">
+                  4 · UN (Underlap / İğne Arkası)
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1">
+                {(['Tümü', 'Temel Örme', 'Çözgülü Örgü', 'Çift Plaka & Özel'] as const).map(
+                  (cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setGuideCategory(cat)}
+                      className={`h-7 px-2.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                        guideCategory === cat
+                          ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+                          : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056] hover:text-white'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            {/* Detailed Cards Scroll Area */}
+            <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+              {ALL_STITCH_LOOP_MODES.filter(
+                (m) => guideCategory === 'Tümü' || MODE_LABELS[m].category === guideCategory
+              ).map((mode) => {
+                const meta = MODE_LABELS[mode];
+                return (
+                  <article
+                    key={mode}
+                    className="bg-[#151B26] border border-[#324056] hover:border-[#4F6688] rounded-xl p-4 flex flex-col justify-between gap-3 transition-colors"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-14 h-12 rounded-xl bg-[#10151F] border border-[#324056] flex items-center justify-center shrink-0">
+                            <StitchModeSvgIcon
+                              mode={mode}
+                              color="#98C1D9"
+                              className="w-11 h-9"
+                              animate={true}
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <h3 className="text-sm font-bold text-[#F1F5F9] truncate">
+                                {meta.label}
+                              </h3>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${meta.badgeClass}`}
+                              >
+                                {meta.shortCode}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#8EA2BA] mt-0.5">
+                              {meta.category}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleApplyStitchModeFromGuide(mode)}
+                          className="h-8 px-3 rounded-lg bg-[#3D5A80] hover:bg-[#4A6C96] text-[#E0FBFC] text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+                        >
+                          {guideApplyBar === 'ALL' ? 'Tümüne Uygula' : `${guideApplyBar}'e Uygula`}
+                        </button>
+                      </div>
+
+                      <p className="text-xs text-[#C8D5E5] leading-relaxed">
+                        {meta.detailedMechanics}
+                      </p>
+
+                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <div className="bg-[#10151F] border border-[#253042] rounded-lg p-2 space-y-0.5">
+                          <div className="text-[10px] text-[#7C90AA] font-semibold">
+                            4'lü Formül (ÖN·OV·AR·UN)
+                          </div>
+                          <div className="font-mono font-bold text-[#E0FBFC]">
+                            {meta.formula}
+                          </div>
+                          <div className="font-mono text-[10px] text-[#98C1D9]">
+                            Örn: {meta.example4Step}
+                          </div>
+                        </div>
+                        <div className="bg-[#10151F] border border-[#253042] rounded-lg p-2 space-y-0.5">
+                          <div className="text-[10px] text-[#7C90AA] font-semibold">
+                            2'li Formül (OV / UN)
+                          </div>
+                          <div className="font-mono font-bold text-emerald-300">
+                            {meta.formula2Step}
+                          </div>
+                          <div className="font-mono text-[10px] text-[#98C1D9]">
+                            Örn: {meta.example2Step}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-[#253042] flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-[#8EA2BA] truncate">
+                        <strong className="text-[#C8D5E5]">Kullanım:</strong> {meta.usageArea}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCodeWriterType('2_step');
+                          setCodeWriterInput(meta.example2Step);
+                          setCodeWriterOpen(true);
+                          setStitchGuideOpen(false);
+                        }}
+                        className="text-[#98C1D9] hover:text-[#E0FBFC] font-mono font-semibold shrink-0 cursor-pointer"
+                      >
+                        Koda Aktar →
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </CadWorkspaceLayout>
   );
 };

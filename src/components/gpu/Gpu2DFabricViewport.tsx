@@ -20,6 +20,7 @@ export interface Gpu2DViewerActions {
   zoomOut: () => void;
   fitView: () => void;
   fitHorizontal: () => void;
+  fitVertical: () => void;
   fitFull: () => void;
 }
 
@@ -122,11 +123,33 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     return Math.round(Math.max(0.6, Math.min(24, baseHalfH / horizHalfH)) * 100) / 100;
   };
 
+  // Compute orthographic zoom factor that cleanly fits the fabric height edge-to-edge vertically
+  const computeVerticalFitZoom = () => {
+    const container = containerRef.current;
+    const curW = Math.max(300, container?.clientWidth || 960);
+    const curH = Math.max(420, container?.clientHeight || 620);
+    const curAspect = curW / curH;
+    const fitW = Math.max(8, built.bounds.width + 2.5);
+    const fitH = Math.max(8, built.bounds.height + 2.5);
+    const baseHalfH = Math.max(fitH * 0.54, (fitW * 0.54) / curAspect);
+    const vertHalfH = fitH * 0.52;
+    if (vertHalfH <= 0.01) return 1;
+    return Math.round(Math.max(0.4, Math.min(24, baseHalfH / vertHalfH)) * 100) / 100;
+  };
+
   const applyFitHorizontal = () => {
     const nextZoom = computeHorizontalFitZoom();
     panOffsetRef.current = { x: 0, y: 0 };
     zoomRef.current = nextZoom;
     setZoomFactor(nextZoom, true);
+    updateFrustumRef.current?.();
+  };
+
+  const applyFitVertical = () => {
+    const nextZoom = computeVerticalFitZoom();
+    panOffsetRef.current = { x: 0, y: 0 };
+    zoomRef.current = nextZoom;
+    setZoomFactor(nextZoom, false);
     updateFrustumRef.current?.();
   };
 
@@ -144,6 +167,7 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
       zoomOut: () => setZoomFactor((z) => Math.max(0.4, z * 0.8), false),
       fitView: applyFitHorizontal,
       fitHorizontal: applyFitHorizontal,
+      fitVertical: applyFitVertical,
       fitFull: applyFitFull,
     };
     return () => {
@@ -624,6 +648,13 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        const worldPerPx = (camera.right - camera.left) / Math.max(1, container.clientWidth);
+        const rawDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        panOffsetRef.current.x += rawDelta * worldPerPx * 0.75;
+        updateCameraFrustum();
+        return;
+      }
       const factor = e.deltaY < 0 ? 1.14 : 0.88;
       const next = Math.max(0.4, Math.min(24, zoomRef.current * factor));
       zoomRef.current = next;
@@ -709,6 +740,10 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
         <span className="hidden md:inline text-[#4F617B]">·</span>
         <span className="hidden md:inline font-mono text-[11px] text-[#A7B7CC] tabular-nums">
           {built.totalSegments.toLocaleString('tr-TR')} segment
+        </span>
+        <span className="hidden xl:inline text-[#4F617B]">·</span>
+        <span className="hidden xl:inline text-[11px] text-[#7C90AA]">
+          Shift + Sürükle/Tekerlek: Kaydır
         </span>
       </div>
     </div>

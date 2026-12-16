@@ -7,7 +7,7 @@ import {
   GuideBarCalculationResult,
   parseMachineGauge,
 } from './fabricCalculator';
-import {
+import type {
   TechnicalAlertItem,
   TechnicalConsumptionBarRow,
   TechnicalDossierPdfParams,

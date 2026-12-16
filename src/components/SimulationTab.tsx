@@ -51,11 +51,10 @@ import {
   ChevronDown,
   ChevronUp,
   PanelLeftOpen,
-  Maximize2,
   X,
   Menu,
-  Focus,
-  Search,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { ProCadLoupeOverlay } from './gpu/ProCadLoupeOverlay';
 import { MobileBottomSheet } from './ui/StudioPrimitives';
@@ -97,6 +96,7 @@ interface SimulationTabProps {
   onCustomZoomOut?: () => void;
   onCustomFitView?: () => void;
   onCustomFitHorizontal?: () => void;
+  onCustomFitVertical?: () => void;
   customViewport?: React.ReactNode;
   customViewportLabel?: string;
   customViewportSuffix?: string;
@@ -132,6 +132,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   onCustomZoomOut,
   onCustomFitView,
   onCustomFitHorizontal,
+  onCustomFitVertical,
   customViewport,
   customViewportLabel,
   customViewportSuffix,
@@ -153,6 +154,16 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   }, [onToggleSidebarCollapsed]);
   const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
   const [isTaarExpanded, setIsTaarExpanded] = useState(false);
+  const [taarShowAll, setTaarShowAll] = useState(true);
+  const [pan2D, setPan2D] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isShiftPressed, setIsShiftPressed] = useState(false);
+  const [isPanning2D, setIsPanning2D] = useState(false);
+  const panDrag2DRef = useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [internalShowColorPicker, setInternalShowColorPicker] = useState<boolean>(
     Boolean(simPrefs?.showSoftColorPicker)
@@ -224,6 +235,53 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isTaarExpanded, loupeEnabled, setLoupeEnabled, toggleSidebarCollapsed]);
+
+  // Track Shift key for Kumaş 2D panning cursor & pointer/mouse pan drag
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Shift') setIsShiftPressed(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Shift') setIsShiftPressed(false);
+    };
+    const onBlur = () => {
+      setIsShiftPressed(false);
+      setIsPanning2D(false);
+      panDrag2DRef.current = null;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isPanning2D) return;
+    const onPointerMove = (e: PointerEvent) => {
+      const drag = panDrag2DRef.current;
+      if (!drag) return;
+      setPan2D({
+        x: drag.origX + (e.clientX - drag.startX),
+        y: drag.origY + (e.clientY - drag.startY),
+      });
+    };
+    const onPointerUp = () => {
+      setIsPanning2D(false);
+      panDrag2DRef.current = null;
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [isPanning2D]);
 
   // Manual Quick Threading Pattern Inputs (synced with shared in-memory simPrefs)
   const [manualInCount, setManualInCountState] = useState<number>(simPrefs?.manualInCount ?? 3);
@@ -634,6 +692,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       const fit = Math.min(fitH, fitW);
       const clamped = Math.max(0.2, Math.min(2.0, Math.floor(fit * 100) / 100));
       setZoom(clamped);
+      setPan2D({ x: 0, y: 0 });
       if (container) {
         requestAnimationFrame(() => {
           container.scrollTo({ left: 0, top: 0, behavior: 'auto' });
@@ -652,6 +711,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         const fitW = availWidth / fabricCanvasWidth;
         const clamped = Math.max(0.2, Math.min(2.5, Math.floor(fitW * 100) / 100));
         setInternalZoom(clamped);
+        setPan2D({ x: 0, y: 0 });
         if (persistAutoFlag) {
           setInternalIsAutoZoom(true);
           onChangeSimPrefs?.({ zoom: clamped, isAutoZoom: true });
@@ -667,6 +727,30 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     },
     [fabricCanvasWidth, containerWidth, onChangeSimPrefs]
   );
+
+  // Fit fabric vertically into the visible viewport height
+  const applyVerticalFit2D = useCallback(() => {
+    const container = fabricContainerRef.current || techContainerRef.current;
+    const isFs = isFullscreen || externalFs || !!document.fullscreenElement;
+    const availHeight = isFs
+      ? window.innerHeight - 96
+      : container && container.clientHeight > 0
+      ? container.clientHeight - 64
+      : 580;
+    if (availHeight > 0 && canvasHeight > 0) {
+      const fitH = availHeight / canvasHeight;
+      const clamped = Math.max(0.2, Math.min(2.5, Math.floor(fitH * 100) / 100));
+      setInternalIsAutoZoom(false);
+      setInternalZoom(clamped);
+      setPan2D({ x: 0, y: 0 });
+      onChangeSimPrefs?.({ zoom: clamped, isAutoZoom: false });
+      if (container) {
+        requestAnimationFrame(() => {
+          container.scrollTo({ left: 0, top: 0, behavior: 'auto' });
+        });
+      }
+    }
+  }, [canvasHeight, isFullscreen, externalFs, onChangeSimPrefs]);
 
   horizontalFitActionRef.current = () => {
     if (onCustomFitHorizontal) {
@@ -701,7 +785,10 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   // Auto horizontal fit ONLY when isAutoZoom is true; preserve user's custom zoom whenever isAutoZoom is false
   const prev2DFitKeyRef = useRef<string>('');
   useEffect(() => {
-    if (hasCustomViewport || !isAutoZoom) return;
+    if (hasCustomViewport || !isAutoZoom) {
+      prev2DFitKeyRef.current = '';
+      return;
+    }
     const nextKey = `${pattern.id}_${needleCols}_${repeatX}_${repeatY}_${Math.round(containerWidth)}`;
     if (prev2DFitKeyRef.current !== nextKey) {
       prev2DFitKeyRef.current = nextKey;
@@ -3551,7 +3638,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
           className="h-9 px-3 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
         >
           <SlidersHorizontal className="w-4 h-4 shrink-0" />
-          <span>Ayarlar &amp; Taraklar</span>
+          <span>Simülasyon Ayarları</span>
         </button>
       </div>
 
@@ -3582,64 +3669,51 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
         {/* RIGHT FULL-BLEED SIMULATION VIEWPORT + FLOATING OVERLAYS */}
         <div ref={viewportHostRef} className="flex-1 min-w-0 w-full relative">
-          {/* 1. Floating Top-Left Bar: Sidebar Toggle + Collapsed Taar Chip */}
-          <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 bg-[#1D2432]/92 backdrop-blur-xs border border-[#324056] rounded-lg px-2 py-1 shadow-lg max-w-[calc(100%-24px)]">
+          {/* 1. Floating Top-Left Bar: Minimal Sidebar Toggle */}
+          <div className="hidden lg:flex absolute top-3 left-3 z-20 items-center gap-1.5 bg-[#1D2432]/92 backdrop-blur-xs border border-[#324056] rounded-lg px-1.5 py-1 shadow-lg">
             <button
               type="button"
               onClick={toggleSidebarCollapsed}
               title="Sol Araç Panelini Aç / Kapat ([)"
-              className="hidden lg:flex w-6.5 h-6.5 items-center justify-center rounded bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] cursor-pointer transition-colors shrink-0"
+              className="w-6.5 h-6.5 flex items-center justify-center rounded bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] cursor-pointer transition-colors shrink-0"
             >
               <Menu className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => setIsTaarExpanded((v) => !v)}
-              aria-expanded={isTaarExpanded}
-              title="Taar İğne Dizimini Düzenle (T)"
-              className="flex items-center gap-1.5 px-1.5 py-0.5 rounded hover:bg-[#293241] text-xs cursor-pointer transition-colors min-w-0"
-            >
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
-              />
-              <span className="font-mono font-bold text-[#F1F5F9] shrink-0">
-                Taar: {editingGbId}
-              </span>
-              <span className="font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap">
-                <span className="text-emerald-400">{filledNeedlesCount}D</span>
-                <span className="text-[#4F617B] mx-0.5">/</span>
-                <span className="text-rose-400">{needleCols - filledNeedlesCount}B</span>
-              </span>
-              <span className="hidden sm:inline text-[#98C1D9] font-semibold ml-1 shrink-0">
-                {isTaarExpanded ? 'Gizle ▴' : 'Düzenle ▾'}
-              </span>
-              <kbd className="hidden md:inline px-1 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
-                T
-              </kbd>
-            </button>
           </div>
 
-          {/* 2. Collapsible Overlay Taar Drawer (Closed by Default; Opens Over Top of Canvas) */}
+          {/* 2. Collapsible Overlay Taar & Tarak Detayları Drawer (Left Bar List + All-Bars Multi-Color Split Matrix) */}
           {isTaarExpanded && (
-            <div className="absolute top-14 left-3 right-3 z-30 max-h-[60vh] overflow-y-auto bg-[#1D2432]/96 backdrop-blur-sm border border-[#324056] rounded-xl p-2.5 shadow-2xl space-y-2 select-none wk-animate-fade">
-              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#253042] text-xs">
-                <div className="flex items-center gap-2 min-w-0">
+            <div className="absolute top-14 left-3 right-3 z-30 max-h-[68vh] flex flex-col bg-[#1D2432]/98 backdrop-blur-sm border border-[#324056] rounded-xl shadow-2xl overflow-hidden select-none wk-animate-fade">
+              {/* Header Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[#253042] bg-[#151B26]/80 text-xs shrink-0">
+                <div className="flex items-center gap-2 min-w-0 flex-wrap">
                   <span
                     className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
                   />
-                  <span className="font-mono font-bold text-[#E0FBFC]">{editingGbId}</span>
+                  <span className="font-mono font-bold text-[#E0FBFC]">
+                    {taarShowAll
+                      ? `Tüm Taarlar (${activeBars.filter((id) => visibleBars[id] !== false).length} Aktif) · Düzenlenen: ${editingGbId}`
+                      : `Taar: ${editingGbId}`}
+                  </span>
                   <span className="font-mono text-[11px] text-[#A7B7CC] tabular-nums">
                     {filledNeedlesCount} Dolu / {needleCols - filledNeedlesCount} Boş · {needleCols} İğne
                   </span>
+                  {currentGb?.yarnType && (
+                    <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#10151F] border border-[#324056] font-mono text-[10px] text-[#98C1D9]">
+                      {currentGb.yarnType} · {currentGb.dtex} dtex · {currentGb.tension} cN
+                    </span>
+                  )}
                   {currentGb?.threading && (
-                    <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[#151B26] border border-[#324056] font-mono text-[10px] text-[#A7B7CC] truncate max-w-[160px]">
+                    <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[#10151F] border border-[#324056] font-mono text-[10px] text-[#A7B7CC] truncate max-w-[140px]">
                       {currentGb.threading}
                     </span>
                   )}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="hidden lg:inline text-[10px] text-[#7C90AA]">
+                    İğneye tıkla/sürükle ({editingGbId})
+                  </span>
                   <kbd className="hidden sm:inline px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
                     Esc
                   </kbd>
@@ -3654,141 +3728,363 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-1">
-                {Array.from({ length: Math.ceil(needleCols / 30) }).map((_, rowIndex) => {
-                  const rowNeedleIndices = Array.from(
-                    { length: Math.min(30, needleCols - rowIndex * 30) },
-                    (_, k) => rowIndex * 30 + k
-                  );
-                  const rowFilled = rowNeedleIndices.filter(
-                    (idx) => currentThreading[idx] ?? false
-                  ).length;
-                  const rowEmpty = rowNeedleIndices.length - rowFilled;
-
-                  return (
-                    <div key={rowIndex} className="flex items-center gap-1 sm:gap-1.5">
-                      {rowIndex === 0 ? (
-                        <div
-                          className="h-8 sm:h-6.5 w-[50px] px-2 flex items-center justify-center gap-1.5 rounded-md border border-[#324056] bg-[#151B26] text-[11px] font-mono font-bold whitespace-nowrap shrink-0"
-                          title={`Düzenlenen Tarak: ${editingGbId} (${filledNeedlesCount} Dolu / ${needleCols - filledNeedlesCount} Boş)`}
-                        >
+              {/* Body: Left Direct Tarak Selector & Details + Right Needle Grid */}
+              <div className="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
+                {/* Left Direct Tarak Selector & Bar Details */}
+                <div className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-[#253042] bg-[#151B26]/60 p-2.5 space-y-2 overflow-y-auto max-h-48 md:max-h-none">
+                  <button
+                    type="button"
+                    onClick={() => setTaarShowAll((v) => !v)}
+                    aria-pressed={taarShowAll}
+                    className={`w-full px-2.5 py-2 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      taarShowAll
+                        ? 'bg-[#3D5A80]/40 border-[#98C1D9] text-[#E0FBFC]'
+                        : 'bg-[#1D2432] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4F617B]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="grid grid-cols-2 grid-rows-2 w-3.5 h-3.5 rounded-[2px] overflow-hidden shrink-0 border border-white/25">
+                        {activeBars.slice(0, 4).map((id, idx) => (
                           <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
+                            key={id || idx}
+                            style={{ backgroundColor: currentGuideBars[id]?.color || '#6E9AC8' }}
                           />
-                          <span style={{ color: currentGb?.color || '#98C1D9' }}>{editingGbId}</span>
-                        </div>
-                      ) : (
-                        <div className="w-[50px] shrink-0 hidden sm:block" />
-                      )}
+                        ))}
+                      </span>
+                      <span className="truncate">Tüm Taarlar (Çok Renkli)</span>
+                    </span>
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#10151F] border border-[#324056]">
+                      {taarShowAll ? 'Açık' : 'Kapalı'}
+                    </span>
+                  </button>
 
-                      <div
-                        className="grid grid-cols-10 sm:grid-cols-15 lg:grid-cols-[repeat(30,minmax(0,1fr))] gap-0.5 flex-1 min-w-0 touch-none"
-                        onPointerMove={(e) => {
-                          if (!isMouseDownRef.current) return;
-                          const elem = document.elementFromPoint(e.clientX, e.clientY);
-                          const needleBtn = elem?.closest('[data-needle-idx]');
-                          if (needleBtn) {
-                            const idx = parseInt(
-                              needleBtn.getAttribute('data-needle-idx') || '-1',
-                              10
-                            );
-                            if (
-                              idx >= 0 &&
-                              idx < needleCols &&
-                              lastDragIdxRef.current !== idx
-                            ) {
-                              lastDragIdxRef.current = idx;
-                              handleSetNeedleBatch([idx], dragTargetValRef.current);
-                            }
-                          }
-                        }}
-                      >
-                        {rowNeedleIndices.map((nIdx) => {
-                          const isThreaded = currentThreading[nIdx] ?? false;
-                          const gbColor = currentGb?.color || '#3D5A80';
-                          return (
+                  <div className="text-[10px] font-semibold text-[#7C90AA] uppercase tracking-wider px-0.5 pt-0.5">
+                    Direkt Tarak Seçimi &amp; Detaylar
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {activeBars.map((gbId) => {
+                      const gb = currentGuideBars[gbId];
+                      if (!gb) return null;
+                      const isSelected = editingGbId === gbId;
+                      const isVisible = visibleBars[gbId] !== false;
+                      const metrics = guideBarCalculations[gbId];
+                      const barFilled = Array.from({ length: needleCols }, (_, idx) =>
+                        typeof gb.threadingArray?.[idx] === 'boolean'
+                          ? gb.threadingArray[idx]
+                          : idx % 2 === 0
+                      ).filter(Boolean).length;
+
+                      return (
+                        <div
+                          key={gbId}
+                          className={`rounded-lg border px-2 py-1.5 transition-colors ${
+                            isSelected
+                              ? 'bg-[#293241] border-[#98C1D9]'
+                              : 'bg-[#1D2432]/75 border-[#253042] hover:border-[#324056]'
+                          } ${!isVisible ? 'opacity-55' : ''}`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
                             <button
-                              key={nIdx}
-                              data-needle-idx={nIdx}
                               type="button"
-                              onPointerDown={(e) => {
-                                e.preventDefault();
-                                try {
-                                  if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-                                    e.currentTarget.releasePointerCapture(e.pointerId);
-                                  }
-                                } catch {}
-                                isMouseDownRef.current = true;
-                                lastDragIdxRef.current = nIdx;
-                                const nextVal = !isThreaded;
-                                dragTargetValRef.current = nextVal;
-                                handleSetNeedleBatch([nIdx], nextVal);
-                              }}
-                              onPointerEnter={() => {
-                                if (
-                                  isMouseDownRef.current &&
-                                  lastDragIdxRef.current !== nIdx
-                                ) {
-                                  lastDragIdxRef.current = nIdx;
-                                  handleSetNeedleBatch([nIdx], dragTargetValRef.current);
-                                }
-                              }}
-                              className={`h-8 sm:h-6.5 flex items-center justify-center rounded-xs border text-xs sm:text-[11px] font-mono font-bold transition-colors cursor-pointer select-none touch-none tabular-nums ${
-                                isThreaded
-                                  ? 'border-transparent text-white font-black'
-                                  : 'bg-[#151B26] border-[#253042] text-[#7C90AA] hover:border-[#324056] hover:text-[#F1F5F9]'
-                              }`}
-                              style={{
-                                backgroundColor: isThreaded ? gbColor : undefined,
-                              }}
-                              title={`İğne ${nIdx}: ${isThreaded ? 'Dolu' : 'Boş'}`}
+                              onClick={() => setEditingGbId(gbId)}
+                              className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
                             >
-                              {nIdx}
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
+                                style={{ backgroundColor: gb.color || '#98C1D9' }}
+                              />
+                              <span className="font-mono font-bold text-xs text-[#F1F5F9]">
+                                {gbId}
+                              </span>
+                              <span className="text-[10px] font-mono text-[#A7B7CC] truncate">
+                                {gb.threading || 'Full'}
+                              </span>
+                              {isSelected && (
+                                <span className="text-[9px] font-semibold px-1 py-0.5 rounded bg-[#3D5A80] text-[#E0FBFC] shrink-0">
+                                  Düzenle
+                                </span>
+                              )}
                             </button>
-                          );
-                        })}
-                      </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisibleBars((prev) => ({
+                                  ...prev,
+                                  [gbId]: prev[gbId] === false,
+                                }))
+                              }
+                              title={isVisible ? `${gbId} Gizle` : `${gbId} Göster`}
+                              className="w-6 h-6 rounded flex items-center justify-center text-[#A7B7CC] hover:text-white hover:bg-[#151B26] cursor-pointer shrink-0"
+                            >
+                              {isVisible ? (
+                                <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                              ) : (
+                                <EyeOff className="w-3.5 h-3.5 text-slate-500" />
+                              )}
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setEditingGbId(gbId)}
+                            className="w-full mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono text-[#A7B7CC] cursor-pointer text-left"
+                          >
+                            <span>
+                              {gb.yarnType} · {gb.dtex} dtex · {gb.tension} cN
+                            </span>
+                            <span className="text-[#E0FBFC] font-semibold tabular-nums">
+                              {metrics ? `${metrics.requiredYarnCount}T` : ''} · {barFilled}/{needleCols}İ
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                      <div
-                        className="h-8 sm:h-6.5 px-2 flex items-center justify-center gap-1 rounded-md border border-[#324056] bg-[#151B26] text-[11px] sm:text-xs font-mono font-bold whitespace-nowrap shrink-0 tabular-nums self-start lg:self-center"
-                        title={`Satır ${rowIndex + 1}: ${rowFilled} Dolu / ${rowEmpty} Boş`}
-                      >
-                        <span className="text-emerald-400">{rowFilled}</span>
-                        <span className="text-[#4F617B] font-normal">/</span>
-                        <span className="text-rose-400">{rowEmpty}</span>
+                {/* Right Needle Matrix (Single Bar or Multi-Bar Split Color Cells) */}
+                <div className="flex-1 min-w-0 p-2.5 overflow-y-auto space-y-1.5">
+                  {taarShowAll && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1 text-[11px] text-[#A7B7CC]">
+                      <span>
+                        Aynı iğnedeki tarak renkleri otomatik bölünür (1–4 renkli hücre). Tıklayarak{' '}
+                        <strong style={{ color: currentGb?.color || '#98C1D9' }}>{editingGbId}</strong>{' '}
+                        dizimini düzenleyebilirsiniz.
+                      </span>
+                      <div className="flex items-center gap-2 font-mono text-[10px]">
+                        {activeBars
+                          .filter((id) => visibleBars[id] !== false)
+                          .map((id) => (
+                            <span key={id} className="inline-flex items-center gap-1">
+                              <span
+                                className="w-2 h-2 rounded-xs"
+                                style={{ backgroundColor: currentGuideBars[id]?.color || '#6E9AC8' }}
+                              />
+                              <span className="text-[#E0FBFC]">{id}</span>
+                            </span>
+                          ))}
                       </div>
                     </div>
-                  );
-                })}
+                  )}
+
+                  {Array.from({ length: Math.ceil(needleCols / 30) }).map((_, rowIndex) => {
+                    const rowNeedleIndices = Array.from(
+                      { length: Math.min(30, needleCols - rowIndex * 30) },
+                      (_, k) => rowIndex * 30 + k
+                    );
+                    const rowFilled = rowNeedleIndices.filter(
+                      (idx) => currentThreading[idx] ?? false
+                    ).length;
+                    const rowEmpty = rowNeedleIndices.length - rowFilled;
+
+                    return (
+                      <div key={rowIndex} className="flex items-center gap-1 sm:gap-1.5">
+                        {rowIndex === 0 ? (
+                          <div
+                            className="h-8 sm:h-6.5 w-[54px] px-1.5 flex items-center justify-center gap-1 rounded-md border border-[#324056] bg-[#151B26] text-[11px] font-mono font-bold whitespace-nowrap shrink-0"
+                            title={
+                              taarShowAll
+                                ? `Tüm Taarlar · Aktif Düzenleme: ${editingGbId}`
+                                : `Düzenlenen Tarak: ${editingGbId}`
+                            }
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
+                            />
+                            <span style={{ color: currentGb?.color || '#98C1D9' }}>
+                              {editingGbId}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="w-[54px] shrink-0 hidden sm:block" />
+                        )}
+
+                        <div
+                          className="grid grid-cols-10 sm:grid-cols-15 lg:grid-cols-[repeat(30,minmax(0,1fr))] gap-0.5 flex-1 min-w-0 touch-none"
+                          onPointerMove={(e) => {
+                            if (!isMouseDownRef.current) return;
+                            const elem = document.elementFromPoint(e.clientX, e.clientY);
+                            const needleBtn = elem?.closest('[data-needle-idx]');
+                            if (needleBtn) {
+                              const idx = parseInt(
+                                needleBtn.getAttribute('data-needle-idx') || '-1',
+                                10
+                              );
+                              if (
+                                idx >= 0 &&
+                                idx < needleCols &&
+                                lastDragIdxRef.current !== idx
+                              ) {
+                                lastDragIdxRef.current = idx;
+                                handleSetNeedleBatch([idx], dragTargetValRef.current);
+                              }
+                            }
+                          }}
+                        >
+                          {rowNeedleIndices.map((nIdx) => {
+                            const isThreaded = currentThreading[nIdx] ?? false;
+                            const gbColor = currentGb?.color || '#3D5A80';
+
+                            const occupyingBars = taarShowAll
+                              ? activeBars.filter((id) => {
+                                  if (visibleBars[id] === false) return false;
+                                  const b = currentGuideBars[id];
+                                  if (!b) return false;
+                                  if (
+                                    b.threadingArray &&
+                                    typeof b.threadingArray[nIdx] === 'boolean'
+                                  ) {
+                                    return b.threadingArray[nIdx];
+                                  }
+                                  return nIdx % 2 === 0;
+                                })
+                              : isThreaded
+                              ? [editingGbId]
+                              : [];
+
+                            const occupyingColors = occupyingBars.map(
+                              (id) => currentGuideBars[id]?.color || '#6E9AC8'
+                            );
+                            const splitColors = occupyingColors.slice(0, 4);
+                            const hasAny = occupyingColors.length > 0;
+
+                            let splitBackground: string | undefined;
+                            if (splitColors.length === 1) {
+                              splitBackground = splitColors[0];
+                            } else if (splitColors.length === 2) {
+                              splitBackground = `linear-gradient(90deg, ${splitColors[0]} 0% 50%, ${splitColors[1]} 50% 100%)`;
+                            } else if (splitColors.length === 3) {
+                              splitBackground = `linear-gradient(90deg, ${splitColors[0]} 0% 33.33%, ${splitColors[1]} 33.33% 66.66%, ${splitColors[2]} 66.66% 100%)`;
+                            }
+
+                            return (
+                              <button
+                                key={nIdx}
+                                data-needle-idx={nIdx}
+                                type="button"
+                                onPointerDown={(e) => {
+                                  e.preventDefault();
+                                  try {
+                                    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                                      e.currentTarget.releasePointerCapture(e.pointerId);
+                                    }
+                                  } catch {}
+                                  isMouseDownRef.current = true;
+                                  lastDragIdxRef.current = nIdx;
+                                  const nextVal = !isThreaded;
+                                  dragTargetValRef.current = nextVal;
+                                  handleSetNeedleBatch([nIdx], nextVal);
+                                }}
+                                onPointerEnter={() => {
+                                  if (
+                                    isMouseDownRef.current &&
+                                    lastDragIdxRef.current !== nIdx
+                                  ) {
+                                    lastDragIdxRef.current = nIdx;
+                                    handleSetNeedleBatch([nIdx], dragTargetValRef.current);
+                                  }
+                                }}
+                                className={`relative overflow-hidden h-8 sm:h-6.5 flex items-center justify-center rounded-xs border text-xs sm:text-[11px] font-mono font-bold transition-colors cursor-pointer select-none touch-none tabular-nums ${
+                                  hasAny
+                                    ? isThreaded && taarShowAll
+                                      ? 'border-white/75 text-white font-black'
+                                      : 'border-transparent text-white font-black'
+                                    : 'bg-[#151B26] border-[#253042] text-[#7C90AA] hover:border-[#324056] hover:text-[#F1F5F9]'
+                                }`}
+                                style={{
+                                  background:
+                                    splitColors.length >= 1 && splitColors.length <= 3
+                                      ? splitBackground
+                                      : !taarShowAll && isThreaded
+                                      ? gbColor
+                                      : undefined,
+                                }}
+                                title={
+                                  taarShowAll
+                                    ? `İğne ${nIdx}: ${
+                                        occupyingBars.length > 0
+                                          ? `${occupyingBars.join(', ')} Dolu`
+                                          : 'Boş'
+                                      }${occupyingBars.length > 4 ? ` (+${occupyingBars.length - 4})` : ''}`
+                                    : `İğne ${nIdx}: ${isThreaded ? 'Dolu' : 'Boş'}`
+                                }
+                              >
+                                {splitColors.length === 4 && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="absolute inset-0 grid grid-cols-2 grid-rows-2 pointer-events-none"
+                                  >
+                                    <span style={{ backgroundColor: splitColors[0] }} />
+                                    <span style={{ backgroundColor: splitColors[1] }} />
+                                    <span style={{ backgroundColor: splitColors[2] }} />
+                                    <span style={{ backgroundColor: splitColors[3] }} />
+                                  </span>
+                                )}
+                                <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                                  {nIdx}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div
+                          className="h-8 sm:h-6.5 px-2 flex items-center justify-center gap-1 rounded-md border border-[#324056] bg-[#151B26] text-[11px] sm:text-xs font-mono font-bold whitespace-nowrap shrink-0 tabular-nums self-start lg:self-center"
+                          title={`Satır ${rowIndex + 1} (${editingGbId}): ${rowFilled} Dolu / ${rowEmpty} Boş`}
+                        >
+                          <span className="text-emerald-400">{rowFilled}</span>
+                          <span className="text-[#4F617B] font-normal">/</span>
+                          <span className="text-rose-400">{rowEmpty}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}
 
-          {/* 3. Floating Top-Right Bar: 4x Büyüteç + Yatay Tam Sığdır + Zoom */}
-          <div className="hidden sm:flex absolute top-3 right-3 z-20 items-center gap-1 bg-[#1D2432]/94 border border-[#324056] rounded-lg px-2 py-1 shadow-lg text-xs">
-            <span className="px-1 font-semibold text-[#98C1D9]">
-              {activeModeLabel || 'Kumaş 2D'}
-            </span>
-            <span className="text-[#4F617B]">·</span>
-
-            {/* Interactive 4x ProCAD Optical Loupe Toggle */}
+          {/* 3. Floating Top-Right Bar: Taar Detayları + Mod + Icon-Only Yatay/Dikey Sığdır + Zoom */}
+          <div className="flex absolute top-3 right-3 z-20 items-center gap-1 bg-[#1D2432]/94 backdrop-blur-xs border border-[#324056] rounded-lg px-2 py-1 shadow-lg text-xs max-w-[calc(100%-24px)]">
             <button
               type="button"
-              onClick={() => setLoupeEnabled((v) => !v)}
-              aria-pressed={loupeEnabled}
-              title="4x ProCAD İlmek Büyütecini Aç / Kapat (L)"
-              className={`h-6 px-2 rounded font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap border ${
-                loupeEnabled
-                  ? 'bg-[#0369a1] border-[#38bdf8] text-[#E0FBFC]'
-                  : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
+              onClick={() => setIsTaarExpanded((v) => !v)}
+              aria-expanded={isTaarExpanded}
+              title="Taar Dizimi & Tarak Detayları (T)"
+              className={`flex items-center gap-1.5 px-1.5 py-0.5 rounded cursor-pointer transition-colors min-w-0 ${
+                isTaarExpanded
+                  ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                  : 'hover:bg-[#293241] text-[#F1F5F9]'
               }`}
             >
-              <Search className="w-3 h-3 shrink-0" />
-              <span>{loupeEnabled ? '4x Büyüteç' : 'Büyüteç'}</span>
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
+              />
+              <span className="font-mono font-bold shrink-0">
+                Taar: {taarShowAll ? `Tümü (${activeBars.length})` : editingGbId}
+              </span>
+              <span className="hidden md:inline font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap">
+                <span className="text-emerald-400">{filledNeedlesCount}D</span>
+                <span className="text-[#4F617B] mx-0.5">/</span>
+                <span className="text-rose-400">{needleCols - filledNeedlesCount}B</span>
+              </span>
+              <span className="hidden sm:inline text-[#98C1D9] font-semibold shrink-0">
+                {isTaarExpanded ? 'Gizle ▴' : 'Detay ▾'}
+              </span>
+              <kbd className="hidden lg:inline px-1 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
+                T
+              </kbd>
             </button>
 
-            {/* Horizontal Fit Button right next to Loupe */}
+            <span className="hidden sm:inline text-[#4F617B]">·</span>
+            <span className="hidden sm:inline px-1 font-semibold text-[#98C1D9]">
+              {activeModeLabel || 'Kumaş 2D'}
+            </span>
+            <span className="hidden sm:inline text-[#4F617B]">·</span>
+
+            {/* Icon-only Horizontal & Vertical Fit Buttons */}
             <button
               type="button"
               onClick={() => {
@@ -3798,20 +4094,36 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                   applyHorizontalFit2D(true);
                 }
               }}
-              title="Kumaşı yatay olarak ekrana tam sığdır (H)"
-              className={`h-6 px-2 rounded font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap border ${
+              title="Yatay Sığdır (H)"
+              aria-label="Yatay Sığdır"
+              className={`hidden sm:inline-flex w-6 h-6 rounded items-center justify-center cursor-pointer transition-colors border ${
                 isAutoZoom && !hasCustomViewport
                   ? 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC]'
                   : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
               }`}
             >
-              <MoveHorizontal className="w-3 h-3 shrink-0" />
-              <span>Yatay Sığdır</span>
+              <MoveHorizontal className="w-3.5 h-3.5 shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (onCustomFitVertical) {
+                  onCustomFitVertical();
+                } else {
+                  applyVerticalFit2D();
+                }
+              }}
+              title="Dikey Sığdır"
+              aria-label="Dikey Sığdır"
+              className="hidden sm:inline-flex w-6 h-6 rounded items-center justify-center cursor-pointer transition-colors border bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white hover:bg-[#293241]"
+            >
+              <MoveVertical className="w-3.5 h-3.5 shrink-0" />
             </button>
 
             {(!hasCustomViewport || onCustomZoomIn || onCustomZoomOut) && (
               <>
-                <span className="text-[#4F617B]">·</span>
+                <span className="hidden sm:inline text-[#4F617B]">·</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -3828,11 +4140,12 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                     }
                   }}
                   title="Uzaklaştır"
-                  className="w-6 h-6 rounded text-[#A7B7CC] hover:text-white hover:bg-[#293241] flex items-center justify-center cursor-pointer"
+                  aria-label="Uzaklaştır"
+                  className="hidden sm:flex w-6 h-6 rounded text-[#A7B7CC] hover:text-white hover:bg-[#293241] items-center justify-center cursor-pointer"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                <span className="font-mono font-bold text-[#F1F5F9] tabular-nums min-w-[38px] text-center">
+                <span className="hidden sm:inline font-mono font-bold text-[#F1F5F9] tabular-nums min-w-[38px] text-center">
                   {customZoomLabel || `%${Math.round(zoom * 100)}`}
                 </span>
                 <button
@@ -3851,7 +4164,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                     }
                   }}
                   title="Yakınlaştır"
-                  className="w-6 h-6 rounded text-[#A7B7CC] hover:text-white hover:bg-[#293241] flex items-center justify-center cursor-pointer"
+                  aria-label="Yakınlaştır"
+                  className="hidden sm:flex w-6 h-6 rounded text-[#A7B7CC] hover:text-white hover:bg-[#293241] items-center justify-center cursor-pointer"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
@@ -3863,21 +4177,44 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
           {hasCustomViewport ? (
             customViewport
           ) : (
-            <div className="overflow-hidden bg-transparent">
+            <div className="overflow-hidden bg-transparent relative">
+              <div className="hidden sm:flex pointer-events-none absolute bottom-14 left-3 z-10 px-2 py-0.5 rounded bg-[#151B26]/80 border border-[#324056]/70 text-[10px] text-[#98C1D9]">
+                Shift + Sürükle / Tekerlek: Ekran Kaydır
+              </div>
               <div
                 ref={fabricContainerRef}
                 onTouchStart={handleTouchStart}
                 onTouchMove={handleTouchMove}
                 onTouchEnd={handleTouchEnd}
+                onPointerDown={(e) => {
+                  if ((e.shiftKey && e.button === 0) || e.button === 1) {
+                    e.preventDefault();
+                    setIsPanning2D(true);
+                    panDrag2DRef.current = {
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      origX: pan2D.x,
+                      origY: pan2D.y,
+                    };
+                  }
+                }}
                 onWheel={(e) => {
                   if (e.ctrlKey || e.metaKey || e.altKey) {
                     e.preventDefault();
                     setIsAutoZoom(false);
                     const delta = e.deltaY < 0 ? 0.12 : -0.12;
-                    setZoom((prev) => Math.max(0.2, Math.min(8.0, Math.round((prev + delta) * 100) / 100)));
+                    setZoom((prev) =>
+                      Math.max(0.2, Math.min(8.0, Math.round((prev + delta) * 100) / 100))
+                    );
+                  } else if (e.shiftKey) {
+                    e.preventDefault();
+                    const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? -e.deltaX : -e.deltaY;
+                    setPan2D((prev) => ({ ...prev, x: prev.x + dx }));
                   }
                 }}
                 className={`px-1 pt-12 pb-16 overflow-auto bg-transparent flex justify-center touch-pan-x touch-pan-y ${
+                  isPanning2D ? 'cursor-grabbing select-none' : isShiftPressed ? 'cursor-grab' : ''
+                } ${
                   isFullscreen || externalFs
                     ? 'h-[calc(100vh-64px)] max-h-none'
                     : 'h-[calc(100vh-124px)] lg:h-[calc(100vh-64px)] min-h-[440px]'
@@ -3887,7 +4224,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                   style={{
                     width: `${Math.round(fabricCanvasWidth * zoom)}px`,
                     height: `${Math.round(canvasHeight * zoom)}px`,
-                    overflow: 'hidden',
+                    overflow: 'visible',
                   }}
                 >
                   <div
@@ -3895,9 +4232,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                     style={{
                       width: `${fabricCanvasWidth}px`,
                       height: `${canvasHeight}px`,
-                      transform: `scale(${zoom})`,
+                      transform: `translate3d(${pan2D.x}px, ${pan2D.y}px, 0) scale(${zoom})`,
                       transformOrigin: 'top left',
-                      transition: 'transform 0.12s ease-out',
+                      transition: isPanning2D ? 'none' : 'transform 0.12s ease-out',
                     }}
                   >
                     <canvas
@@ -4005,7 +4342,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       <MobileBottomSheet
         open={mobileControlsOpen}
         onClose={() => setMobileControlsOpen(false)}
-        title="Simülasyon Ayarları & Taraklar"
+        title="Simülasyon Ayarları"
         subtitle={`${editingGbId} · ${filledNeedlesCount} Dolu / ${needleCols - filledNeedlesCount} Boş`}
       >
         <div className="-mx-4 -my-3">{sidebarControlsContent}</div>

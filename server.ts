@@ -30,8 +30,53 @@ function buildIyzicoAuthHeader(
 }
 
 const DEMO_DURATION_MS = 15 * 60 * 1000;
-const DEMO_SIGNING_SECRET =
-  process.env.DEMO_TOKEN_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+const envDemoSecret = process.env.DEMO_TOKEN_SECRET?.trim();
+if (process.env.NODE_ENV === 'production' && !envDemoSecret) {
+  console.warn(
+    '[SECURITY WARNING] DEMO_TOKEN_SECRET is not set in production. Ephemeral random secret is in use; demo signatures will reset across server restarts.'
+  );
+}
+const DEMO_SIGNING_SECRET = envDemoSecret || crypto.randomBytes(32).toString('hex');
+
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 20;
+const endpointRateBuckets = new Map<string, { count: number; resetAtMs: number }>();
+
+function getClientIp(req: express.Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+function createEndpointRateLimiter(bucketPrefix: string): express.RequestHandler {
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = `${bucketPrefix}:${getClientIp(req)}`;
+    const existing = endpointRateBuckets.get(key);
+    if (!existing || existing.resetAtMs <= now) {
+      if (endpointRateBuckets.size > 5000) {
+        for (const [k, v] of endpointRateBuckets.entries()) {
+          if (v.resetAtMs <= now) endpointRateBuckets.delete(k);
+        }
+      }
+      endpointRateBuckets.set(key, { count: 1, resetAtMs: now + RATE_LIMIT_WINDOW_MS });
+      next();
+      return;
+    }
+    if (existing.count >= RATE_LIMIT_MAX_REQUESTS) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAtMs - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: 'Çok fazla istek gönderildi. Lütfen kısa bir süre sonra tekrar deneyin.',
+      });
+      return;
+    }
+    existing.count += 1;
+    next();
+  };
+}
 
 interface ServerDemoRecord {
   uid: string;
@@ -72,8 +117,18 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true }));
+
+  const demoRateLimiter = createEndpointRateLimiter('demo_session');
+  const checkoutRateLimiter = createEndpointRateLimiter('billing_checkout');
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, serverTimeMs: Date.now() });
@@ -85,7 +140,7 @@ async function startServer() {
   });
 
   // Authoritative email-authenticated-only 15-minute demo session start / resume
-  app.post('/api/demo/session', (req, res) => {
+  app.post('/api/demo/session', demoRateLimiter, (req, res) => {
     const rawUid = req.body?.uid;
     const rawEmail = req.body?.email;
     const mode = req.body?.mode === 'check' ? 'check' : 'start';
@@ -192,7 +247,7 @@ async function startServer() {
   });
 
   // Server-side iyzico Checkout Form Initialize (3D Secure & Taksit destekli)
-  app.post('/api/billing/checkout', async (req, res) => {
+  app.post('/api/billing/checkout', checkoutRateLimiter, async (req, res) => {
     try {
       const { plan, billingCycle, email, fullName, phone, company } = req.body ?? {};
       const safePlan = typeof plan === 'string' && plan in PLAN_PRICES_TRY ? plan : null;

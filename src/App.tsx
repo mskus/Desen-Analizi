@@ -31,7 +31,18 @@ import { renderOffscreenPatternPreviewCanvas } from './utils/patternOffscreenCan
 import {
   buildTechnicalDossierParamsFromPattern,
   computeTechnicalAnalysis,
+  TechnicalAnalysisResult,
 } from './utils/technicalAnalysisHelper';
+import {
+  computeTechnicalAnalysisAsync,
+  isStaleWorkerError,
+} from './workers/cadWorkerClient';
+import {
+  AdvisorRecommendation,
+  applyAdvisorFix,
+  applyAllSafeAdvisorFixes,
+  evaluatePatternAdvisor,
+} from './utils/patternAdvisor';
 import { PortalHeader } from './components/portal/PortalHeader';
 import { LandingPage } from './components/portal/LandingPage';
 import { PricingPage } from './components/portal/PricingPage';
@@ -39,6 +50,16 @@ import { WikiPage } from './components/portal/WikiPage';
 import { AuthPortalScreen } from './components/auth/AuthPortalScreen';
 import { SiteLoginScreen } from './components/SiteLoginScreen';
 import { CommandPaletteModal } from './components/ui/CommandPaletteModal';
+import {
+  StudioToastItem,
+  StudioToastStack,
+  StudioToastTone,
+} from './components/ui/StudioToast';
+import { InteractiveGuideDrawer } from './components/ui/InteractiveGuideDrawer';
+import {
+  SpotlightTourOverlay,
+  WK_TOUR_STORAGE_KEY,
+} from './components/ui/SpotlightTourOverlay';
 import {
   savePatternToCloud,
   deletePatternFromCloud,
@@ -97,7 +118,7 @@ import {
   saveLocalSimDisplayPrefs,
   saveUserWorkspaceToCloud,
 } from './services/userWorkspaceService';
-import { resolvePatternTableSettings } from './utils/patternTableCalc';
+import { calculateGuideBarMetrics, formatThreadingRuns, getMachineTotalNeedles } from './utils/fabricCalculator';
 import { detectGpuCapability } from './components/gpu/gpuUtils';
 import {
   applyUiAppearanceToDocument,
@@ -110,15 +131,22 @@ import {
   DEFAULT_SITE_CONFIG,
   subscribeToSiteConfig,
 } from './services/siteConfigService';
+import { useOnlineLicenseGuard } from './utils/onlineLicenseGuard';
+import { usePwaInstall } from './utils/pwaManager';
 import {
-  Check,
-  AlertCircle,
   Undo2,
   Redo2,
   ShieldCheck,
+  ShieldAlert,
   Eye,
-  BookmarkPlus,
   RotateCcw,
+  WifiOff,
+  Lock,
+  RefreshCw,
+  LogOut,
+  MonitorDown,
+  BookOpen,
+  X,
 } from 'lucide-react';
 
 const MachineProfileTab = lazy(() =>
@@ -239,9 +267,16 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [sessionClaimedUid, setSessionClaimedUid] = useState<string | null>(null);
   const [portalView, setPortalView] = useState<PortalView>('landing');
   const [inCadWorkspace, setInCadWorkspace] = useState<boolean>(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [showIosInstallGuide, setShowIosInstallGuide] = useState<boolean>(false);
+  const [showDesktopPwaGuide, setShowDesktopPwaGuide] = useState<boolean>(false);
+  const [showPwaPopupModal, setShowPwaPopupModal] = useState<boolean>(false);
+  const [libraryScope, setLibraryScope] = useState<'all' | 'mine' | 'builtin'>('all');
+  const [tableNotationMode, setTableNotationMode] = useState<'4_step' | '2_step'>('4_step');
+  const [isStitchGuideOpen, setIsStitchGuideOpen] = useState<boolean>(false);
 
   // Live Pricing Catalog & Branding/SEO Config from Firestore
   const [pricingCatalog, setPricingCatalog] = useState<PricingCatalog>(DEFAULT_PRICING_CATALOG);
@@ -261,7 +296,28 @@ export default function App() {
 
   const [currentPattern, setCurrentPattern] = useState<PatternData>(() => patternLibrary[0]);
 
-  const [history, setHistory] = useState<PatternRow[][]>([patternLibrary[0].rows]);
+  type PatternHistorySnapshot = {
+    rows: PatternRow[];
+    machine: MachineProfile;
+    guideBars: Record<GuideBarId, GuideBarConfig>;
+  };
+
+  const makeHistorySnapshot = useCallback(
+    (pat: PatternData): PatternHistorySnapshot => ({
+      rows: pat.rows,
+      machine: pat.machine,
+      guideBars: pat.guideBars,
+    }),
+    []
+  );
+
+  const [history, setHistory] = useState<PatternHistorySnapshot[]>(() => [
+    {
+      rows: patternLibrary[0].rows,
+      machine: patternLibrary[0].machine,
+      guideBars: patternLibrary[0].guideBars,
+    },
+  ]);
   const [historyIndex, setHistoryIndex] = useState<number>(0);
 
   const [modalMode, setModalMode] = useState<'export' | 'import' | null>(null);
@@ -270,8 +326,14 @@ export default function App() {
   const [saveModalMode, setSaveModalMode] = useState<'save' | 'new'>('save');
   const [versionHistoryPattern, setVersionHistoryPattern] = useState<PatternData | null>(null);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
-  const [shareLoadedNotice, setShareLoadedNotice] = useState<string | null>(null);
-  const [guardNotice, setGuardNotice] = useState<string | null>(null);
+  const [isGuideDrawerOpen, setIsGuideDrawerOpen] = useState<boolean>(false);
+  const [isSpotlightTourOpen, setIsSpotlightTourOpen] = useState<boolean>(false);
+  const [toasts, setToasts] = useState<StudioToastItem[]>([]);
+  const [editorJumpTarget, setEditorJumpTarget] = useState<{
+    courseIndex: number;
+    gbId?: GuideBarId;
+    nonce: number;
+  } | null>(null);
 
   const [fabricWidthCm, setFabricWidthCm] = useState<number>(410);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
@@ -377,6 +439,15 @@ export default function App() {
   const canAccessCad = isMemberActive || isDemoActive;
   const canUse3D = isAdmin || isDemoActive || Boolean(userProfile?.permissions?.canUse3D);
 
+  // Live Online-Only License & Single-Session Guard (zero offline execution!)
+  const licenseGuard = useOnlineLicenseGuard(firebaseUser?.uid ?? null, isMemberActive, {
+    enabled: inCadWorkspace && canAccessCad,
+    sessionReady: !firebaseUser || sessionClaimedUid === firebaseUser.uid,
+  });
+
+  // PWA Desktop / Tablet Install Manager
+  const pwaInstall = usePwaInstall();
+
   // Scope cached patterns and hidden IDs strictly to the signed-in account
   useEffect(() => {
     const uid = firebaseUser?.uid;
@@ -395,10 +466,48 @@ export default function App() {
     setCurrentPattern((prev) => clampPatternToMaxGuideBars(prev, 2));
   }, [isDemoConstrained]);
 
-  const showGuardToast = useCallback((msg: string) => {
-    setGuardNotice(msg);
-    window.setTimeout(() => setGuardNotice(null), 4200);
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  const pushToast = useCallback(
+    (
+      message: string,
+      tone: StudioToastTone = 'info',
+      title?: string,
+      durationMs = 3400
+    ) => {
+      const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, title, message, tone, durationMs }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, durationMs);
+    },
+    []
+  );
+
+  const showGuardToast = useCallback(
+    (msg: string) => {
+      pushToast(msg, 'warning', undefined, 4200);
+    },
+    [pushToast]
+  );
+
+  // Auto-launch Spotlight Tour once on first CAD workspace entry
+  const tourAutoCheckedRef = useRef(false);
+  useEffect(() => {
+    if (!inCadWorkspace || !canAccessCad || tourAutoCheckedRef.current) return;
+    tourAutoCheckedRef.current = true;
+    try {
+      const done = window.localStorage.getItem(WK_TOUR_STORAGE_KEY);
+      if (!done) {
+        const timer = window.setTimeout(() => setIsSpotlightTourOpen(true), 650);
+        return () => window.clearTimeout(timer);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [inCadWorkspace, canAccessCad]);
 
   // Subscribe to global site security epoch & enforce master passcode gate
   useEffect(() => {
@@ -482,8 +591,10 @@ export default function App() {
       }
       setFirebaseUser(user);
       if (user) {
+        setSessionClaimedUid(null);
         const ensured = await ensureUserProfile(user);
         setUserProfile(ensured);
+        setSessionClaimedUid(user.uid);
         if (isProfileCadActive(ensured)) {
           setInCadWorkspace(true);
         }
@@ -494,6 +605,7 @@ export default function App() {
         });
       } else {
         setUserProfile(null);
+        setSessionClaimedUid(null);
       }
       setAuthReady(true);
     });
@@ -606,7 +718,7 @@ export default function App() {
 
           if (rawSnapshot) {
             setCurrentPattern(restoredPattern);
-            setHistory([restoredPattern.rows]);
+            setHistory([makeHistorySnapshot(restoredPattern)]);
             setHistoryIndex(0);
           }
 
@@ -652,6 +764,10 @@ export default function App() {
 
   // Explicit Manual Save ONLY — invoked strictly when the user clicks the KAYDET button!
   const handleManualSaveWorkspace = useCallback(async () => {
+    if (licenseGuard.isLocked) {
+      showGuardToast('Aktif internet ve lisans doğrulaması olmadan kayıt yapılamaz.');
+      return;
+    }
     if (!firebaseUser?.uid) {
       showGuardToast(
         'Ayarları kalıcı olarak kaydetmek için üye hesabınızla giriş yapmanız gerekiyor.'
@@ -673,19 +789,20 @@ export default function App() {
       await saveUserWorkspaceToCloud(firebaseUser.uid, state);
       setSavedBaselineHash(hashToCommit);
       setSaveStatus('saved');
-      setShareLoadedNotice('Tüm ayarlarınız ve seçimleriniz kalıcı olarak kaydedildi.');
-      window.setTimeout(() => setShareLoadedNotice(null), 3000);
+      pushToast('Tüm ayarlarınız ve seçimleriniz kalıcı olarak kaydedildi.', 'success', 'Kayıt Başarılı', 3000);
     } catch (err) {
       console.error('Manual workspace cloud save failed:', err);
       setSaveStatus('error');
       showGuardToast('Kayıt sırasında hata oluştu. Lütfen tekrar Kaydet butonuna basın.');
     }
   }, [
+    licenseGuard.isLocked,
     firebaseUser?.uid,
     buildWorkspacePayload,
     computeWorkspaceStateHash,
     currentPattern,
     uiAppearance,
+    pushToast,
     showGuardToast,
   ]);
 
@@ -703,6 +820,10 @@ export default function App() {
   }, []);
 
   const handleDownloadPatternPdf = useCallback(async () => {
+    if (licenseGuard.isLocked) {
+      showGuardToast('Çevrimiçi lisans doğrulaması kilitliyken PDF dışa aktarılamaz.');
+      return;
+    }
     if (isDemoActive || !userProfile?.permissions?.canExport) {
       showGuardToast(
         isDemoActive
@@ -737,15 +858,16 @@ export default function App() {
         userEmail: currentUserEmail,
       });
       downloadPdfBlob(blob, `${safeSlug}_desen_raporu.pdf`);
-      setShareLoadedNotice('Desen PDF raporu indirildi.');
-      window.setTimeout(() => setShareLoadedNotice(null), 2800);
+      pushToast('Desen PDF raporu indirildi.', 'success', undefined, 2800);
     } catch (err) {
       console.error('Pattern PDF export failed:', err);
       showGuardToast('PDF oluşturulurken bir hata oluştu.');
     }
   }, [
+    licenseGuard.isLocked,
     isDemoActive,
     userProfile?.permissions?.canExport,
+    pushToast,
     showGuardToast,
     currentPattern,
     simPrefs.repeatX,
@@ -756,6 +878,10 @@ export default function App() {
   ]);
 
   const handleDownloadDetailedPdf = useCallback(async () => {
+    if (licenseGuard.isLocked) {
+      showGuardToast('Çevrimiçi lisans doğrulaması kilitliyken detaylı PDF dışa aktarılamaz.');
+      return;
+    }
     if (isDemoActive || !userProfile?.permissions?.canExport) {
       showGuardToast(
         isDemoActive
@@ -775,20 +901,112 @@ export default function App() {
       });
       const blob = await buildTechnicalDossierPdf(dossierParams);
       downloadPdfBlob(blob, `${safeSlug}_detayli_teknik_rapor.pdf`);
-      setShareLoadedNotice('Detaylı teknik PDF raporu indirildi.');
-      window.setTimeout(() => setShareLoadedNotice(null), 2800);
+      pushToast('Detaylı teknik PDF raporu indirildi.', 'success', undefined, 2800);
     } catch (err) {
       console.error('Detailed PDF export failed:', err);
       showGuardToast('Detaylı PDF oluşturulurken bir hata oluştu.');
     }
   }, [
+    licenseGuard.isLocked,
     isDemoActive,
     userProfile?.permissions?.canExport,
+    pushToast,
     showGuardToast,
     currentPattern,
     fabricWidthCm,
     currentUserEmail,
     downloadPdfBlob,
+  ]);
+
+  const handleInstallApp = useCallback(async () => {
+    setShowPwaPopupModal(false);
+    if (pwaInstall.canPromptInstall) {
+      const outcome = await pwaInstall.promptInstall();
+      if (outcome === 'accepted') {
+        pushToast('WARPKNITT Pro masaüstü uygulaması olarak kuruldu.', 'success', 'Kurulum Tamamlandı', 3400);
+      }
+      return;
+    }
+    if (pwaInstall.isIOS && !pwaInstall.isInstalled) {
+      setShowIosInstallGuide(true);
+      return;
+    }
+    if (!pwaInstall.isInstalled) {
+      setShowDesktopPwaGuide(true);
+    }
+  }, [pwaInstall, pushToast]);
+
+  const dismissPwaPopupLater = useCallback(() => {
+    try {
+      window.localStorage.setItem(
+        'warpknitt_pwa_prompt_snooze_until_v1',
+        String(Date.now() + 30 * 60 * 1000)
+      );
+    } catch {
+      // ignore storage errors
+    }
+    setShowPwaPopupModal(false);
+  }, []);
+
+  const dismissPwaPopupNever = useCallback(() => {
+    try {
+      window.localStorage.setItem('warpknitt_pwa_prompt_never_v1', '1');
+    } catch {
+      // ignore storage errors
+    }
+    setShowPwaPopupModal(false);
+  }, []);
+
+  // Periodic PWA Install Prompt Modal (appears after >=25s dwell & checks every 10 min unless snoozed or opted-out)
+  useEffect(() => {
+    if (
+      !inCadWorkspace ||
+      !canAccessCad ||
+      licenseGuard.isLocked ||
+      pwaInstall.isInstalled ||
+      showIosInstallGuide ||
+      showDesktopPwaGuide
+    ) {
+      return;
+    }
+
+    const canShowPopup = (): boolean => {
+      try {
+        if (window.localStorage.getItem('warpknitt_pwa_prompt_never_v1') === '1') return false;
+        const snoozeRaw = window.localStorage.getItem('warpknitt_pwa_prompt_snooze_until_v1');
+        if (snoozeRaw) {
+          const snoozeUntil = Number(snoozeRaw);
+          if (Number.isFinite(snoozeUntil) && Date.now() < snoozeUntil) return false;
+        }
+        return true;
+      } catch {
+        return true;
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => {
+      if (canShowPopup()) {
+        setShowPwaPopupModal(true);
+      }
+    }, 25_000);
+
+    const periodicTimer = window.setInterval(() => {
+      if (canShowPopup()) {
+        setShowPwaPopupModal(true);
+      }
+    }, 10 * 60 * 1000);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(periodicTimer);
+    };
+  }, [
+    inCadWorkspace,
+    canAccessCad,
+    licenseGuard.isLocked,
+    pwaInstall.isInstalled,
+    showIosInstallGuide,
+    showDesktopPwaGuide,
   ]);
 
   // Check existing email-authenticated demo session whenever Firebase user changes (NO guest demo!)
@@ -1054,7 +1272,7 @@ export default function App() {
       const normalized = normalizePatternData(pattern) || patternLibrary[0];
       const safePat = isDemoConstrained ? clampPatternToMaxGuideBars(normalized, 2) : normalized;
       setCurrentPattern(safePat);
-      setHistory([safePat.rows]);
+      setHistory([makeHistorySnapshot(safePat)]);
       setHistoryIndex(0);
       if (safePat.machine?.workingWidthMm && safePat.machine.workingWidthMm > 0) {
         setFabricWidthCm(Math.round((safePat.machine.workingWidthMm / 10) * 10) / 10);
@@ -1076,7 +1294,7 @@ export default function App() {
         }).catch(() => {});
       }
     },
-    [isDemoConstrained]
+    [isDemoConstrained, makeHistorySnapshot]
   );
 
   // Handle shared pattern URL params (?patId=xxx&stoken=yyy)
@@ -1093,16 +1311,14 @@ export default function App() {
     if (found) {
       handledShareIdRef.current = patId;
       applySelectedPattern(found, true, false);
-      setShareLoadedNotice(`Paylaşılan desen yüklendi: ${found.title}`);
-      const t = window.setTimeout(() => setShareLoadedNotice(null), 3800);
+      pushToast(`Paylaşılan desen yüklendi: ${found.title}`, 'success', 'Paylaşım Linki', 3800);
       if (stoken) {
         trackSharedLinkOpened(stoken, patId, found.title).catch((err) =>
           console.error('Track share opened error:', err)
         );
       }
-      return () => window.clearTimeout(t);
     }
-  }, [allPatterns, applySelectedPattern, inCadWorkspace, canAccessCad]);
+  }, [allPatterns, applySelectedPattern, inCadWorkspace, canAccessCad, pushToast]);
 
   const handleSelectPattern = useCallback(
     (pattern: PatternData) => applySelectedPattern(pattern, true, true),
@@ -1215,7 +1431,7 @@ export default function App() {
         const nextNorm = normalizePatternData(remaining[0]) || remaining[0];
         const nextPat = isDemoConstrained ? clampPatternToMaxGuideBars(nextNorm, 2) : nextNorm;
         setCurrentPattern(nextPat);
-        setHistory([nextPat.rows]);
+        setHistory([makeHistorySnapshot(nextPat)]);
         setHistoryIndex(0);
       }
     }
@@ -1235,20 +1451,29 @@ export default function App() {
     }).catch(() => {});
   };
 
-  const handleUpdateRows = (newRows: PatternRow[]) => {
-    const sliced = history.slice(0, historyIndex + 1);
-    sliced.push(newRows);
-    const bounded =
-      sliced.length > MAX_UNDO_HISTORY
-        ? sliced.slice(sliced.length - MAX_UNDO_HISTORY)
-        : sliced;
-    setHistory(bounded);
-    setHistoryIndex(bounded.length - 1);
+  const pushHistorySnapshot = useCallback(
+    (nextPat: PatternData) => {
+      setHistory((prevHistory) => {
+        const sliced = prevHistory.slice(0, historyIndex + 1);
+        sliced.push(makeHistorySnapshot(nextPat));
+        const bounded =
+          sliced.length > MAX_UNDO_HISTORY
+            ? sliced.slice(sliced.length - MAX_UNDO_HISTORY)
+            : sliced;
+        setHistoryIndex(bounded.length - 1);
+        return bounded;
+      });
+    },
+    [historyIndex, makeHistorySnapshot]
+  );
 
-    setCurrentPattern((prev) => ({
-      ...prev,
+  const handleUpdateRows = (newRows: PatternRow[]) => {
+    const nextPat: PatternData = {
+      ...currentPatternRef.current,
       rows: newRows,
-    }));
+    };
+    pushHistorySnapshot(nextPat);
+    setCurrentPattern(nextPat);
 
     const pat = currentPatternRef.current;
     logPatternEditedDebounced(
@@ -1258,27 +1483,160 @@ export default function App() {
     );
   };
 
-  const handleUndo = () => {
+  const handleUndo = useCallback(() => {
     if (historyIndex > 0) {
       const newIdx = historyIndex - 1;
+      const snap = history[newIdx];
+      if (!snap) return;
       setHistoryIndex(newIdx);
       setCurrentPattern((prev) => ({
         ...prev,
-        rows: history[newIdx],
+        rows: snap.rows,
+        machine: snap.machine,
+        guideBars: snap.guideBars,
       }));
     }
-  };
+  }, [history, historyIndex]);
 
-  const handleRedo = () => {
+  const handleRedo = useCallback(() => {
     if (historyIndex < history.length - 1) {
       const newIdx = historyIndex + 1;
+      const snap = history[newIdx];
+      if (!snap) return;
       setHistoryIndex(newIdx);
       setCurrentPattern((prev) => ({
         ...prev,
-        rows: history[newIdx],
+        rows: snap.rows,
+        machine: snap.machine,
+        guideBars: snap.guideBars,
       }));
     }
-  };
+  }, [history, historyIndex]);
+
+  // Worker-backed Live Technical Analysis & Rule-Based Smart Engineering Advisor (Zero external AI API)
+  const [liveTechnicalAnalysis, setLiveTechnicalAnalysis] = useState<TechnicalAnalysisResult>(() =>
+    computeTechnicalAnalysis({
+      pattern: currentPattern,
+      fabricWidthCm,
+    })
+  );
+
+  const isFirstWorkspaceAnalysisRef = useRef(true);
+  useEffect(() => {
+    if (isFirstWorkspaceAnalysisRef.current) {
+      isFirstWorkspaceAnalysisRef.current = false;
+      return;
+    }
+    let cancelled = false;
+    computeTechnicalAnalysisAsync(
+      {
+        pattern: currentPattern,
+        fabricWidthCm,
+      },
+      'workspace'
+    )
+      .then((res) => {
+        if (!cancelled) {
+          setLiveTechnicalAnalysis(res);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && !isStaleWorkerError(err)) {
+          setLiveTechnicalAnalysis(
+            computeTechnicalAnalysis({
+              pattern: currentPattern,
+              fabricWidthCm,
+            })
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPattern, fabricWidthCm]);
+
+  const liveAdvisorReport = useMemo(
+    () =>
+      evaluatePatternAdvisor({
+        pattern: currentPattern,
+        fabricWidthCm,
+        analysis: liveTechnicalAnalysis,
+      }),
+    [currentPattern, fabricWidthCm, liveTechnicalAnalysis]
+  );
+
+  const handleQuickRenamePattern = useCallback(
+    (newTitle: string) => {
+      const trimmed = newTitle.trim();
+      if (!trimmed) return;
+      setCurrentPattern((prev) => ({ ...prev, title: trimmed }));
+      setCustomPatterns((prev) =>
+        prev.map((p) => (p.id === currentPatternRef.current.id ? { ...p, title: trimmed } : p))
+      );
+      pushToast(`Desen adı "${trimmed}" olarak güncellendi.`, 'info', undefined, 2600);
+    },
+    [pushToast]
+  );
+
+  const handleApplyAdvisorFix = useCallback(
+    (recommendation: AdvisorRecommendation, useSecondary = false) => {
+      const res = applyAdvisorFix(currentPatternRef.current, recommendation, useSecondary);
+      if (res.jumpToCourseIndex !== undefined) {
+        setActiveTab('editor');
+        setEditorJumpTarget({
+          courseIndex: res.jumpToCourseIndex,
+          gbId: res.targetGbId,
+          nonce: Date.now(),
+        });
+        pushToast(res.message, 'info', 'Editöre Odaklanıldı', 3000);
+        return;
+      }
+      if (res.changed) {
+        pushHistorySnapshot(res.pattern);
+        setCurrentPattern(res.pattern);
+        pushToast(res.message, 'success', 'Akıllı Düzeltme Uygulandı', 3200);
+      } else {
+        pushToast(res.message, 'info', undefined, 2600);
+      }
+    },
+    [pushHistorySnapshot, pushToast]
+  );
+
+  const handleApplyAllSafeFixes = useCallback(() => {
+    const res = applyAllSafeAdvisorFixes(currentPatternRef.current, liveAdvisorReport);
+    if (res.appliedCount > 0) {
+      pushHistorySnapshot(res.pattern);
+      setCurrentPattern(res.pattern);
+      pushToast(res.summary, 'success', 'Toplu Optimizasyon Tamamlandı', 3600);
+    } else {
+      pushToast(res.summary, 'info', undefined, 2600);
+    }
+  }, [liveAdvisorReport, pushHistorySnapshot, pushToast]);
+
+  const handleToggleViewFocusMode = useCallback(() => {
+    const isCurrentlyMacro = simPrefs.viewFocusMode === 'macro';
+    if (isCurrentlyMacro) {
+      handleChangeSimPrefs({
+        viewFocusMode: 'full',
+        isAutoZoom: true,
+        gpu2dZoomFactor: 1,
+      });
+    } else {
+      handleChangeSimPrefs({
+        viewFocusMode: 'macro',
+        isAutoZoom: false,
+        zoom: 2.2,
+        gpu2dZoomFactor: 2.6,
+      });
+    }
+  }, [simPrefs.viewFocusMode, handleChangeSimPrefs]);
+
+  const handleToggleLoupe = useCallback(() => {
+    handleChangeSimPrefs({
+      loupeEnabled: !(simPrefs.loupeEnabled ?? false),
+    });
+  }, [simPrefs.loupeEnabled, handleChangeSimPrefs]);
 
   const handleUpdateGuideBar = (id: GuideBarId, updated: GuideBarConfig) => {
     if (isDemoConstrained && updated.active) {
@@ -1377,21 +1735,76 @@ export default function App() {
     }
   };
 
-  // Global Studio Keyboard Shortcuts inside CAD Workspace (Ctrl+K Command Palette, Ctrl+S Explicit Manual Save)
+  // Global Studio Keyboard Shortcuts inside CAD Workspace (blocked immediately when licenseGuard.isLocked is true)
   useEffect(() => {
     if (!inCadWorkspace || !canAccessCad) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (licenseGuard.isLocked) {
+        // Block all workspace shortcuts, print/export, and command shortcuts while locked
+        if (
+          e.ctrlKey ||
+          e.metaKey ||
+          e.altKey ||
+          e.key === ' ' ||
+          e.key === 'Escape' ||
+          e.key.startsWith('Arrow')
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return;
+      }
+
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      const isEditingInput =
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        Boolean((e.target as HTMLElement | null)?.isContentEditable);
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsCommandPaletteOpen((prev) => !prev);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleManualSaveWorkspace();
+      } else if (!isEditingInput && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (historyIndex > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if (
+        !isEditingInput &&
+        (e.ctrlKey || e.metaKey) &&
+        (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))
+      ) {
+        if (historyIndex < history.length - 1) {
+          e.preventDefault();
+          handleRedo();
+        }
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inCadWorkspace, canAccessCad, handleManualSaveWorkspace]);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [
+    inCadWorkspace,
+    canAccessCad,
+    licenseGuard.isLocked,
+    handleManualSaveWorkspace,
+    handleUndo,
+    handleRedo,
+    historyIndex,
+    history.length,
+  ]);
+
+  // Close open export/command/save modals immediately if connection or license locks
+  useEffect(() => {
+    if (licenseGuard.isLocked) {
+      setModalMode(null);
+      setIsCommandPaletteOpen(false);
+      setIsSaveModalOpen(false);
+    }
+  }, [licenseGuard.isLocked]);
 
   const demoCountdownLabel = isDemoActive ? formatCountdown(demoRemainingMs) : undefined;
 
@@ -1512,22 +1925,31 @@ export default function App() {
   }
 
   // PROTECTED CAD WORKSPACE (Authenticated Active Members, Admin, or 15-Minute Demo)
+  const topBarLicenseStatus: 'verified' | 'checking' | 'locked' = licenseGuard.isLocked
+    ? 'locked'
+    : licenseGuard.isChecking && !licenseGuard.isVerified
+    ? 'checking'
+    : 'verified';
+  const topBarLicenseDetail = licenseGuard.isLocked
+    ? `${licenseGuard.lockTitle}: ${licenseGuard.lockMessage}`
+    : licenseGuard.lastVerifiedAt
+    ? `Çevrimiçi · Lisans Doğrulandı (Son kontrol: ${new Date(
+        licenseGuard.lastVerifiedAt
+      ).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })})`
+    : 'Çevrimiçi · Lisans Doğrulandı';
+
   return (
-    <div className="min-h-screen bg-[#151B26] text-[#F1F5F9] flex flex-col font-sans selection:bg-[#3D5A80] selection:text-[#E0FBFC]">
-      {shareLoadedNotice && (
-        <div className="bg-[#1D2432]/95 border border-emerald-500/70 text-emerald-100 px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 fixed top-3 left-1/2 transform -translate-x-1/2 z-50 shadow-2xl wk-animate-fade">
-          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{shareLoadedNotice}</span>
-        </div>
-      )}
+    <div className="min-h-screen bg-[#151B26] text-[#F1F5F9] flex flex-col font-sans selection:bg-[#3D5A80] selection:text-[#E0FBFC] relative">
+      <StudioToastStack toasts={toasts} onDismiss={dismissToast} />
 
-      {guardNotice && (
-        <div className="bg-[#1D2432]/95 border border-[#EE6C4D]/80 text-[#FDECE8] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 fixed top-3 left-1/2 transform -translate-x-1/2 z-50 shadow-2xl wk-animate-fade">
-          <AlertCircle className="w-4 h-4 text-[#EE6C4D] shrink-0" />
-          <span>{guardNotice}</span>
-        </div>
-      )}
-
+      <div
+        aria-hidden={licenseGuard.isLocked || undefined}
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${
+          licenseGuard.isLocked
+            ? 'pointer-events-none select-none blur-md opacity-35 overflow-hidden max-h-screen'
+            : ''
+        }`}
+      >
       <CadTopBar
         activeTab={activeTab}
         setActiveTab={(tab) => {
@@ -1555,6 +1977,10 @@ export default function App() {
         onDownloadPatternPdf={handleDownloadPatternPdf}
         onDownloadDetailedPdf={handleDownloadDetailedPdf}
         onOpenExport={() => {
+          if (licenseGuard.isLocked) {
+            showGuardToast('Çevrimiçi lisans doğrulaması kilitliyken dışa aktarım yapılamaz.');
+            return;
+          }
           if (isDemoActive || !userProfile?.permissions?.canExport) {
             showGuardToast(
               isDemoActive
@@ -1565,8 +1991,33 @@ export default function App() {
           }
           setModalMode('export');
         }}
-        onOpenImport={() => setModalMode('import')}
+        onOpenImport={() => {
+          if (licenseGuard.isLocked) return;
+          setModalMode('import');
+        }}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+        recentPatterns={allPatterns}
+        onSelectPattern={(pat) => applySelectedPattern(pat, false, true)}
+        onQuickRenamePattern={handleQuickRenamePattern}
+        onOpenVersionHistory={() => setVersionHistoryPattern(currentPattern)}
+        canUndo={historyIndex > 0}
+        canRedo={historyIndex < history.length - 1}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        technicalAnalysis={liveTechnicalAnalysis}
+        advisorReport={liveAdvisorReport}
+        onApplyAdvisorFix={handleApplyAdvisorFix}
+        onApplyAllSafeFixes={handleApplyAllSafeFixes}
+        onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
+        viewFocusMode={simPrefs.viewFocusMode || 'full'}
+        onToggleViewFocusMode={handleToggleViewFocusMode}
+        loupeEnabled={Boolean(simPrefs.loupeEnabled)}
+        onToggleLoupe={handleToggleLoupe}
+        onOpenHelpGuide={() => setIsGuideDrawerOpen(true)}
+        favoritePatterns={allPatterns.filter((p) => Boolean(p.isFavorite))}
+        onToggleFavorite={(pat) =>
+          handleUpdatePatternMetadata(pat, { isFavorite: !pat.isFavorite })
+        }
         pageQuickControls={(() => {
           const activeBarIds = GUIDE_BAR_ORDER.filter(
             (id) => currentPattern.guideBars?.[id]?.active
@@ -1688,122 +2139,87 @@ export default function App() {
           }
 
           if (activeTab === 'table') {
-            const tblSettings = resolvePatternTableSettings(currentPattern);
-            const curLoopW = tblSettings.loopWidth || 1;
-            const handleQuickLoopWidth = (w: number) => {
-              const nextSettings = { ...tblSettings, loopWidth: w };
-              setCurrentPattern((prev) => ({
-                ...prev,
-                tableExtras: {
-                  ...(prev.tableExtras || {}),
-                  settings: nextSettings,
-                },
-              }));
-            };
             return (
-              <div className="inline-flex items-center gap-1.5 bg-[#151B26] border border-[#324056] rounded-lg px-2 py-0.5">
-                <span className="text-[11px] text-[#8EA2BA] font-medium whitespace-nowrap">İlmek:</span>
-                {[1, 2].map((w) => (
-                  <button
-                    key={w}
-                    type="button"
-                    onClick={() => handleQuickLoopWidth(w)}
-                    className={`h-6 px-2 rounded text-[11px] font-mono font-bold cursor-pointer whitespace-nowrap transition-colors ${
-                      curLoopW === w
-                        ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                        : 'text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
-                    }`}
-                  >
-                    +{w}İ
-                  </button>
-                ))}
-                <span className="h-4 w-px bg-[#253042]" />
-                <button
-                  type="button"
-                  onClick={() => setIsSafetyModalOpen(true)}
-                  className="h-6 px-2 rounded text-[11px] font-semibold text-[#C8D5E5] hover:bg-[#293241] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#98C1D9]" />
-                  <span>Emniyet</span>
-                </button>
+              <button
+                type="button"
+                onClick={() => setIsStitchGuideOpen(true)}
+                className="h-8 px-3 rounded-lg bg-[#3D5A80]/85 hover:bg-[#3D5A80] border border-[#98C1D9]/45 text-[#E0FBFC] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap wk-press"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#98C1D9]" />
+                <span>İlmek Rehberi</span>
+              </button>
+            );
+          }
+
+          if (activeTab === 'machine') {
+            return undefined;
+          }
+
+          if (activeTab === 'planner') {
+            const totalNeedles = getMachineTotalNeedles(currentPattern.machine, fabricWidthCm);
+            const maxRepeat = Math.max(
+              2,
+              ...activeBarIds.map((gbId) => currentPattern.guideBars[gbId]?.threadingArray?.length || 0)
+            );
+            return (
+              <div
+                className="w-full h-8 bg-[#101622] border border-[#253042] rounded-lg px-2.5 py-1 flex flex-col justify-center gap-[3px]"
+                title={`Mevcut Aktif Tarak Dağılımı · ${activeBarIds.length} Tarak · ${totalNeedles.toLocaleString('tr-TR')} İğne`}
+              >
+                {activeBarIds.map((gbId) => {
+                  const gb = currentPattern.guideBars[gbId];
+                  if (!gb) return null;
+                  const rawArr = gb.threadingArray || [];
+                  const len = rawArr.length > 0 ? rawArr.length : maxRepeat;
+                  const arr = Array.from({ length: maxRepeat }, (_, i) =>
+                    rawArr.length > 0 ? Boolean(rawArr[i % len]) : true
+                  );
+                  const runs = formatThreadingRuns(arr);
+                  const metrics = calculateGuideBarMetrics(
+                    gbId,
+                    gb,
+                    currentPattern.rows,
+                    currentPattern.machine,
+                    currentPattern.safety,
+                    fabricWidthCm
+                  );
+                  const segments: { start: number; span: number }[] = [];
+                  let runStart: number | null = null;
+                  for (let i = 0; i <= arr.length; i++) {
+                    const isFilled = i < arr.length && arr[i];
+                    if (isFilled && runStart === null) {
+                      runStart = i;
+                    } else if (!isFilled && runStart !== null) {
+                      segments.push({ start: runStart, span: i - runStart });
+                      runStart = null;
+                    }
+                  }
+                  return (
+                    <div
+                      key={gbId}
+                      title={`${gbId} · ${runs} · ${metrics.requiredYarnCount.toLocaleString('tr-TR')} Tel`}
+                      className="relative flex-1 min-h-[4px] max-h-[8px] w-full rounded-[2px] bg-[#161E2E]/50 overflow-hidden"
+                    >
+                      {segments.map((seg, sIdx) => (
+                        <div
+                          key={sIdx}
+                          className="absolute top-0 bottom-0 rounded-[2px]"
+                          style={{
+                            left: `${(seg.start / maxRepeat) * 100}%`,
+                            width: `${(seg.span / maxRepeat) * 100}%`,
+                            backgroundColor: gb.color || '#6BA67E',
+                          }}
+                        />
+                      ))}
+                    </div>
+                  );
+                })}
               </div>
             );
           }
 
-          if (activeTab === 'machine' || activeTab === 'planner' || activeTab === 'combs') {
-            return (
-              <div className="inline-flex items-center gap-1.5 bg-[#151B26] border border-[#324056] rounded-lg px-1.5 py-0.5">
-                <div className="inline-flex items-center gap-0.5">
-                  {(
-                    [
-                      { id: 'machine', label: 'Makine' },
-                      { id: 'planner', label: 'Planlayıcı' },
-                      { id: 'combs', label: 'Taraklar' },
-                    ] as const
-                  ).map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setActiveTab(t.id)}
-                      className={`h-6 px-2 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
-                        activeTab === t.id
-                          ? 'bg-[#293241] text-[#E0FBFC] border border-[#98C1D9]/45'
-                          : 'text-[#8EA2BA] hover:text-white border border-transparent'
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-                <span className="h-4 w-px bg-[#253042]" />
-                <select
-                  aria-label="Hızlı Fayn Seçimi"
-                  value={currentPattern.machine.gauge}
-                  onChange={(e) =>
-                    handleUpdateMachine({ ...currentPattern.machine, gauge: e.target.value })
-                  }
-                  className="h-6 bg-[#10151F] border border-[#324056] rounded px-1.5 text-[11px] font-mono font-bold text-[#E0FBFC] focus:outline-none focus:border-[#98C1D9] cursor-pointer"
-                >
-                  {['E14', 'E18', 'E20', 'E22', 'E24', 'E28', 'E32', 'E36'].map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
-                <label className="hidden xl:inline-flex items-center gap-1 text-[11px] text-[#8EA2BA] whitespace-nowrap">
-                  <span>En</span>
-                  <input
-                    type="number"
-                    min={10}
-                    max={1000}
-                    value={Math.round(fabricWidthCm)}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 10) handleChangeFabricWidth(v);
-                    }}
-                    className="w-14 h-6 bg-[#10151F] border border-[#324056] rounded px-1.5 text-[11px] font-mono font-bold text-[#F1F5F9] text-right focus:outline-none focus:border-[#98C1D9]"
-                  />
-                  <span className="text-[10px]">cm</span>
-                </label>
-                <label className="hidden xl:inline-flex items-center gap-1 text-[11px] text-[#8EA2BA] whitespace-nowrap">
-                  <span>RPM</span>
-                  <input
-                    type="number"
-                    min={100}
-                    max={3500}
-                    step={50}
-                    value={currentPattern.machine.rpm}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 100) {
-                        handleUpdateMachine({ ...currentPattern.machine, rpm: Math.min(3500, Math.round(v)) });
-                      }
-                    }}
-                    className="w-14 h-6 bg-[#10151F] border border-[#324056] rounded px-1.5 text-[11px] font-mono font-bold text-[#F1F5F9] text-right focus:outline-none focus:border-[#98C1D9]"
-                  />
-                </label>
-              </div>
-            );
+          if (activeTab === 'combs') {
+            return undefined;
           }
 
           if (activeTab === 'analysis') {
@@ -1854,20 +2270,32 @@ export default function App() {
           }
 
           if (activeTab === 'library') {
+            const builtinIdSet = new Set(patternLibrary.map((p) => p.id));
+            const builtinCount = allPatterns.filter((p) => builtinIdSet.has(p.id)).length;
+            const mineCount = allPatterns.filter((p) => !builtinIdSet.has(p.id)).length;
             return (
-              <div className="inline-flex items-center gap-2 bg-[#151B26] border border-[#324056] rounded-lg px-2.5 py-0.5">
-                <span className="text-[11px] font-mono text-[#98C1D9] tabular-nums whitespace-nowrap">
-                  {allPatterns.length} Desen
-                </span>
-                <span className="h-4 w-px bg-[#253042]" />
-                <button
-                  type="button"
-                  onClick={() => handleOpenSaveModal('new')}
-                  className="h-6 px-2 rounded bg-[#3D5A80]/70 hover:bg-[#3D5A80] text-[#E0FBFC] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                >
-                  <BookmarkPlus className="w-3.5 h-3.5" />
-                  <span>Yeni Desen Kaydet</span>
-                </button>
+              <div className="inline-flex items-center gap-0.5 bg-[#151B26] border border-[#324056] rounded-lg p-0.5">
+                {(
+                  [
+                    { id: 'all', label: 'Tüm Kütüphane', count: allPatterns.length },
+                    { id: 'mine', label: 'Kayıtlılarım', count: mineCount },
+                    { id: 'builtin', label: 'Hazır Şablonlar', count: builtinCount },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setLibraryScope(item.id)}
+                    className={`h-6 px-2 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors inline-flex items-center gap-1 ${
+                      libraryScope === item.id
+                        ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                        : 'text-[#8EA2BA] hover:text-white hover:bg-[#293241]'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    <span className="font-mono text-[10px] opacity-80 tabular-nums">({item.count})</span>
+                  </button>
+                ))}
               </div>
             );
           }
@@ -1940,6 +2368,10 @@ export default function App() {
           onToggleFullscreen={toggleAppFullscreen}
           isFullscreen={isFullscreen}
           onOpenExport={() => {
+            if (licenseGuard.isLocked) {
+              showGuardToast('Çevrimiçi lisans doğrulaması kilitliyken dışa aktarım yapılamaz.');
+              return;
+            }
             if (isDemoActive || !userProfile?.permissions?.canExport) {
               showGuardToast(
                 isDemoActive
@@ -1950,9 +2382,15 @@ export default function App() {
             }
             setModalMode('export');
           }}
-          onOpenImport={() => setModalMode('import')}
+          onOpenImport={() => {
+            if (licenseGuard.isLocked) return;
+            setModalMode('import');
+          }}
           onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
-          onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+          onOpenCommandPalette={() => {
+            if (licenseGuard.isLocked) return;
+            setIsCommandPaletteOpen(true);
+          }}
           isAdmin={isAdmin}
           isDemoMode={isDemoActive}
           demoRemainingLabel={demoCountdownLabel}
@@ -1964,10 +2402,20 @@ export default function App() {
           onLogout={handleManualLogout}
           brandName={siteConfig.brandName}
           logoUrl={siteConfig.logoUrl}
+          canInstallApp={pwaInstall.canPromptInstall}
+          isIosInstallable={pwaInstall.isIOS && !pwaInstall.isInstalled}
+          isAppInstalled={pwaInstall.isInstalled}
+          onInstallApp={handleInstallApp}
+          licenseStatus={topBarLicenseStatus}
+          licenseStatusDetail={topBarLicenseDetail}
+          onRetryLicenseCheck={() => {
+            void licenseGuard.verifyNow();
+          }}
         />
 
         <main className="flex-1 min-w-0 pb-16 sm:pb-2">
           <Suspense fallback={<TabLoadingFallback />}>
+          <div key={activeTab} className="wk-tab-enter">
           {activeTab === 'machine' && (
             <MachineProfileTab
               machine={currentPattern.machine}
@@ -2042,6 +2490,7 @@ export default function App() {
               onChangeFabricWidth={handleChangeFabricWidth}
               simPrefs={simPrefs}
               onChangeSimPrefs={handleChangeSimPrefs}
+              advisorJumpTarget={editorJumpTarget}
             />
           )}
 
@@ -2082,6 +2531,8 @@ export default function App() {
               onDeletePattern={handleDeleteCustomPattern}
               onOpenVersionHistory={(pat) => setVersionHistoryPattern(pat)}
               onUpdatePatternMetadata={handleUpdatePatternMetadata}
+              scope={libraryScope}
+              onChangeScope={setLibraryScope}
             />
           )}
 
@@ -2092,6 +2543,9 @@ export default function App() {
               onChangeMachine={handleUpdateMachine}
               onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
               userEmail={currentUserEmail}
+              advisorReport={liveAdvisorReport}
+              onApplyAdvisorFix={handleApplyAdvisorFix}
+              onApplyAllSafeFixes={handleApplyAllSafeFixes}
             />
           )}
 
@@ -2101,6 +2555,10 @@ export default function App() {
               fabricWidthCm={fabricWidthCm}
               onUpdateTableExtras={handleUpdateTableExtras}
               userEmail={currentUserEmail}
+              notationMode={tableNotationMode}
+              onChangeNotationMode={setTableNotationMode}
+              stitchGuideOpen={isStitchGuideOpen}
+              onChangeStitchGuideOpen={setIsStitchGuideOpen}
             />
           )}
 
@@ -2123,6 +2581,9 @@ export default function App() {
               }}
               onNavigateTab={(tab) => setActiveTab(tab)}
               onLogout={handleManualLogout}
+              isAppInstalled={pwaInstall.isInstalled}
+              onInstallApp={handleInstallApp}
+              licenseStatus={topBarLicenseStatus}
             />
           )}
 
@@ -2148,6 +2609,7 @@ export default function App() {
               onForceLogoutAll={handleForceLogoutAll}
             />
           )}
+          </div>
         </Suspense>
         </main>
       </div>
@@ -2166,7 +2628,7 @@ export default function App() {
                 ? clampPatternToMaxGuideBars(normalized, 2)
                 : normalized;
               setCurrentPattern(safePat);
-              setHistory([safePat.rows]);
+              setHistory([makeHistorySnapshot(safePat)]);
               setHistoryIndex(0);
               logActivityEvent({
                 type: 'pattern_imported',
@@ -2221,17 +2683,39 @@ export default function App() {
                 ? clampPatternToMaxGuideBars(restoredPat, 2)
                 : restoredPat;
               setCurrentPattern(safePat);
-              setHistory([safePat.rows]);
+              setHistory([makeHistorySnapshot(safePat)]);
               setHistoryIndex(0);
               setCustomPatterns((prev) =>
                 sortPatternsBySaveTime([safePat, ...prev.filter((p) => p.id !== safePat.id)])
               );
-              setShareLoadedNotice(`"${safePat.title}" v${safePat.version || 1} sürümüne döndürüldü.`);
-              window.setTimeout(() => setShareLoadedNotice(null), 3200);
+              pushToast(
+                `"${safePat.title}" v${safePat.version || 1} sürümüne döndürüldü.`,
+                'success',
+                'Sürüm Geri Yüklendi',
+                3200
+              );
             }}
           />
         )}
       </Suspense>
+
+      <InteractiveGuideDrawer
+        isOpen={isGuideDrawerOpen}
+        onClose={() => setIsGuideDrawerOpen(false)}
+        activeTab={activeTab}
+        onJumpToTab={(tab) => setActiveTab(tab)}
+        onStartTour={() => {
+          setIsGuideDrawerOpen(false);
+          setIsSpotlightTourOpen(true);
+        }}
+      />
+
+      <SpotlightTourOverlay
+        isOpen={isSpotlightTourOpen}
+        onClose={() => setIsSpotlightTourOpen(false)}
+        activeTab={activeTab}
+        onSwitchTab={(tab) => setActiveTab(tab)}
+      />
 
       <CommandPaletteModal
         isOpen={isCommandPaletteOpen}
@@ -2253,6 +2737,10 @@ export default function App() {
         onSaveWorkspace={handleManualSaveWorkspace}
         onOpenSaveToLibrary={handleOpenSaveModal}
         onOpenExport={() => {
+          if (licenseGuard.isLocked) {
+            showGuardToast('Çevrimiçi lisans doğrulaması kilitliyken dışa aktarım yapılamaz.');
+            return;
+          }
           if (isDemoActive || !userProfile?.permissions?.canExport) {
             showGuardToast(
               isDemoActive
@@ -2263,11 +2751,260 @@ export default function App() {
           }
           setModalMode('export');
         }}
-        onOpenImport={() => setModalMode('import')}
+        onOpenImport={() => {
+          if (licenseGuard.isLocked) return;
+          setModalMode('import');
+        }}
         onOpenSafety={() => setIsSafetyModalOpen(true)}
         onToggleFullscreen={toggleAppFullscreen}
         isAdmin={isAdmin}
       />
+      </div>
+
+      {/* Periodic PWA Install Popup Modal (with İndir, Daha Sonra, Bir Daha Gösterme) */}
+      {showPwaPopupModal && !pwaInstall.isInstalled && !licenseGuard.isLocked && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="WARPKNITT Pro Masaüstü Uygulamasını Kur"
+          className="fixed inset-0 z-[88] bg-[#0B1018]/75 backdrop-blur-xs flex items-center justify-center p-4 wk-animate-fade"
+          onClick={dismissPwaPopupLater}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-[#1D2432] border border-[#3D5A80]/70 rounded-2xl p-5 shadow-2xl space-y-4 wk-modal-scale"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-[#243247] border border-[#4A6C96]/60 flex items-center justify-center shrink-0 text-sky-300">
+                  <MonitorDown className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-[#F1F5F9]">
+                    WARPKNITT Pro Masaüstü Uygulaması
+                  </h3>
+                  <p className="text-xs text-[#98C1D9]">
+                    Tam ekran çalışma penceresi olarak cihazınıza kurun
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={dismissPwaPopupLater}
+                aria-label="Kapat"
+                className="w-8 h-8 rounded-lg bg-[#151B26] border border-[#324056] text-[#8EA2BA] hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#C8D5E5] leading-relaxed">
+              WARPKNITT Pro’yu masaüstü veya tablet penceresi olarak kurarak tarayıcı çubukları olmadan daha geniş CAD çalışma alanında çalışabilirsiniz. Çevrimiçi lisans doğrulamanız aynı hesapla anlık devam eder.
+            </p>
+
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  void handleInstallApp();
+                }}
+                className="w-full h-10 rounded-xl bg-[#EE6C4D] hover:bg-[#F27D60] text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <MonitorDown className="w-4 h-4" />
+                <span>Uygulamayı İndir / Kur</span>
+              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={dismissPwaPopupLater}
+                  className="h-9 rounded-xl bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  Daha Sonra
+                </button>
+                <button
+                  type="button"
+                  onClick={dismissPwaPopupNever}
+                  className="h-9 rounded-xl bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-[#8EA2BA] hover:text-white text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  Bir Daha Gösterme
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Desktop Chromium / Edge Fallback PWA Install Guide Modal */}
+      {showDesktopPwaGuide && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Masaüstü Uygulama Kurulum Rehberi"
+          className="fixed inset-0 z-[90] bg-[#0B1018]/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowDesktopPwaGuide(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[#1D2432] border border-[#324056] rounded-2xl p-5 shadow-2xl space-y-4 wk-modal-scale"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#243247] border border-[#4A6C96]/60 flex items-center justify-center shrink-0">
+                <MonitorDown className="w-5 h-5 text-sky-300" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-[#F1F5F9]">WARPKNITT Pro Masaüstü Kurulumu</h3>
+                <p className="text-xs text-[#98C1D9]">Google Chrome / Microsoft Edge</p>
+              </div>
+            </div>
+            <ol className="text-xs text-[#C8D5E5] space-y-2 list-decimal list-inside leading-relaxed">
+              <li>Tarayıcı adres çubuğunun sağındaki <strong>Uygulamayı Yükle</strong> simgesine tıklayın.</li>
+              <li>Simge görünmüyorsa sağ üstteki <strong>⋮ (Menü) &gt; Yayınla, kaydet ve paylaş &gt; Sayfayı uygulama olarak yükle</strong> yolunu seçin.</li>
+              <li><strong>Yükle</strong> düğmesine basarak masaüstü penceresi ve kısayol oluşturun.</li>
+            </ol>
+            <p className="text-[11px] text-[#8EA2BA]">
+              Not: Kurulan uygulama yalnızca aktif internet bağlantısı ve canlı lisans doğrulaması ile çalışır.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowDesktopPwaGuide(false)}
+              className="w-full h-9 rounded-lg bg-[#3D5A80] hover:bg-[#4A6C96] text-[#E0FBFC] text-xs font-semibold cursor-pointer"
+            >
+              Anladım
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* iOS Safari Standalone Install Guide Modal */}
+      {showIosInstallGuide && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="iPhone ve iPad Kurulum Rehberi"
+          className="fixed inset-0 z-[90] bg-[#0B1018]/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowIosInstallGuide(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[#1D2432] border border-[#324056] rounded-2xl p-5 shadow-2xl space-y-4 wk-modal-scale"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#243247] border border-[#4A6C96]/60 flex items-center justify-center shrink-0">
+                <MonitorDown className="w-5 h-5 text-sky-300" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-[#F1F5F9]">WARPKNITT Pro Kurulumu</h3>
+                <p className="text-xs text-[#98C1D9]">iPhone / iPad Safari</p>
+              </div>
+            </div>
+            <ol className="text-xs text-[#C8D5E5] space-y-2 list-decimal list-inside leading-relaxed">
+              <li>Safari araç çubuğundaki <strong>Paylaş</strong> simgesine dokunun.</li>
+              <li>Menüyü aşağı kaydırıp <strong>Ana Ekrana Ekle</strong> seçeneğine basın.</li>
+              <li>Sağ üstten <strong>Ekle</strong> diyerek tam ekran uygulama penceresini oluşturun.</li>
+            </ol>
+            <p className="text-[11px] text-[#8EA2BA]">
+              Not: WARPKNITT Pro kurulduktan sonra da yalnızca aktif internet bağlantısı ve canlı lisans doğrulaması ile çalışır.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowIosInstallGuide(false)}
+              className="w-full h-9 rounded-lg bg-[#3D5A80] hover:bg-[#4A6C96] text-[#E0FBFC] text-xs font-semibold cursor-pointer"
+            >
+              Anladım
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* FULL-SCREEN ONLINE LICENSE & CONNECTION LOCK OVERLAY */}
+      {licenseGuard.isLocked && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="online-license-lock-title"
+          aria-describedby="online-license-lock-desc"
+          className="fixed inset-0 z-[100] bg-[#0B1018]/82 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md bg-[#1D2432] border border-rose-500/45 rounded-2xl p-6 shadow-2xl space-y-5 wk-modal-scale">
+            <div className="flex flex-col items-center text-center space-y-3">
+              <div className="w-14 h-14 rounded-2xl bg-rose-950/75 border border-rose-500/40 flex items-center justify-center text-rose-400">
+                {licenseGuard.lockReason === 'offline' ? (
+                  <WifiOff className="w-7 h-7" />
+                ) : licenseGuard.lockReason === 'session_conflict' ||
+                  licenseGuard.lockReason === 'account_suspended' ? (
+                  <ShieldAlert className="w-7 h-7" />
+                ) : (
+                  <Lock className="w-7 h-7" />
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <h2
+                  id="online-license-lock-title"
+                  className="text-base font-bold text-[#F1F5F9] tracking-tight"
+                >
+                  {licenseGuard.lockTitle || 'Çevrimiçi Lisans Doğrulaması Gerekli'}
+                </h2>
+                <p
+                  id="online-license-lock-desc"
+                  className="text-xs text-[#C8D5E5] leading-relaxed"
+                >
+                  {licenseGuard.lockMessage ||
+                    'WARPKNITT Pro yalnızca aktif internet ve canlı lisans doğrulaması ile çalışır.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#151B26] border border-[#253042] px-3.5 py-2.5 flex items-center justify-between text-[11px]">
+              <span className="text-[#8EA2BA]">Bağlantı &amp; Oturum Durumu</span>
+              <span className="font-mono font-semibold text-rose-300">
+                {!licenseGuard.isOnline
+                  ? 'Çevrimdışı'
+                  : licenseGuard.lockReason === 'session_conflict'
+                  ? 'Oturum Çakışması'
+                  : licenseGuard.lockReason === 'license_expired'
+                  ? 'Lisans Süresi Doldu'
+                  : licenseGuard.lockReason === 'account_suspended'
+                  ? 'Hesap Askıda'
+                  : 'Doğrulama Bekleniyor'}
+              </span>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                disabled={licenseGuard.isChecking}
+                onClick={() => {
+                  void licenseGuard.verifyNow();
+                }}
+                className="flex-1 h-10 px-4 rounded-xl bg-[#3D5A80] hover:bg-[#4A6C96] disabled:opacity-60 text-[#E0FBFC] text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${licenseGuard.isChecking ? 'animate-spin' : ''}`}
+                />
+                <span>
+                  {licenseGuard.isChecking
+                    ? 'Doğrulanıyor...'
+                    : 'Bağlantıyı ve Lisansı Doğrula'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleManualLogout}
+                className="h-10 px-4 rounded-xl bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5 text-rose-300" />
+                <span>Oturumu Kapat</span>
+              </button>
+            </div>
+
+            <p className="text-[11px] text-center text-[#7C90AA]">
+              Bağlantı geri geldiğinde ve sunucu doğrulaması onaylandığında çalışma alanınız kaldığınız yerden otomatik açılır.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

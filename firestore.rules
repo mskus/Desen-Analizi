@@ -86,6 +86,7 @@ service cloud.firestore {
         data.widthCm is number && data.widthCm >= 10 && data.widthCm <= 2000 &&
         data.createdAt is string && data.createdAt.size() <= 60 &&
         isOptionalString(data, 'updatedAt', 60) &&
+        isOptionalString(data, 'ownerUid', 128) &&
         data.machine is map &&
         (!('totalNeedles' in data.machine) || (data.machine.totalNeedles is number && data.machine.totalNeedles >= 1 && data.machine.totalNeedles <= 50000));
     }
@@ -204,6 +205,8 @@ service cloud.firestore {
         data.status in ['active', 'pending', 'expired', 'suspended'] &&
         data.permissions is map &&
         data.createdAt is string && data.createdAt.size() <= 60 &&
+        isOptionalString(data, 'expiresAt', 60) &&
+        isOptionalString(data, 'activeSessionId', 128) &&
         isOptionalString(data, 'company', 140) &&
         isOptionalString(data, 'phone', 40) &&
         isOptionalString(data, 'notes', 500);
@@ -223,12 +226,13 @@ service cloud.firestore {
         data.createdAt is string && data.createdAt.size() <= 60;
     }
 
-    // Demo session validation (strictly authenticated email user, max 15 min)
+    // Demo session validation (strictly authenticated email user, max 15 min, anchored with server timestamp)
     function isValidDemoSession(data) {
-      return data.keys().hasAll(['uid', 'email', 'clientId', 'startedAtMs', 'expiresAtMs', 'lastSeenAt']) &&
+      return data.keys().hasAll(['uid', 'email', 'clientId', 'startedAtMs', 'expiresAtMs', 'lastSeenAt', 'startedAt']) &&
         data.uid is string && isValidId(data.uid) &&
         data.clientId is string && isValidId(data.clientId) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.startedAt is timestamp &&
         data.startedAtMs is number &&
         data.expiresAtMs is number &&
         data.expiresAtMs > data.startedAtMs &&
@@ -306,6 +310,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email is string && request.auth.token.email.size() >= 3;
     }
 
+    function hasActiveCadLicense() {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.permissions.canSavePatterns == true
+      );
+    }
+
     // Users & RBAC profiles
     match /users/{userId} {
       allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
@@ -318,11 +331,14 @@ service cloud.firestore {
           (
             isSuperAdminEmail() ||
             (
-              incoming().role in ['viewer', 'starter'] &&
-              incoming().status in ['pending', 'active'] &&
+              incoming().role == 'viewer' &&
+              incoming().plan == 'demo' &&
+              incoming().status == 'pending' &&
               incoming().permissions.canManageUsers == false &&
               incoming().permissions.canViewLogs == false &&
-              incoming().permissions.canDeletePatterns == false
+              incoming().permissions.canDeletePatterns == false &&
+              incoming().permissions.canSavePatterns == false &&
+              incoming().permissions.canExport == false
             )
           )
         )
@@ -336,7 +352,12 @@ service cloud.firestore {
           incoming().plan == resource.data.plan &&
           incoming().status == resource.data.status &&
           incoming().permissions == resource.data.permissions &&
-          incoming().expiresAt == resource.data.expiresAt
+          incoming().email == resource.data.email &&
+          incoming().createdAt == resource.data.createdAt &&
+          (
+            (!('expiresAt' in resource.data) && (!('expiresAt' in incoming()) || incoming().expiresAt == null)) ||
+            ('expiresAt' in resource.data && 'expiresAt' in incoming() && incoming().expiresAt == resource.data.expiresAt)
+          )
         )
       );
       allow delete: if isAdmin();
@@ -362,7 +383,7 @@ service cloud.firestore {
 
     // Admin pre-authorized account invitations
     match /account_invites/{inviteId} {
-      allow get: if isSignedIn();
+      allow get: if isAdmin() || (hasAuthenticatedEmail() && resource.data.email == request.auth.token.email);
       allow list, create, update, delete: if isAdmin();
     }
 
@@ -393,6 +414,7 @@ service cloud.firestore {
                        incoming().uid == demoUid &&
                        incoming().clientId == demoUid &&
                        incoming().email == request.auth.token.email &&
+                       incoming().startedAt == request.time &&
                        isValidDemoSession(incoming());
       allow update: if hasAuthenticatedEmail() &&
                        request.auth.uid == demoUid &&
@@ -400,6 +422,7 @@ service cloud.firestore {
                        incoming().uid == resource.data.uid &&
                        incoming().clientId == resource.data.clientId &&
                        incoming().email == resource.data.email &&
+                       incoming().startedAt == resource.data.startedAt &&
                        incoming().startedAtMs == resource.data.startedAtMs &&
                        incoming().expiresAtMs == resource.data.expiresAtMs &&
                        isValidDemoSession(incoming());
@@ -421,6 +444,7 @@ service cloud.firestore {
         isSignedIn() && resource.data.ownerUid == request.auth.uid
       );
       allow create: if isSignedIn() &&
+                       hasActiveCadLicense() &&
                        isValidId(patternId) &&
                        incoming().id == patternId &&
                        isValidPattern(incoming()) &&
@@ -429,6 +453,7 @@ service cloud.firestore {
                          (incoming().ownerUid == request.auth.uid && (!hasAuthenticatedEmail() || incoming().ownerEmail == request.auth.token.email))
                        );
       allow update: if isSignedIn() &&
+                       hasActiveCadLicense() &&
                        isValidId(patternId) &&
                        incoming().id == patternId &&
                        isValidPattern(incoming()) &&
@@ -436,7 +461,8 @@ service cloud.firestore {
                          isSuperAdmin() ||
                          (resource.data.ownerUid == request.auth.uid && incoming().ownerUid == resource.data.ownerUid)
                        );
-      allow delete: if isValidId(patternId) && (
+      allow delete: if isValidId(patternId) &&
+                       hasActiveCadLicense() && (
         isSuperAdmin() ||
         (isSignedIn() && resource.data.ownerUid == request.auth.uid)
       );
@@ -449,6 +475,7 @@ service cloud.firestore {
         function canAccessPatternVersions() {
           return isSuperAdmin() || (
             isSignedIn() &&
+            hasActiveCadLicense() &&
             exists(/databases/$(database)/documents/patterns/$(patternId)) &&
             parentPatternData().ownerUid == request.auth.uid
           );
@@ -465,14 +492,22 @@ service cloud.firestore {
       }
     }
 
-    // Saved machine profiles collection (preserved)
+    // Saved machine profiles collection (authenticated read, owner/admin write)
     match /machines/{machineId} {
-      allow get, list: if true;
-      allow create, update: if isSignedIn() &&
-                               isValidId(machineId) &&
-                               incoming().id == machineId &&
-                               isValidSavedMachine(incoming());
-      allow delete: if isSignedIn() && isValidId(machineId);
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() &&
+                       isValidId(machineId) &&
+                       incoming().id == machineId &&
+                       isValidSavedMachine(incoming()) &&
+                       (isAdmin() || incoming().ownerUid == request.auth.uid);
+      allow update: if isSignedIn() &&
+                       isValidId(machineId) &&
+                       incoming().id == machineId &&
+                       isValidSavedMachine(incoming()) &&
+                       (isAdmin() || (resource.data.ownerUid == request.auth.uid && incoming().ownerUid == resource.data.ownerUid));
+      allow delete: if isSignedIn() &&
+                       isValidId(machineId) &&
+                       (isAdmin() || resource.data.ownerUid == request.auth.uid);
     }
 
     // Access Logs collection (Cross-device audit logs — preserved; read/delete restricted to Admin, create allowed for login/security telemetry)
@@ -484,9 +519,10 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // Shared Links metadata collection (preserved)
+    // Shared Links metadata collection (single link lookup allowed, list restricted to admin)
     match /shared_links/{linkId} {
-      allow get, list: if true;
+      allow get: if true;
+      allow list: if isAdmin();
       allow create: if isSignedIn() &&
                        isValidId(linkId) &&
                        incoming().stoken == linkId &&
@@ -497,10 +533,11 @@ service cloud.firestore {
     // Real-time Active User Presence collection
     match /active_users/{userId} {
       allow get, list: if isAdmin();
-      allow create, update: if isValidId(userId) &&
+      allow create, update: if isSignedIn() &&
+                               isValidId(userId) &&
                                incoming().sessionId == userId &&
                                isValidActiveUser(incoming());
-      allow delete: if isValidId(userId);
+      allow delete: if isSignedIn() && isValidId(userId);
     }
 
     // Site-wide security gate epoch control (admin-managed forced logout)

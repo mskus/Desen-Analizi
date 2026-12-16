@@ -30,7 +30,7 @@ import {
   GitCompare,
   X,
 } from 'lucide-react';
-import { CadWorkspaceLayout, CadSidebarSection } from './ui/StudioPrimitives';
+import { CadWorkspaceLayout } from './ui/StudioPrimitives';
 import { NumericInput } from './common/NumericInput';
 import {
   calculateGuideBarMetrics,
@@ -322,6 +322,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
   const [undoSnapshot, setUndoSnapshot] = useState<PlannerUndoSnapshot | null>(null);
   const [previewedRowKey, setPreviewedRowKey] = useState<string | null>(null);
   const [diagramCompareMode, setDiagramCompareMode] = useState<'planned' | 'current'>('planned');
+  const [diagramFocusBar, setDiagramFocusBar] = useState<GuideBarId | null>(null);
   const [preventCourseOverlap, setPreventCourseOverlap] = useState<boolean>(
     machinePrefs?.preventCourseOverlap ?? true
   );
@@ -1521,79 +1522,6 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     return found ? found.id : '';
   }, [savedMachines, machine.gauge, machine.brandModel, effectiveWidthCm, machineTotalNeedles, isManualTotalNeedles]);
 
-  const machineSidebar = (
-    <>
-      <CadSidebarSection title="Canlı Makine Özeti">
-        <div className="space-y-1.5 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#7C90AA]">Kumaş Eni</span>
-            <span className="font-mono font-semibold text-[#E0FBFC] tabular-nums">
-              {effectiveWidthCm} cm
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#7C90AA]">Fayn</span>
-            <span className="font-mono text-[#F1F5F9] tabular-nums">
-              {machine.gauge || 'E22'} ({needlesPerCm}/cm)
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#7C90AA]">Toplam İğne</span>
-            <span className="font-mono text-[#F1F5F9] tabular-nums">
-              {machineTotalNeedles.toLocaleString('tr-TR')}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#7C90AA]">Etkin İğne</span>
-            <span className="font-mono text-[#E0FBFC] tabular-nums">
-              {usableNeedles.toLocaleString('tr-TR')}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#7C90AA]">Toplam Aktif Tel</span>
-            <span className="font-mono font-semibold text-[#98C1D9] tabular-nums">
-              {totalActiveYarns.toLocaleString('tr-TR')}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#7C90AA]">Tahmini Üretim</span>
-            <span className="font-mono text-[#F1F5F9] tabular-nums">{metersPerHour} m/sa</span>
-          </div>
-        </div>
-      </CadSidebarSection>
-
-      <CadSidebarSection title="Tarak Durumu">
-        <div className="grid grid-cols-2 gap-1.5">
-          {ALL_GB_IDS.map((gbId) => {
-            const gb = guideBars[gbId];
-            const isActive = Boolean(gb?.active);
-            return (
-              <button
-                key={gbId}
-                type="button"
-                onClick={() => navigateSection('bars')}
-                className={`px-2 py-1.5 rounded-lg border text-xs flex items-center justify-between gap-1 cursor-pointer transition-colors ${
-                  isActive
-                    ? 'bg-[#151B26] border-[#324056] hover:border-[#98C1D9] text-[#F1F5F9]'
-                    : 'bg-[#10151F] border-[#253042] text-[#7C90AA] opacity-65 hover:opacity-100'
-                }`}
-              >
-                <span className="flex items-center gap-1.5 font-mono font-bold">
-                  <span
-                    className="w-2 h-2 rounded-xs shrink-0"
-                    style={{ backgroundColor: gb?.color || '#98C1D9' }}
-                  />
-                  <span>{gbId}</span>
-                </span>
-                <span className="text-[10px] font-mono">{isActive ? 'Aktif' : 'Pasif'}</span>
-              </button>
-            );
-          })}
-        </div>
-      </CadSidebarSection>
-    </>
-  );
-
   const pageHeader =
     subTab === 'planner'
       ? {
@@ -1618,7 +1546,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       title={pageHeader.title}
       subtitle={pageHeader.subtitle}
       meta={`${effectiveWidthCm} cm · ${machine.gauge || 'E22'} · ${totalActiveYarns.toLocaleString('tr-TR')} Tel`}
-      sidebar={machineSidebar}
+      sidebar={null}
       mobileTriggerLabel={pageHeader.mobileTriggerLabel}
     >
       <div className="space-y-3 sm:space-y-4">
@@ -2395,10 +2323,10 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
 
           {/* Sade Kontrol Alanı */}
           <div className="space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
               {/* Hedef Tel */}
-              <div className="md:col-span-3">
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              <div className="lg:col-span-3 space-y-1.5">
+                <label className="block text-xs font-medium text-slate-300">
                   Hedef Tel (Tarak Başı)
                 </label>
                 <NumericInput
@@ -2411,169 +2339,91 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                   onChange={(val) => setTargetYarnInput(val)}
                   ariaLabel="Hedef Tel (Tarak Başı)"
                   placeholder="Örn: 815"
-                  className="w-full h-10 bg-[#0B0F17] border border-blue-500/70 rounded-md px-3 text-base font-mono font-bold text-white tabular-nums focus:outline-none focus:border-blue-400"
+                  className="w-full h-10 bg-[#0B0F17] border border-blue-500/70 rounded-lg px-3 text-base font-mono font-bold text-white tabular-nums focus:outline-none focus:border-blue-400"
                 />
               </div>
 
               {/* Planlama Modu */}
-              <div className="md:col-span-6">
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              <div className="lg:col-span-5 space-y-1.5">
+                <label className="block text-xs font-medium text-slate-300">
                   Planlama Yöntemi
                 </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex flex-wrap p-1 bg-[#0B0F17] border border-slate-800 rounded-md gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlannerMode('proportional');
-                        setPreviewedRowKey(null);
-                        setDiagramCompareMode('planned');
-                      }}
-                      title="1. Öncelik: Taraklar arasındaki dizim oranını ve şekli korur, iğne raporunu artırıp azaltarak hedef tele yaklaştırır"
-                      className={`px-2.5 py-1.5 rounded text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                        plannerMode === 'proportional'
-                          ? 'bg-emerald-600 text-white'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      Oranı Koru
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlannerMode('preserve');
-                        setPreviewedRowKey(null);
-                      }}
-                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                        plannerMode === 'preserve'
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      Mevcut Rapor ({currentRepeatWidth}İ)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlannerMode('alternate');
-                        setPreviewedRowKey(null);
-                      }}
-                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                        plannerMode === 'alternate'
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      Alternatif Rapor
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPlannerMode('width')}
-                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                        plannerMode === 'width'
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      Çalışma Eni
-                    </button>
-                  </div>
-
-                  {(plannerMode === 'proportional' || plannerMode === 'alternate') && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <div className="inline-flex items-center gap-1.5 bg-[#0B0F17] border border-slate-700 rounded-md px-2 h-9">
-                        <span className="text-[11px] text-slate-400 font-medium whitespace-nowrap">
-                          Maks. İ:
-                        </span>
-                        <NumericInput
-                          value={plannerMaxRepeat}
-                          min={Math.max(8, minSafeRepeatWidth)}
-                          max={300}
-                          integer
-                          fallbackValue={smartMaxRepeatRec.recommendedMaxRepeat}
-                          onChange={(val) => {
-                            setPlannerMaxRepeat(val);
-                            setIsMaxRepeatManual(val !== smartMaxRepeatRec.recommendedMaxRepeat);
-                          }}
-                          ariaLabel="Maksimum İğne Raporu (Maks. İ)"
-                          className="w-12 bg-transparent text-center text-xs font-mono font-bold text-white tabular-nums focus:outline-none"
-                        />
-                        <span className="text-[10px] font-mono text-slate-500">İ</span>
-                      </div>
-
-                      <div className="inline-flex items-center gap-1">
-                        {[32, 64, 96, 120].map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => {
-                              setPlannerMaxRepeat(preset);
-                              setIsMaxRepeatManual(
-                                preset !== smartMaxRepeatRec.recommendedMaxRepeat
-                              );
-                            }}
-                            className={`px-2 h-8 rounded text-[11px] font-mono transition-colors cursor-pointer ${
-                              plannerMaxRepeat === preset
-                                ? 'bg-sky-600 text-white font-semibold'
-                                : 'bg-[#0B0F17] border border-slate-800 text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            {preset}İ
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                <div className="grid grid-cols-2 sm:inline-flex sm:flex-wrap p-1 bg-[#0B0F17] border border-slate-800 rounded-lg gap-1 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlannerMode('proportional');
+                      setPreviewedRowKey(null);
+                      setDiagramCompareMode('planned');
+                    }}
+                    title="1. Öncelik: Taraklar arasındaki dizim oranını ve şekli korur, iğne raporunu artırıp azaltarak hedef tele yaklaştırır"
+                    className={`h-8 px-2.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      plannerMode === 'proportional'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-300 hover:text-white hover:bg-[#151B26]'
+                    }`}
+                  >
+                    Oranı Koru
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlannerMode('preserve');
+                      setPreviewedRowKey(null);
+                    }}
+                    className={`h-8 px-2.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      plannerMode === 'preserve'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-300 hover:text-white hover:bg-[#151B26]'
+                    }`}
+                  >
+                    Mevcut ({currentRepeatWidth}İ)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlannerMode('alternate');
+                      setPreviewedRowKey(null);
+                    }}
+                    className={`h-8 px-2.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      plannerMode === 'alternate'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-300 hover:text-white hover:bg-[#151B26]'
+                    }`}
+                  >
+                    Alternatif Rapor
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPlannerMode('width')}
+                    className={`h-8 px-2.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      plannerMode === 'width'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-300 hover:text-white hover:bg-[#151B26]'
+                    }`}
+                  >
+                    Çalışma Eni
+                  </button>
                 </div>
-
-                {(plannerMode === 'proportional' || plannerMode === 'alternate') && (
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 bg-[#0B0F17] border border-emerald-800/50 rounded-md px-2.5 py-1.5 text-[11px]">
-                    <div className="flex items-start gap-1.5 text-slate-300 min-w-0">
-                      <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                      <div className="leading-snug">
-                        <span className="font-semibold text-emerald-300">
-                          Önerilen Maks. İ: {smartMaxRepeatRec.recommendedMaxRepeat}İ
-                        </span>
-                        <span className="text-slate-400 ml-1.5">
-                          ({isMaxRepeatManual ? 'Manuel seçim korunuyor' : 'Otomatik aktif'}) —{' '}
-                          {smartMaxRepeatRec.reason}
-                        </span>
-                      </div>
-                    </div>
-
-                    {isMaxRepeatManual && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPlannerMaxRepeat(smartMaxRepeatRec.recommendedMaxRepeat);
-                          setIsMaxRepeatManual(false);
-                        }}
-                        className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px] whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        Önerileni Uygula ({smartMaxRepeatRec.recommendedMaxRepeat}İ)
-                      </button>
-                    )}
-                  </div>
-                )}
               </div>
 
               {/* Blok / Kısma Stili */}
               {plannerMode !== 'width' && (
-                <div className="md:col-span-3">
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                <div className="lg:col-span-4 space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-300">
                     Taar Blok Şekli
                   </label>
-                  <div className="inline-flex p-1 bg-[#0B0F17] border border-slate-800 rounded-md gap-1">
+                  <div className="grid grid-cols-2 sm:inline-flex p-1 bg-[#0B0F17] border border-slate-800 rounded-lg gap-1 w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => {
                         setPlannerAdaptMode('trim_ends');
                         setDiagramCompareMode('planned');
                       }}
-                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`h-8 px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                         plannerAdaptMode === 'trim_ends'
                           ? 'bg-emerald-600 text-white'
-                          : 'text-slate-300 hover:text-white'
+                          : 'text-slate-300 hover:text-white hover:bg-[#151B26]'
                       }`}
                     >
                       Tek Blok / Orantılı
@@ -2584,10 +2434,10 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                         setPlannerAdaptMode('grouped');
                         setDiagramCompareMode('planned');
                       }}
-                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`h-8 px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                         plannerAdaptMode === 'grouped'
                           ? 'bg-emerald-600 text-white'
-                          : 'text-slate-300 hover:text-white'
+                          : 'text-slate-300 hover:text-white hover:bg-[#151B26]'
                       }`}
                     >
                       Çoklu Blok (8–15D)
@@ -2596,6 +2446,76 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                 </div>
               )}
             </div>
+
+            {(plannerMode === 'proportional' || plannerMode === 'alternate') && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#0B0F17] border border-slate-800 rounded-lg px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center gap-1.5 bg-[#151B26] border border-slate-700 rounded-md px-2.5 h-8">
+                    <span className="text-xs text-slate-300 font-medium whitespace-nowrap">
+                      Maks. İ:
+                    </span>
+                    <NumericInput
+                      value={plannerMaxRepeat}
+                      min={Math.max(8, minSafeRepeatWidth)}
+                      max={300}
+                      integer
+                      fallbackValue={smartMaxRepeatRec.recommendedMaxRepeat}
+                      onChange={(val) => {
+                        setPlannerMaxRepeat(val);
+                        setIsMaxRepeatManual(val !== smartMaxRepeatRec.recommendedMaxRepeat);
+                      }}
+                      ariaLabel="Maksimum İğne Raporu (Maks. İ)"
+                      className="w-12 bg-transparent text-center text-xs font-mono font-bold text-white tabular-nums focus:outline-none"
+                    />
+                    <span className="text-[11px] font-mono text-slate-400">İ</span>
+                  </div>
+
+                  <div className="inline-flex items-center gap-1">
+                    {[32, 64, 96, 120].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          setPlannerMaxRepeat(preset);
+                          setIsMaxRepeatManual(
+                            preset !== smartMaxRepeatRec.recommendedMaxRepeat
+                          );
+                        }}
+                        className={`px-2.5 h-8 rounded-md text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                          plannerMaxRepeat === preset
+                            ? 'bg-sky-600 text-white font-semibold'
+                            : 'bg-[#151B26] border border-slate-800 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {preset}İ
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="font-semibold text-emerald-300 whitespace-nowrap">
+                    Önerilen: {smartMaxRepeatRec.recommendedMaxRepeat}İ
+                  </span>
+                  <span className="text-slate-400 text-[11px]">
+                    ({isMaxRepeatManual ? 'Manuel seçim' : 'Otomatik'}) — {smartMaxRepeatRec.reason}
+                  </span>
+                  {isMaxRepeatManual && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlannerMaxRepeat(smartMaxRepeatRec.recommendedMaxRepeat);
+                        setIsMaxRepeatManual(false);
+                      }}
+                      className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px] whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Önerileni Uygula ({smartMaxRepeatRec.recommendedMaxRepeat}İ)
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Uygulanacak Taraklar + Çakışma Önleme Kontrolü */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -3264,138 +3184,240 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                 </div>
               </div>
 
-              {/* İğne Bazlı Çok-Taraklı Matris */}
-              <div className="overflow-x-auto border border-slate-800 rounded-lg bg-[#0B0F17]">
-                <div className="min-w-max">
-                  {/* Üst İğne Cetveli */}
-                  <div className="flex items-end border-b border-slate-800 bg-[#111827]/80">
-                    <div className="w-48 sm:w-56 shrink-0 sticky left-0 z-10 bg-[#111827] border-r border-slate-800 px-3 py-2 text-[11px] font-semibold text-slate-400 flex items-center justify-between">
-                      <span>Tarak / Blok Dizilimi</span>
-                      <span className="font-mono">Tel</span>
-                    </div>
-                    <div className="flex-1 flex items-end px-2 py-1.5 gap-[1px]">
-                      {Array.from({ length: diagramData.repeatWidth }, (_, i) => {
-                        const num = i + 1;
-                        const showEvery = diagramData.repeatWidth <= 24 ? 1 : 5;
-                        const showLabel = num === 1 || num % showEvery === 0 || num === diagramData.repeatWidth;
-                        const isFifth = num % 5 === 0 && num < diagramData.repeatWidth;
-                        return (
-                          <div
-                            key={i}
-                            className={`flex-1 min-w-[10px] text-center text-[9px] font-mono tabular-nums select-none ${
-                              showLabel ? 'text-slate-300 font-semibold' : 'text-transparent'
-                            } ${isFifth ? 'mr-[3px]' : ''}`}
-                          >
-                            {showLabel ? num : '.'}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+              {/* Sol Direkt Tarak Seçici + Sağ İğne Bazlı Çok-Taraklı Matris */}
+              <div className="flex flex-col lg:flex-row gap-3">
+                {/* Sol Direkt Tarak Seçme & Tüm Taarlar Görünümü */}
+                <div className="w-full lg:w-52 shrink-0 border border-slate-800 rounded-lg bg-[#0B0F17] p-2 space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDiagramFocusBar(null)}
+                    className={`w-full px-2.5 py-2 rounded-md border text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      diagramFocusBar === null
+                        ? 'bg-blue-600/25 border-blue-500 text-white'
+                        : 'bg-[#111827] border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="grid grid-cols-2 grid-rows-2 w-3.5 h-3.5 rounded-[2px] overflow-hidden shrink-0 border border-white/20">
+                        {diagramData.bars.slice(0, 4).map((b) => (
+                          <span key={b.gbId} style={{ backgroundColor: b.color }} />
+                        ))}
+                      </span>
+                      <span className="truncate">Tüm Taarlar</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-300">
+                      {diagramData.bars.length}T
+                    </span>
+                  </button>
 
-                  {/* Her Aktif Tarak Satırı */}
-                  <div className="divide-y divide-slate-800/70">
-                    {diagramData.bars.map((bar) => (
-                      <div key={bar.gbId} className="flex items-center hover:bg-slate-800/25">
-                        {/* Sol Sabit Bilgi */}
-                        <div className="w-48 sm:w-56 shrink-0 sticky left-0 z-10 bg-[#0B0F17] border-r border-slate-800 px-3 py-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
+                  <div className="grid grid-cols-2 lg:grid-cols-1 gap-1 pt-0.5">
+                    {diagramData.bars.map((bar) => {
+                      const isFocused = diagramFocusBar === bar.gbId;
+                      return (
+                        <button
+                          key={bar.gbId}
+                          type="button"
+                          onClick={() =>
+                            setDiagramFocusBar((prev) => (prev === bar.gbId ? null : bar.gbId))
+                          }
+                          className={`w-full px-2.5 py-1.5 rounded-md border text-left text-xs transition-colors cursor-pointer ${
+                            isFocused
+                              ? 'bg-slate-800 border-[#98C1D9] text-white'
+                              : 'bg-[#111827]/70 border-slate-800/80 text-slate-300 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="flex items-center gap-1.5 font-mono font-bold">
                               <span
                                 className="w-2.5 h-2.5 rounded-xs shrink-0"
                                 style={{ backgroundColor: bar.color }}
                               />
-                              <span className="font-mono font-bold text-xs text-white">
-                                {bar.gbId}
-                              </span>
-                              <span className="text-[11px] font-mono text-slate-400">
-                                %{bar.fillPercent.toFixed(1)}
-                              </span>
-                            </div>
-                            <span className="font-mono font-semibold text-xs text-slate-200 tabular-nums whitespace-nowrap">
+                              <span>{bar.gbId}</span>
+                            </span>
+                            <span className="font-mono text-[11px] text-slate-300 tabular-nums">
                               {bar.tel.toLocaleString('tr-TR')}T
                             </span>
                           </div>
-                          <div className="flex items-center justify-between gap-2 mt-0.5 text-[11px] font-mono">
-                            <span className="text-slate-400 truncate" title={bar.runSummary}>
-                              {bar.runSummary}
-                            </span>
-                            <span className="text-[10px] font-sans text-slate-500 shrink-0">
-                              {bar.willUpdate ? 'Öneri' : 'Mevcut'}
-                            </span>
+                          <div className="flex items-center justify-between gap-1 mt-0.5 text-[10px] font-mono text-slate-400">
+                            <span className="truncate">{bar.runSummary}</span>
+                            <span>%{bar.fillPercent.toFixed(0)}</span>
                           </div>
-                        </div>
-
-                        {/* İğne Hücreleri */}
-                        <div className="flex-1 flex items-center px-2 py-1.5 gap-[1px]">
-                          {bar.threadingArray.map((filled, i) => {
-                            const num = i + 1;
-                            const isFifth = num % 5 === 0 && num < diagramData.repeatWidth;
-                            const hasCourseConflict = Boolean(filled && bar.collidingNeedles[i]);
-                            return (
-                              <div
-                                key={i}
-                                title={
-                                  hasCourseConflict
-                                    ? `${bar.gbId} · İğne ${num} · DOLU — ⚠ Alt kurs atlamalarında başka tarakla üst üste biniyor`
-                                    : `${bar.gbId} · İğne ${num} · ${filled ? 'DOLU' : 'BOŞ'} (${bar.runSummary})`
-                                }
-                                className={`flex-1 min-w-[10px] h-5 rounded-[2px] transition-opacity relative ${
-                                  isFifth ? 'mr-[3px]' : ''
-                                } ${hasCourseConflict ? 'ring-1 ring-rose-400' : ''}`}
-                                style={{
-                                  backgroundColor: filled ? bar.color : '#161f30',
-                                  opacity: filled ? 0.92 : 0.7,
-                                  boxShadow: hasCourseConflict
-                                    ? 'inset 0 0 0 1px rgba(251,113,133,0.95)'
-                                    : filled
-                                    ? 'inset 0 0 0 1px rgba(255,255,255,0.14)'
-                                    : 'inset 0 0 0 1px rgba(51,65,85,0.35)',
-                                }}
-                              />
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
+                        </button>
+                      );
+                    })}
                   </div>
+                </div>
 
-                  {/* Alt Birleşik Yoğunluk Satırı (Tüm Taraklar Toplamı) */}
-                  <div className="flex items-center border-t border-slate-700/80 bg-[#111827]/70">
-                    <div className="w-48 sm:w-56 shrink-0 sticky left-0 z-10 bg-[#111827] border-r border-slate-800 px-3 py-2 flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-200">Birleşik Örtü</span>
-                      <span className="font-mono text-[11px] text-emerald-400 tabular-nums">
-                        {diagramData.coveredNeedles}/{diagramData.repeatWidth}İ
-                      </span>
+                {/* Sağ İğne Bazlı Çok-Taraklı Matris */}
+                <div className="flex-1 min-w-0 overflow-x-auto border border-slate-800 rounded-lg bg-[#0B0F17]">
+                  <div className="min-w-max">
+                    {/* Üst İğne Cetveli */}
+                    <div className="flex items-end border-b border-slate-800 bg-[#111827]/80">
+                      <div className="w-44 sm:w-52 shrink-0 sticky left-0 z-10 bg-[#111827] border-r border-slate-800 px-3 py-2 text-[11px] font-semibold text-slate-400 flex items-center justify-between">
+                        <span>Tarak / Blok Dizilimi</span>
+                        <span className="font-mono">Tel</span>
+                      </div>
+                      <div className="flex-1 flex items-end px-2 py-1.5 gap-[1px]">
+                        {Array.from({ length: diagramData.repeatWidth }, (_, i) => {
+                          const num = i + 1;
+                          const showEvery = diagramData.repeatWidth <= 24 ? 1 : 5;
+                          const showLabel = num === 1 || num % showEvery === 0 || num === diagramData.repeatWidth;
+                          const isFifth = num % 5 === 0 && num < diagramData.repeatWidth;
+                          return (
+                            <div
+                              key={i}
+                              className={`flex-1 min-w-[10px] text-center text-[9px] font-mono tabular-nums select-none ${
+                                showLabel ? 'text-slate-300 font-semibold' : 'text-transparent'
+                              } ${isFifth ? 'mr-[3px]' : ''}`}
+                            >
+                              {showLabel ? num : '.'}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="flex-1 flex items-center px-2 py-1.5 gap-[1px]">
-                      {diagramData.combinedCoverage.map((cell, i) => {
-                        const num = i + 1;
-                        const isFifth = num % 5 === 0 && num < diagramData.repeatWidth;
-                        const maxBars = Math.max(1, diagramData.bars.length);
-                        const ratio = cell.count / maxBars;
-                        const alpha = cell.count === 0 ? 0 : 0.28 + ratio * 0.65;
-                        return (
-                          <div
-                            key={i}
-                            title={
-                              cell.count > 0
-                                ? `İğne ${num}: ${cell.count} tarak dolu (${cell.barNames.join(', ')})`
-                                : `İğne ${num}: Tüm taraklar boş`
-                            }
-                            className={`flex-1 min-w-[10px] h-5 rounded-[2px] flex items-center justify-center text-[9px] font-mono font-bold tabular-nums select-none ${
-                              isFifth ? 'mr-[3px]' : ''
-                            } ${cell.count === 0 ? 'text-slate-600 bg-slate-950/90' : 'text-white'}`}
-                            style={
-                              cell.count > 0
-                                ? { backgroundColor: `rgba(16, 185, 129, ${alpha.toFixed(2)})` }
-                                : undefined
-                            }
-                          >
-                            {diagramData.repeatWidth <= 64 ? cell.count : cell.count > 0 ? cell.count : ''}
+
+                    {/* Her Aktif Tarak Satırı */}
+                    <div className="divide-y divide-slate-800/70">
+                      {diagramData.bars
+                        .filter((bar) => diagramFocusBar === null || bar.gbId === diagramFocusBar)
+                        .map((bar) => (
+                          <div key={bar.gbId} className="flex items-center hover:bg-slate-800/25">
+                            {/* Sol Sabit Bilgi */}
+                            <div className="w-44 sm:w-52 shrink-0 sticky left-0 z-10 bg-[#0B0F17] border-r border-slate-800 px-3 py-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-xs shrink-0"
+                                    style={{ backgroundColor: bar.color }}
+                                  />
+                                  <span className="font-mono font-bold text-xs text-white">
+                                    {bar.gbId}
+                                  </span>
+                                  <span className="text-[11px] font-mono text-slate-400">
+                                    %{bar.fillPercent.toFixed(1)}
+                                  </span>
+                                </div>
+                                <span className="font-mono font-semibold text-xs text-slate-200 tabular-nums whitespace-nowrap">
+                                  {bar.tel.toLocaleString('tr-TR')}T
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 mt-0.5 text-[11px] font-mono">
+                                <span className="text-slate-400 truncate" title={bar.runSummary}>
+                                  {bar.runSummary}
+                                </span>
+                                <span className="text-[10px] font-sans text-slate-500 shrink-0">
+                                  {bar.willUpdate ? 'Öneri' : 'Mevcut'}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* İğne Hücreleri */}
+                            <div className="flex-1 flex items-center px-2 py-1.5 gap-[1px]">
+                              {bar.threadingArray.map((filled, i) => {
+                                const num = i + 1;
+                                const isFifth = num % 5 === 0 && num < diagramData.repeatWidth;
+                                const hasCourseConflict = Boolean(filled && bar.collidingNeedles[i]);
+                                return (
+                                  <div
+                                    key={i}
+                                    title={
+                                      hasCourseConflict
+                                        ? `${bar.gbId} · İğne ${num} · DOLU — ⚠ Alt kurs atlamalarında başka tarakla üst üste biniyor`
+                                        : `${bar.gbId} · İğne ${num} · ${filled ? 'DOLU' : 'BOŞ'} (${bar.runSummary})`
+                                    }
+                                    className={`flex-1 min-w-[10px] h-5 rounded-[2px] transition-opacity relative ${
+                                      isFifth ? 'mr-[3px]' : ''
+                                    } ${hasCourseConflict ? 'ring-1 ring-rose-400' : ''}`}
+                                    style={{
+                                      backgroundColor: filled ? bar.color : '#161f30',
+                                      opacity: filled ? 0.92 : 0.7,
+                                      boxShadow: hasCourseConflict
+                                        ? 'inset 0 0 0 1px rgba(251,113,133,0.95)'
+                                        : filled
+                                        ? 'inset 0 0 0 1px rgba(255,255,255,0.14)'
+                                        : 'inset 0 0 0 1px rgba(51,65,85,0.35)',
+                                    }}
+                                  />
+                                );
+                              })}
+                            </div>
                           </div>
-                        );
-                      })}
+                        ))}
+                    </div>
+
+                    {/* Alt Çok-Renkli Birleşik Örtü Satırı (Aynı iğnede 1–4 renk bölünmesi) */}
+                    <div className="flex items-center border-t border-slate-700/80 bg-[#111827]/70">
+                      <div className="w-44 sm:w-52 shrink-0 sticky left-0 z-10 bg-[#111827] border-r border-slate-800 px-3 py-2 flex items-center justify-between text-xs">
+                        <span className="font-semibold text-slate-200">Birleşik Renkli Örtü</span>
+                        <span className="font-mono text-[11px] text-emerald-400 tabular-nums">
+                          {diagramData.coveredNeedles}/{diagramData.repeatWidth}İ
+                        </span>
+                      </div>
+                      <div className="flex-1 flex items-center px-2 py-1.5 gap-[1px]">
+                        {diagramData.combinedCoverage.map((cell, i) => {
+                          const num = i + 1;
+                          const isFifth = num % 5 === 0 && num < diagramData.repeatWidth;
+                          const activeColorBars = cell.barNames.filter(
+                            (bId) => diagramFocusBar === null || bId === diagramFocusBar
+                          );
+                          const colors = activeColorBars
+                            .map(
+                              (bId) =>
+                                diagramData.bars.find((b) => b.gbId === bId)?.color ||
+                                guideBars[bId]?.color ||
+                                '#6E9AC8'
+                            )
+                            .slice(0, 4);
+
+                          let splitBg: string | undefined;
+                          if (colors.length === 1) {
+                            splitBg = colors[0];
+                          } else if (colors.length === 2) {
+                            splitBg = `linear-gradient(90deg, ${colors[0]} 0% 50%, ${colors[1]} 50% 100%)`;
+                          } else if (colors.length === 3) {
+                            splitBg = `linear-gradient(90deg, ${colors[0]} 0% 33.33%, ${colors[1]} 33.33% 66.66%, ${colors[2]} 66.66% 100%)`;
+                          }
+
+                          return (
+                            <div
+                              key={i}
+                              title={
+                                activeColorBars.length > 0
+                                  ? `İğne ${num}: ${activeColorBars.length} tarak dolu (${activeColorBars.join(', ')})`
+                                  : `İğne ${num}: Boş`
+                              }
+                              className={`relative overflow-hidden flex-1 min-w-[10px] h-5 rounded-[2px] flex items-center justify-center text-[9px] font-mono font-bold tabular-nums select-none ${
+                                isFifth ? 'mr-[3px]' : ''
+                              } ${activeColorBars.length === 0 ? 'text-slate-600 bg-slate-950/90' : 'text-white'}`}
+                              style={
+                                colors.length >= 1 && colors.length <= 3
+                                  ? { background: splitBg }
+                                  : undefined
+                              }
+                            >
+                              {colors.length === 4 && (
+                                <span
+                                  aria-hidden="true"
+                                  className="absolute inset-0 grid grid-cols-2 grid-rows-2 pointer-events-none"
+                                >
+                                  <span style={{ backgroundColor: colors[0] }} />
+                                  <span style={{ backgroundColor: colors[1] }} />
+                                  <span style={{ backgroundColor: colors[2] }} />
+                                  <span style={{ backgroundColor: colors[3] }} />
+                                </span>
+                              )}
+                              <span className="relative z-10 drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">
+                                {diagramData.repeatWidth <= 64
+                                  ? activeColorBars.length
+                                  : activeColorBars.length > 0
+                                  ? activeColorBars.length
+                                  : ''}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 </div>

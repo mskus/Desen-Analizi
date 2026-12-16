@@ -127,7 +127,7 @@ export const StudioButton: React.FC<StudioButtonProps> = ({
 }) => (
   <button
     type={type}
-    className={`inline-flex items-center justify-center font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${BUTTON_VARIANT_STYLES[variant]} ${BUTTON_SIZE_STYLES[size]} ${className}`}
+    className={`inline-flex items-center justify-center font-semibold wk-press whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${BUTTON_VARIANT_STYLES[variant]} ${BUTTON_SIZE_STYLES[size]} ${className}`}
     {...props}
   />
 );
@@ -175,7 +175,7 @@ export function StudioSegmentedControl<T extends string>({
             onClick={() => onChange(opt.id)}
             className={`${
               fullWidth ? 'flex-1' : ''
-            } min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+            } min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold wk-press inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               active
                 ? 'bg-[#3D5A80] text-[#E0FBFC] shadow-xs'
                 : 'text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#293241]/70'
@@ -239,7 +239,7 @@ export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg max-h-[85vh] bg-[#1D2432] border-t sm:border border-[#3D5A80]/60 rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden wk-animate-sheet pb-safe"
+        className="w-full sm:max-w-lg max-h-[85vh] bg-[#1D2432]/98 backdrop-blur-md border-t sm:border border-[#3D5A80]/60 rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden wk-modal-scale pb-safe"
       >
         <div className="flex items-center justify-center pt-2 pb-1 sm:hidden">
           <div className="w-10 h-1 rounded-full bg-[#4E617C]" />
@@ -296,7 +296,7 @@ interface CadWorkspaceLayoutProps {
   title: string;
   subtitle?: string;
   meta?: React.ReactNode;
-  sidebar: React.ReactNode;
+  sidebar?: React.ReactNode | null;
   mobileTriggerLabel?: string;
   topStrip?: React.ReactNode;
   children: React.ReactNode;
@@ -319,100 +319,61 @@ export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
 }) => {
   const [collapsed, setCollapsed] = React.useState(defaultCollapsed);
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const hasSidebar = Boolean(sidebar);
 
   return (
     <div className={`w-full max-w-none px-2 sm:px-3 py-2 space-y-2 ${className}`}>
       {topStrip}
 
       {/* Mobile / Tablet compact CAD trigger bar (< lg) */}
-      <div className="flex lg:hidden items-center justify-between gap-2 bg-[#1D2432] border border-[#324056] rounded-xl px-2.5 py-1.5">
-        <div className="min-w-0 flex-1">
-          <div className="text-xs font-bold text-[#F1F5F9] truncate">{title}</div>
-          {meta && <div className="text-[11px] font-mono text-[#98C1D9] truncate tabular-nums">{meta}</div>}
+      {hasSidebar && (
+        <div className="flex lg:hidden items-center justify-between gap-2 bg-[#1D2432] border border-[#324056] rounded-xl px-2.5 py-1.5">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-bold text-[#F1F5F9] truncate">{title}</div>
+            {meta && <div className="text-[11px] font-mono text-[#98C1D9] truncate tabular-nums">{meta}</div>}
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="h-8 px-2.5 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          >
+            <svg
+              className="w-3.5 h-3.5 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <line x1="21" y1="4" x2="14" y2="4" />
+              <line x1="10" y1="4" x2="3" y2="4" />
+              <line x1="21" y1="12" x2="12" y2="12" />
+              <line x1="8" y1="12" x2="3" y2="12" />
+              <line x1="21" y1="20" x2="16" y2="20" />
+              <line x1="12" y1="20" x2="3" y2="20" />
+              <line x1="14" y1="2" x2="14" y2="6" />
+              <line x1="8" y1="10" x2="8" y2="14" />
+              <line x1="16" y1="18" x2="16" y2="22" />
+            </svg>
+            <span>{mobileTriggerLabel}</span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setMobileOpen(true)}
-          className="h-8 px-2.5 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-        >
-          <svg
-            className="w-3.5 h-3.5 shrink-0"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <line x1="21" y1="4" x2="14" y2="4" />
-            <line x1="10" y1="4" x2="3" y2="4" />
-            <line x1="21" y1="12" x2="12" y2="12" />
-            <line x1="8" y1="12" x2="3" y2="12" />
-            <line x1="21" y1="20" x2="16" y2="20" />
-            <line x1="12" y1="20" x2="3" y2="20" />
-            <line x1="14" y1="2" x2="14" y2="6" />
-            <line x1="8" y1="10" x2="8" y2="14" />
-            <line x1="16" y1="18" x2="16" y2="22" />
-          </svg>
-          <span>{mobileTriggerLabel}</span>
-        </button>
-      </div>
+      )}
 
-      {/* Desktop CAD split: Left collapsible inspector sidebar + Right full-bleed workspace */}
-      <div className="flex flex-col lg:flex-row items-start gap-2.5">
-        {collapsed ? (
-          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-9 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px]">
-            <button
-              type="button"
-              onClick={() => setCollapsed(false)}
-              title={`${title} Panelini Aç`}
-              className="w-7 h-7 rounded-lg bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] flex items-center justify-center cursor-pointer transition-colors"
-            >
-              <svg
-                className="w-4 h-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <rect width="18" height="18" x="3" y="3" rx="2" />
-                <path d="M9 3v18" />
-                <path d="m14 9 3 3-3 3" />
-              </svg>
-            </button>
-            <span
-              className="mt-4 text-[11px] font-semibold text-[#98C1D9] tracking-wide select-none"
-              style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
-            >
-              {title}
-            </span>
-          </aside>
-        ) : (
-          <aside
-            className={`hidden lg:flex lg:flex-col ${sidebarWidthClass} shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px] overflow-hidden`}
-          >
-            {/* CAD Inspector Header */}
-            <div className="px-3 py-2 bg-[#293241]/80 border-b border-[#324056] flex items-center justify-between gap-2 shrink-0">
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-[#F1F5F9] truncate">{title}</div>
-                {meta ? (
-                  <div className="text-[11px] font-mono text-[#98C1D9] truncate tabular-nums mt-0.5">
-                    {meta}
-                  </div>
-                ) : subtitle ? (
-                  <div className="text-[11px] text-[#A7B7CC] truncate mt-0.5">{subtitle}</div>
-                ) : null}
-              </div>
+      {/* Desktop CAD split: Optional left collapsible inspector sidebar + Right full-bleed workspace */}
+      {hasSidebar ? (
+        <div className="flex flex-col lg:flex-row items-start gap-2.5">
+          {collapsed ? (
+            <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-9 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px]">
               <button
                 type="button"
-                onClick={() => setCollapsed(true)}
-                title="Sol Paneli Daralt"
-                className="w-7 h-7 rounded-md bg-[#151B26] hover:bg-[#323E52] border border-[#324056] text-[#98C1D9] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                onClick={() => setCollapsed(false)}
+                title={`${title} Panelini Aç`}
+                className="w-7 h-7 rounded-lg bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] flex items-center justify-center cursor-pointer transition-colors"
               >
                 <svg
-                  className="w-3.5 h-3.5"
+                  className="w-4 h-4"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -422,31 +383,79 @@ export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
                 >
                   <rect width="18" height="18" x="3" y="3" rx="2" />
                   <path d="M9 3v18" />
-                  <path d="m16 15-3-3 3-3" />
+                  <path d="m14 9 3 3-3 3" />
                 </svg>
               </button>
-            </div>
+              <span
+                className="mt-4 text-[11px] font-semibold text-[#98C1D9] tracking-wide select-none"
+                style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+              >
+                {title}
+              </span>
+            </aside>
+          ) : (
+            <aside
+              className={`hidden lg:flex lg:flex-col ${sidebarWidthClass} shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px] overflow-hidden`}
+            >
+              {/* CAD Inspector Header */}
+              <div className="px-3 py-2 bg-[#293241]/80 border-b border-[#324056] flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[#F1F5F9] truncate">{title}</div>
+                  {meta ? (
+                    <div className="text-[11px] font-mono text-[#98C1D9] truncate tabular-nums mt-0.5">
+                      {meta}
+                    </div>
+                  ) : subtitle ? (
+                    <div className="text-[11px] text-[#A7B7CC] truncate mt-0.5">{subtitle}</div>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCollapsed(true)}
+                  title="Sol Paneli Daralt"
+                  className="w-7 h-7 rounded-md bg-[#151B26] hover:bg-[#323E52] border border-[#324056] text-[#98C1D9] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <svg
+                    className="w-3.5 h-3.5"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <rect width="18" height="18" x="3" y="3" rx="2" />
+                    <path d="M9 3v18" />
+                    <path d="m16 15-3-3 3-3" />
+                  </svg>
+                </button>
+              </div>
 
-            {/* Scrollable stacked CAD tool sections */}
-            <div className="flex-1 overflow-y-auto divide-y divide-[#324056]/80">
-              {sidebar}
-            </div>
-          </aside>
-        )}
+              {/* Scrollable stacked CAD tool sections */}
+              <div className="flex-1 overflow-y-auto divide-y divide-[#324056]/80">
+                {sidebar}
+              </div>
+            </aside>
+          )}
 
-        {/* Right Main CAD Content Viewport */}
-        <div className="flex-1 min-w-0 w-full">{children}</div>
-      </div>
+          {/* Right Main CAD Content Viewport */}
+          <div className="flex-1 min-w-0 w-full">{children}</div>
+        </div>
+      ) : (
+        <div className="w-full min-w-0">{children}</div>
+      )}
 
       {/* Mobile / Tablet Bottom Sheet */}
-      <MobileBottomSheet
-        open={mobileOpen}
-        onClose={() => setMobileOpen(false)}
-        title={title}
-        subtitle={subtitle}
-      >
-        <div className="divide-y divide-[#324056]/80">{sidebar}</div>
-      </MobileBottomSheet>
+      {hasSidebar && (
+        <MobileBottomSheet
+          open={mobileOpen}
+          onClose={() => setMobileOpen(false)}
+          title={title}
+          subtitle={subtitle}
+        >
+          <div className="divide-y divide-[#324056]/80">{sidebar}</div>
+        </MobileBottomSheet>
+      )}
     </div>
   );
 };

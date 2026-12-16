@@ -208,6 +208,14 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     positionCameraForPreset(preset, cam, ctrl);
   };
 
+  const prevFocusModeRef = useRef(simPrefs?.viewFocusMode);
+  useEffect(() => {
+    const mode = simPrefs?.viewFocusMode;
+    if (!mode || mode === prevFocusModeRef.current) return;
+    prevFocusModeRef.current = mode;
+    applyCameraPreset(mode === 'macro' ? 'macro' : 'front');
+  }, [simPrefs?.viewFocusMode]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container || !gpuInfo.supported) return;

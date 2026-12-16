@@ -78,6 +78,7 @@ export interface SavedMachineProfile {
   name: string;
   machine: MachineProfile;
   widthCm: number;
+  ownerUid?: string;
   createdAt: string;
   updatedAt?: string;
 }
@@ -227,6 +228,7 @@ export interface UserProfile {
   createdAt: string;
   updatedAt?: string;
   lastLoginAt?: string;
+  activeSessionId?: string;
   expiresAt?: string | null;
   authProvider?: 'google' | 'password';
   notes?: string;

@@ -1,6 +1,9 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { registerNetworkOnlyServiceWorker } from './utils/pwaManager';
+
+registerNetworkOnlyServiceWorker();
 
 if (typeof document !== 'undefined' && typeof window !== 'undefined') {
   const originUrl = `${window.location.origin}/`;

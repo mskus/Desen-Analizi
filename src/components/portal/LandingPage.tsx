@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PortalView, PricingCatalog, SupportTicket } from '../../types';
 import heroCadImg from '../../assets/images/hero_warpknitt_3d_cad_1797343751827.jpg';
 import raschelLoomImg from '../../assets/images/raschel_loom_hero_1797367644583.jpg';
@@ -7,6 +7,8 @@ import yarnBeamsImg from '../../assets/images/textile_warp_beams_1797367642653.j
 import { submitSupportTicket, SUPPORT_CATEGORY_LABELS } from '../../services/supportService';
 import {
   Play,
+  Pause,
+  RotateCcw,
   ArrowRight,
   Layers,
   Cog,
@@ -28,6 +30,366 @@ interface LandingPageProps {
   demoExpired?: boolean;
   pricingCatalog: PricingCatalog;
 }
+
+type DemoSimMode = 'fabric_2d' | 'vector_2d' | 'fabric_3d' | 'kinematics_3d';
+
+const DEMO_SIM_MODES: { id: DemoSimMode; label: string; caption: string }[] = [
+  { id: 'fabric_2d', label: 'Kumaş 2D', caption: 'GB1–GB4 Çok Taraklı Kumaş Örgüsü' },
+  { id: 'vector_2d', label: 'Vektör 2D', caption: 'Overlap & Underlap Topoloji Çizgisi' },
+  { id: 'fabric_3d', label: '3D Kumaş', caption: 'Katman Derinliği ve İlmek Hacmi' },
+  { id: 'kinematics_3d', label: '3D Tarak', caption: 'Tarak Salınımı ve İğne Kinematikleri' },
+];
+
+const SimulationVideoShowcase: React.FC<{ onStartDemo: () => void; demoExpired: boolean }> = ({
+  onStartDemo,
+  demoExpired,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [mode, setMode] = useState<DemoSimMode>('fabric_2d');
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [progress, setProgress] = useState(0);
+  const phaseRef = useRef(0);
+  const modeRef = useRef<DemoSimMode>(mode);
+  const playingRef = useRef(isPlaying);
+  modeRef.current = mode;
+  playingRef.current = isPlaying;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    const LOOP_SECONDS = 12;
+
+    const drawFrame = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (playingRef.current && !prefersReducedMotion) {
+        phaseRef.current = (phaseRef.current + dt) % LOOP_SECONDS;
+        setProgress(phaseRef.current / LOOP_SECONDS);
+      }
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssW = canvas.clientWidth || 720;
+      const cssH = canvas.clientHeight || 400;
+      if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+      }
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      // Studio Canvas Background + subtle millimeter dot grid
+      ctx.fillStyle = '#0E131D';
+      ctx.fillRect(0, 0, cssW, cssH);
+
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+      const gridStep = 24;
+      for (let gx = 16; gx < cssW; gx += gridStep) {
+        for (let gy = 16; gy < cssH; gy += gridStep) {
+          ctx.fillRect(gx, gy, 1.5, 1.5);
+        }
+      }
+
+      const t = phaseRef.current;
+      const loopRatio = (t % LOOP_SECONDS) / LOOP_SECONDS;
+      const currentMode = modeRef.current;
+
+      const cols = 12;
+      const rows = 8;
+      const padX = Math.max(36, cssW * 0.08);
+      const padY = Math.max(34, cssH * 0.11);
+      const colW = (cssW - padX * 2) / (cols - 1);
+      const rowH = (cssH - padY * 2) / rows;
+      const activeCourses = currentMode === 'kinematics_3d' ? rows : 1.5 + loopRatio * (rows + 0.5);
+
+      const bars = [
+        { id: 'GB1', color: '#5B9BD5', shiftAmp: 1, zOffset: 0, width: 3.4, glow: 'rgba(91,155,213,0.35)' },
+        { id: 'GB2', color: '#6BA67E', shiftAmp: -1, zOffset: 2.2, width: 3.0, glow: 'rgba(107,166,126,0.35)' },
+        { id: 'GB3', color: '#D1A05E', shiftAmp: 2, zOffset: 4.5, width: 2.7, glow: 'rgba(209,160,94,0.35)' },
+        { id: 'GB4', color: '#E07A5F', shiftAmp: 0, zOffset: 6.8, width: 2.4, glow: 'rgba(224,122,95,0.35)' },
+      ];
+
+      if (currentMode === 'kinematics_3d') {
+        // Animated mechanical knitting zone: needles + guide bars shogging live
+        const bedY = cssH * 0.62;
+        const barOsc = Math.sin(t * 2.2);
+        const needleStrokePhase = (Math.sin(t * 4.4) + 1) * 0.5;
+
+        // Sinker & Knock-over line
+        ctx.strokeStyle = 'rgba(152, 193, 217, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(padX - 18, bedY);
+        ctx.lineTo(cssW - padX + 18, bedY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Animated formed fabric strips dropping below knock-over bar
+        bars.forEach((b, bIdx) => {
+          ctx.strokeStyle = b.color;
+          ctx.lineWidth = b.width;
+          ctx.lineCap = 'round';
+          for (let c = 0; c < cols; c++) {
+            const bx = padX + c * colW;
+            ctx.beginPath();
+            ctx.moveTo(bx, bedY);
+            for (let k = 1; k <= 4; k++) {
+              const ky = bedY + k * 24;
+              const shog = (k % 2 === 0 ? 1 : -1) * b.shiftAmp * colW * 0.35;
+              ctx.bezierCurveTo(bx + shog * 0.6, ky - 14, bx + shog, ky - 6, bx + shog * 0.35, ky);
+            }
+            ctx.stroke();
+          }
+
+          // Oscillating Guide Bar rail above needles
+          const railY = cssH * 0.16 + bIdx * 24;
+          const railShiftX = barOsc * (b.shiftAmp === 0 ? 0.3 : b.shiftAmp) * 18;
+          ctx.fillStyle = 'rgba(29, 36, 50, 0.92)';
+          ctx.strokeStyle = b.color;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(padX - 16 + railShiftX, railY - 7, cssW - padX * 2 + 32, 14, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#E2E8F0';
+          ctx.font = 'bold 10px monospace';
+          ctx.fillText(b.id, padX - 10 + railShiftX, railY + 3.5);
+
+          // Thread carrier tubes feeding down toward needles
+          ctx.strokeStyle = b.color;
+          ctx.lineWidth = 1.6;
+          for (let c = 0; c < cols; c += 2) {
+            const gx = padX + c * colW + railShiftX;
+            const nx = padX + c * colW;
+            ctx.beginPath();
+            ctx.moveTo(gx, railY + 7);
+            ctx.lineTo(nx, bedY - needleStrokePhase * 28);
+            ctx.stroke();
+          }
+        });
+
+        // Compound Needles oscillating vertically
+        for (let c = 0; c < cols; c++) {
+          const nx = padX + c * colW;
+          const topY = bedY - 12 - needleStrokePhase * 42;
+          ctx.strokeStyle = '#94A3B8';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(nx, topY);
+          ctx.lineTo(nx, bedY + 52);
+          ctx.stroke();
+
+          // Needle hook
+          ctx.strokeStyle = '#E0FBFC';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(nx + 2.5, topY + 2, 3, Math.PI, 0, false);
+          ctx.stroke();
+        }
+      } else {
+        // Needle markers along columns
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+        for (let r = 0; r <= rows; r++) {
+          const py = cssH - padY - r * rowH;
+          for (let c = 0; c < cols; c++) {
+            const px = padX + c * colW;
+            ctx.beginPath();
+            ctx.arc(px, py, currentMode === 'vector_2d' ? 2.2 : 1.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Draw yarns per guide bar across active courses
+        bars.forEach((b, bIdx) => {
+          const is3D = currentMode === 'fabric_3d';
+          const isVector = currentMode === 'vector_2d';
+
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+
+          for (let c = 0; c < cols - 1; c++) {
+            if (bIdx === 2 && c % 2 === 1) continue; // Partial inlay/pattern spacing on GB3
+
+            const drawPass = (pass: 'shadow' | 'body' | 'highlight') => {
+              ctx.beginPath();
+              for (let r = 0; r < Math.min(rows, activeCourses); r++) {
+                const segFrac = Math.min(1, Math.max(0, activeCourses - r));
+                const dir = r % 2 === 0 ? 1 : -1;
+                const x0 = padX + (c + (r % 2 === 0 ? 0 : b.shiftAmp * 0.45)) * colW + (is3D ? b.zOffset * 0.5 : 0);
+                const y0 = cssH - padY - r * rowH - (is3D ? b.zOffset * 0.35 : 0);
+                const xMid = x0 + dir * colW * (b.shiftAmp === 0 ? 0.14 : 0.48 * Math.abs(b.shiftAmp));
+                const yPeak = y0 - rowH * (0.62 + 0.18 * segFrac);
+                const xEnd = padX + (c + ((r + 1) % 2 === 0 ? 0 : b.shiftAmp * 0.45)) * colW + (is3D ? b.zOffset * 0.5 : 0);
+                const yEnd = cssH - padY - (r + segFrac) * rowH - (is3D ? b.zOffset * 0.35 : 0);
+
+                if (r === 0) ctx.moveTo(x0, y0);
+                if (isVector) {
+                  ctx.lineTo(xMid, yPeak);
+                  ctx.lineTo(xEnd, yEnd);
+                } else {
+                  ctx.bezierCurveTo(x0 - dir * 7, y0 - rowH * 0.45, xMid - dir * 6, yPeak - 4, xMid, yPeak);
+                  ctx.bezierCurveTo(xMid + dir * 6, yPeak, xEnd, yEnd + 6, xEnd, yEnd);
+                }
+              }
+
+              if (pass === 'shadow') {
+                ctx.strokeStyle = 'rgba(5, 8, 16, 0.72)';
+                ctx.lineWidth = b.width * (is3D ? 2.2 : 1.7);
+              } else if (pass === 'body') {
+                ctx.strokeStyle = b.color;
+                ctx.lineWidth = isVector ? 2.0 : is3D ? b.width * 1.4 : b.width * 1.15;
+              } else {
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+                ctx.lineWidth = Math.max(1, b.width * 0.38);
+              }
+              ctx.stroke();
+            };
+
+            if (!isVector) drawPass('shadow');
+            drawPass('body');
+            if (is3D) drawPass('highlight');
+          }
+        });
+
+        // Glowing active course scanline
+        if (activeCourses < rows + 0.2) {
+          const scanY = cssH - padY - Math.min(rows, activeCourses) * rowH;
+          const grad = ctx.createLinearGradient(0, scanY - 12, 0, scanY + 12);
+          grad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+          grad.addColorStop(0.5, 'rgba(56, 189, 248, 0.32)');
+          grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(padX - 24, scanY - 12, cssW - padX * 2 + 48, 24);
+
+          ctx.strokeStyle = '#38BDF8';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(padX - 24, scanY);
+          ctx.lineTo(cssW - padX + 24, scanY);
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+      rafId = requestAnimationFrame(drawFrame);
+    };
+
+    rafId = requestAnimationFrame(drawFrame);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  const currentMeta = DEMO_SIM_MODES.find((m) => m.id === mode) || DEMO_SIM_MODES[0];
+  const currentSec = Math.round(progress * 12);
+
+  return (
+    <section className="border-b border-[#253042] bg-[#10151F]/65">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 space-y-6">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <div className="text-xs font-mono tracking-[0.12em] text-[#98C1D9] font-semibold mb-1">
+              CANLI SİMÜLASYON ÖNİZLEMESİ
+            </div>
+            <h2 className="text-2xl font-bold tracking-tight text-[#F1F5F9]">
+              2D Kumaş, Vektör ve 3D Tarak Hareketlerini Saniyeler İçinde İzleyin
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 bg-[#151B26] border border-[#324056] p-1 rounded-xl">
+            {DEMO_SIM_MODES.map((m) => {
+              const active = mode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setMode(m.id)}
+                  className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                      : 'text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Video-Player Frame */}
+        <div className="rounded-2xl overflow-hidden border border-[#324056] bg-[#0E131D] shadow-2xl">
+          <div className="relative aspect-[16/8.5] sm:aspect-[16/7.2] w-full">
+            <canvas ref={canvasRef} className="w-full h-full block" />
+
+            {/* Floating Mode Label */}
+            <div className="absolute top-3 left-3 px-3 py-1.5 rounded-lg bg-[#151B26]/90 border border-[#324056] text-xs flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="font-mono font-bold text-[#E0FBFC]">{currentMeta.label}</span>
+              <span className="text-[#4F617B] hidden sm:inline">·</span>
+              <span className="text-[#A7B7CC] hidden sm:inline">{currentMeta.caption}</span>
+            </div>
+
+            {!demoExpired && (
+              <button
+                type="button"
+                onClick={onStartDemo}
+                className="hidden sm:inline-flex absolute top-3 right-3 h-8 px-3 rounded-lg bg-[#EE6C4D] hover:bg-[#E05A3B] text-white text-xs font-bold items-center gap-1.5 cursor-pointer transition-colors shadow-lg"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Stüdyoda Dene</span>
+              </button>
+            )}
+          </div>
+
+          {/* Video Transport Controls */}
+          <div className="px-4 py-2.5 bg-[#151B26] border-t border-[#253042] flex items-center gap-3 text-xs">
+            <button
+              type="button"
+              onClick={() => setIsPlaying((p) => !p)}
+              aria-label={isPlaying ? 'Duraklat' : 'Oynat'}
+              className="w-8 h-8 rounded-lg bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            >
+              {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                phaseRef.current = 0;
+                setProgress(0);
+              }}
+              aria-label="Başa Sar"
+              className="w-8 h-8 rounded-lg bg-[#1D2432] hover:bg-[#293241] border border-[#324056] text-[#A7B7CC] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="flex-1 h-2 bg-[#0E131D] rounded-full overflow-hidden border border-[#253042]">
+              <div
+                className="h-full bg-gradient-to-r from-[#5B9BD5] via-[#98C1D9] to-[#6BA67E] transition-all duration-100"
+                style={{ width: `${Math.round(progress * 100)}%` }}
+              />
+            </div>
+
+            <span className="font-mono text-[11px] text-[#A7B7CC] tabular-nums shrink-0">
+              00:{String(currentSec).padStart(2, '0')} / 00:12
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   onNavigate,
@@ -173,6 +535,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
       </section>
+
+      {/* INTERACTIVE SIMULATION VIDEO & ANIMATION SHOWCASE */}
+      <SimulationVideoShowcase onStartDemo={onStartDemo} demoExpired={demoExpired} />
 
       {/* TEXTILE SHOWCASE GALLERY — Real Application & Fabric Structure Photos */}
       <section className="border-b border-[#253042] bg-[#10151F]/50">

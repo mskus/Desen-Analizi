@@ -9,7 +9,7 @@ import {
   orderBy,
   limit,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { PatternData } from '../types';
 
 export type AccessLogType =
@@ -776,6 +776,7 @@ export function updatePresenceContext(partial: {
 
 // Heartbeat presence ping for Live Active Users in Firestore
 export async function sendPresencePing(allowWhenHidden = false): Promise<void> {
+  if (!auth.currentUser) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   if (!allowWhenHidden && typeof document !== 'undefined' && document.hidden) return;
 
@@ -1031,7 +1032,9 @@ export async function logSiteExit(): Promise<void> {
   };
 
   try {
-    deleteDoc(doc(db, 'active_users', sessionId)).catch(() => {});
+    if (auth.currentUser) {
+      deleteDoc(doc(db, 'active_users', sessionId)).catch(() => {});
+    }
     await setDoc(doc(db, 'access_logs', logId), logItem);
     appendLocalCachedLog(logItem);
   } catch {
@@ -1144,7 +1147,9 @@ export function logLoginScreenAbandoned(params: {
   };
 
   try {
-    deleteDoc(doc(db, 'active_users', sessionId)).catch(() => {});
+    if (auth.currentUser) {
+      deleteDoc(doc(db, 'active_users', sessionId)).catch(() => {});
+    }
     setDoc(doc(db, 'access_logs', logId), logItem).catch(() => {});
     appendLocalCachedLog(logItem);
     if (lastLoginScreenLogId) {
@@ -1362,6 +1367,7 @@ export async function deleteAccessLog(logId: string): Promise<void> {
 
 export async function removeCurrentPresenceDoc(): Promise<void> {
   if (typeof sessionStorage === 'undefined') return;
+  if (!auth.currentUser) return;
   const sid = sessionStorage.getItem('warpknitt_session_id');
   if (!sid) return;
   try {

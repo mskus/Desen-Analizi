@@ -6,6 +6,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   limit,
@@ -299,7 +300,10 @@ export async function startOrResumeDemoSession(
         gpuRenderer: sessionObj.gpuRenderer || '',
       });
     } else {
-      await setDoc(doc(db, 'demo_sessions', uid), sessionObj);
+      await setDoc(doc(db, 'demo_sessions', uid), {
+        ...sessionObj,
+        startedAt: serverTimestamp(),
+      });
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `demo_sessions/${uid}`);

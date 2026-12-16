@@ -41,6 +41,8 @@ import {
   Loader2,
   AlertCircle,
   BookOpen,
+  MonitorDown,
+  Wifi,
 } from 'lucide-react';
 
 interface SettingsTabProps {
@@ -64,6 +66,9 @@ interface SettingsTabProps {
   onOpenPortal?: (view: PortalView) => void;
   onNavigateTab: (tab: ActiveTab) => void;
   onLogout?: () => void;
+  isAppInstalled?: boolean;
+  onInstallApp?: () => void;
+  licenseStatus?: 'verified' | 'checking' | 'locked';
 }
 
 type SettingsSection = 'appearance' | 'account' | 'support';
@@ -122,6 +127,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onOpenPortal,
   onNavigateTab,
   onLogout,
+  isAppInstalled = false,
+  onInstallApp,
+  licenseStatus = 'verified',
 }) => {
   const [section, setSection] = useState<SettingsSection>('appearance');
 
@@ -498,6 +506,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {onInstallApp && !isAppInstalled && (
+                    <button
+                      type="button"
+                      onClick={onInstallApp}
+                      className="h-9 px-3.5 rounded-lg bg-[#243247] hover:bg-[#314461] border border-[#4A6C96]/70 text-xs font-semibold text-sky-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <MonitorDown className="w-4 h-4 text-sky-300" />
+                      <span>PWA Uygulamasını İndir</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => onNavigateTab('library')}
@@ -540,6 +558,24 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   <div className="text-[#7C90AA]">E-posta Adresi</div>
                   <div className="text-sm font-mono font-semibold text-[#E0FBFC] truncate">
                     {userProfile?.email || 'Oturum bilgisi yok'}
+                  </div>
+                  <div
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-semibold pt-0.5 ${
+                      licenseStatus === 'locked'
+                        ? 'text-rose-300'
+                        : licenseStatus === 'checking'
+                        ? 'text-sky-300'
+                        : 'text-emerald-300'
+                    }`}
+                  >
+                    <Wifi className="w-3 h-3 shrink-0" />
+                    <span>
+                      {licenseStatus === 'locked'
+                        ? 'Çevrimiçi Lisans Bekleniyor'
+                        : licenseStatus === 'checking'
+                        ? 'Çevrimiçi Lisans Doğrulanıyor...'
+                        : 'Çevrimiçi · Lisans Doğrulandı'}
+                    </span>
                   </div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-[#151B26] border border-[#324056] space-y-1">

@@ -19,6 +19,10 @@ import {
 } from 'firebase/firestore';
 import { auth, createGoogleAuthProvider, db, handleFirestoreError, OperationType } from '../firebase';
 import { AccountInvite, PlanTier, UserPermissions, UserProfile, UserRole } from '../types';
+import {
+  clearLicenseSessionId,
+  getCurrentLicenseSessionId,
+} from '../utils/onlineLicenseGuard';
 
 export const SUPER_ADMIN_EMAILS = ['msafakkus@gmail.com'];
 
@@ -141,6 +145,8 @@ export async function ensureUserProfile(
   const email = (user.email || '').trim().toLowerCase();
   const nowIso = new Date().toISOString();
 
+  const currentSessionId = getCurrentLicenseSessionId();
+
   try {
     const existing = await getDoc(userRef);
     if (existing.exists()) {
@@ -155,17 +161,19 @@ export async function ensureUserProfile(
           permissions: getDefaultPermissionsForRole('super_admin'),
           emailVerified: true,
           lastLoginAt: nowIso,
+          activeSessionId: currentSessionId,
           updatedAt: nowIso,
         };
         await setDoc(userRef, upgraded, { merge: true });
         return upgraded;
       }
 
-      // Safe non-privileged login metadata refresh
+      // Safe non-privileged login metadata & single-session ID refresh
       try {
         await updateDoc(userRef, {
           lastLoginAt: nowIso,
           emailVerified: user.emailVerified,
+          activeSessionId: currentSessionId,
           ...(user.photoURL ? { photoURL: user.photoURL } : {}),
         });
       } catch {
@@ -174,36 +182,20 @@ export async function ensureUserProfile(
       return {
         ...data,
         lastLoginAt: nowIso,
+        activeSessionId: currentSessionId,
         emailVerified: user.emailVerified,
       };
     }
 
-    // New user creation: check super admin first, then pre-authorized invite
+    // New user creation: super_admin gets immediate access; all other new users strictly start as viewer/demo/pending
     const isSuper = isSuperAdminEmail(email);
     const invite = !isSuper && email ? await fetchMatchingInvite(email) : null;
 
-    let role: UserRole = isSuper ? 'super_admin' : 'viewer';
-    let plan: PlanTier = isSuper ? 'kurumsal' : 'demo';
-    let status: UserProfile['status'] = isSuper ? 'active' : 'pending';
-    let permissions: UserPermissions = getDefaultPermissionsForRole(role);
-    let expiresAt: string | null = null;
-
-    if (invite) {
-      // Only non-admin roles can be self-claimed unless admin manually assigns; server/rules validate safe defaults
-      role = invite.role === 'super_admin' || invite.role === 'admin' ? 'starter' : invite.role;
-      plan = invite.plan;
-      status = 'active';
-      permissions = {
-        ...getDefaultPermissionsForRole(role),
-        ...invite.permissions,
-        canManageUsers: false,
-        canViewLogs: false,
-        canDeletePatterns: false,
-      };
-      if (invite.durationDays > 0) {
-        expiresAt = new Date(Date.now() + invite.durationDays * 86400000).toISOString();
-      }
-    }
+    const role: UserRole = isSuper ? 'super_admin' : 'viewer';
+    const plan: PlanTier = isSuper ? 'kurumsal' : 'demo';
+    const status: UserProfile['status'] = isSuper ? 'active' : 'pending';
+    const permissions: UserPermissions = getDefaultPermissionsForRole(role);
+    const expiresAt: string | null = null;
 
     const newProfile: UserProfile = {
       uid: user.uid,
@@ -225,6 +217,7 @@ export async function ensureUserProfile(
       createdAt: nowIso,
       updatedAt: nowIso,
       lastLoginAt: nowIso,
+      activeSessionId: currentSessionId,
       expiresAt,
       authProvider: extra?.authProvider || (user.providerData?.[0]?.providerId === 'google.com' ? 'google' : 'password'),
     };
@@ -381,6 +374,7 @@ export async function sendAccountPasswordReset(email: string): Promise<void> {
 
 export async function signOutAccount(): Promise<void> {
   clearGmailAccessToken();
+  clearLicenseSessionId();
   await signOut(auth);
 }
 

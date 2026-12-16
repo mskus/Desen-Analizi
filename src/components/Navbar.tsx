@@ -22,7 +22,6 @@ import {
   Clock,
   Search,
   Settings,
-  FolderOpen,
   UserCircle2,
   MoreHorizontal,
   X,
@@ -31,6 +30,9 @@ import {
   Factory,
   Target,
   Layers,
+  MonitorDown,
+  CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 
 export interface CadNavTabDef {
@@ -60,7 +62,7 @@ export const CAD_MODULE_TABS: CadNavTabDef[] = [
   ...PRODUCTION_MODULE_TABS,
 ];
 
-type RailPopoverId = 'patterns' | 'profile' | null;
+type RailPopoverId = 'profile' | null;
 
 export interface CadLeftRailProps {
   activeTab: ActiveTab;
@@ -84,6 +86,13 @@ export interface CadLeftRailProps {
   onLogout?: () => void;
   brandName?: string;
   logoUrl?: string;
+  canInstallApp?: boolean;
+  isIosInstallable?: boolean;
+  isAppInstalled?: boolean;
+  onInstallApp?: () => void;
+  licenseStatus?: 'verified' | 'checking' | 'locked';
+  licenseStatusDetail?: string;
+  onRetryLicenseCheck?: () => void;
 }
 
 /**
@@ -111,9 +120,15 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
   userProfile,
   onOpenPortal,
   onLogout,
+  canInstallApp = false,
+  isIosInstallable = false,
+  isAppInstalled = false,
+  onInstallApp,
+  licenseStatus = 'verified',
+  licenseStatusDetail,
+  onRetryLicenseCheck,
 }) => {
   const [openPopover, setOpenPopover] = useState<RailPopoverId>(null);
-  const [patternSearch, setPatternSearch] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const railRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -141,29 +156,56 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
 
   const togglePopover = (id: Exclude<RailPopoverId, null>) => {
     setOpenPopover((prev) => (prev === id ? null : id));
-    if (id === 'patterns') setPatternSearch('');
   };
-
-  const filteredPatterns = allPatterns.filter((p) => {
-    const q = patternSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      p.title.toLowerCase().includes(q) ||
-      (p.category || '').toLowerCase().includes(q) ||
-      (p.machine?.gauge || '').toLowerCase().includes(q)
-    );
-  });
-
 
   const profileMenuContent = (onClose: () => void) => (
     <div className="py-1.5 text-xs">
-      <div className="px-3 py-2 border-b border-[#253042] space-y-0.5">
+      <div className="px-3 py-2 border-b border-[#253042] space-y-1">
         <div className="font-bold text-[#F1F5F9] truncate">
           {userProfile?.displayName || 'Kullanıcı Hesabı'}
         </div>
         <div className="text-[11px] font-mono text-[#98C1D9] truncate">
           {userProfile?.email || 'Oturum açık'}
         </div>
+
+        {/* Çevrimiçi Lisans Durumu — sadece profilde görünür */}
+        <button
+          type="button"
+          onClick={() => onRetryLicenseCheck?.()}
+          title={licenseStatusDetail || 'Lisans durumunu şimdi yeniden doğrula'}
+          className={`w-full mt-1 px-2 py-1 rounded-md border text-[11px] font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+            licenseStatus === 'locked'
+              ? 'bg-rose-950/70 border-rose-700/60 text-rose-200'
+              : licenseStatus === 'checking'
+              ? 'bg-[#151B26] border-amber-600/50 text-amber-200'
+              : 'bg-[#151B26] hover:bg-[#1E2738] border-emerald-700/45 text-emerald-300'
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                licenseStatus === 'locked'
+                  ? 'bg-rose-500'
+                  : licenseStatus === 'checking'
+                  ? 'bg-amber-400 animate-pulse'
+                  : 'bg-emerald-400'
+              }`}
+            />
+            <span className="truncate">
+              {licenseStatus === 'locked'
+                ? 'Çevrimdışı · Lisans Kilitli'
+                : licenseStatus === 'checking'
+                ? 'Lisans Doğrulanıyor...'
+                : 'Çevrimiçi · Lisans Doğrulandı'}
+            </span>
+          </span>
+          <RefreshCw
+            className={`w-3 h-3 shrink-0 opacity-75 ${
+              licenseStatus === 'checking' ? 'animate-spin' : ''
+            }`}
+          />
+        </button>
+
         {isDemoMode && demoRemainingLabel && (
           <div className="inline-flex items-center gap-1 text-[11px] font-mono text-amber-300 pt-0.5">
             <Clock className="w-3 h-3" />
@@ -240,6 +282,30 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
         <span>Emniyet Sınırları</span>
       </button>
 
+      {onInstallApp && !isAppInstalled ? (
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onInstallApp();
+          }}
+          className="w-full px-3 py-1.5 text-left font-semibold text-sky-300 hover:bg-[#293241] flex items-center justify-between gap-2 cursor-pointer"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <MonitorDown className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+            <span className="truncate">PWA Uygulamasını İndir</span>
+          </span>
+          <span className="text-[10px] font-mono text-sky-200/80 shrink-0">
+            {canInstallApp || isIosInstallable ? 'Kur' : 'Rehber'}
+          </span>
+        </button>
+      ) : isAppInstalled ? (
+        <div className="px-3 py-1.5 text-[11px] font-medium text-emerald-300/90 flex items-center gap-2">
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span>PWA Masaüstü Uygulaması Kurulu</span>
+        </div>
+      ) : null}
+
       {onOpenPortal && (
         <>
           <div className="my-1 border-t border-[#253042]" />
@@ -302,29 +368,13 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
     <>
       <aside
         ref={railRef}
+        data-tour="left-rail"
         aria-label="CAD Sol Çubuk"
         className="hidden sm:flex flex-col justify-between items-center w-[64px] shrink-0 bg-[#19202D] border-r border-[#324056] sticky top-12 h-[calc(100vh-48px)] py-1.5 px-1 select-none z-30"
       >
-        {/* TOP: Desen Seç + 3 Logical Module Groups */}
-        <div className="flex flex-col items-center gap-0.5 w-full min-h-0 overflow-y-auto no-scrollbar">
-          {/* Desen Seç */}
-          <button
-            type="button"
-            onClick={() => togglePopover('patterns')}
-            title={`Aktif Desen: ${currentPattern.title} (Değiştirmek için tıklayın)`}
-            aria-expanded={openPopover === 'patterns'}
-            className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer shrink-0 ${
-              openPopover === 'patterns'
-                ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                : 'text-[#A7B7CC] hover:text-white hover:bg-[#242E40]'
-            }`}
-          >
-            <FolderOpen className="w-4 h-4 text-[#98C1D9] shrink-0" />
-            <span className="leading-none">Desen</span>
-          </button>
-
+        {/* TOP: 3 Logical Module Groups (Tasarım · Üretim · Sistem) */}
+        <div className="flex flex-col items-center gap-0.5 w-full min-h-0 overflow-y-auto no-scrollbar pt-0.5">
           {/* Grup 1: Tasarım (Simüle · Editör · Desenler) */}
-          <div className="w-9 h-px bg-[#324056] my-1 shrink-0" title="Tasarım" />
 
           {DESIGN_MODULE_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -336,13 +386,13 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
                 onClick={() => setActiveTab(tab.id)}
                 title={`Tasarım · ${tab.label}`}
                 aria-current={active ? 'page' : undefined}
-                className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer shrink-0 ${
+                className={`group relative w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer shrink-0 wk-press ${
                   active
-                    ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
+                    ? "bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45 before:content-[''] before:absolute before:-left-1 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r-full before:bg-[#98C1D9] before:shadow-[0_0_8px_rgba(152,193,217,0.75)]"
                     : 'text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#242E40] border border-transparent'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110" />
                 <span className="leading-none">{tab.shortLabel}</span>
               </button>
             );
@@ -361,13 +411,13 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
                 onClick={() => setActiveTab(tab.id)}
                 title={`Üretim · ${tab.label}`}
                 aria-current={active ? 'page' : undefined}
-                className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer shrink-0 ${
+                className={`group relative w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer shrink-0 wk-press ${
                   active
-                    ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
+                    ? "bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45 before:content-[''] before:absolute before:-left-1 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r-full before:bg-[#98C1D9] before:shadow-[0_0_8px_rgba(152,193,217,0.75)]"
                     : 'text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#242E40] border border-transparent'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110" />
                 <span className="leading-none text-center">{tab.shortLabel}</span>
               </button>
             );
@@ -381,13 +431,13 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
             onClick={() => setActiveTab('settings')}
             title="Ayarlar, Renk Paletleri & Hesap"
             aria-current={activeTab === 'settings' ? 'page' : undefined}
-            className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer shrink-0 ${
+            className={`group relative w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer shrink-0 wk-press ${
               activeTab === 'settings'
-                ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
+                ? "bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45 before:content-[''] before:absolute before:-left-1 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r-full before:bg-[#98C1D9] before:shadow-[0_0_8px_rgba(152,193,217,0.75)]"
                 : 'text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#242E40] border border-transparent'
             }`}
           >
-            <Settings className="w-4 h-4 shrink-0" />
+            <Settings className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110" />
             <span className="leading-none">Ayarlar</span>
           </button>
 
@@ -397,13 +447,13 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
               onClick={() => setActiveTab('admin')}
               title="Yönetici Konsolu"
               aria-current={activeTab === 'admin' ? 'page' : undefined}
-              className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer shrink-0 ${
+              className={`group relative w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer shrink-0 wk-press ${
                 activeTab === 'admin'
-                  ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
+                  ? "bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45 before:content-[''] before:absolute before:-left-1 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r-full before:bg-[#98C1D9] before:shadow-[0_0_8px_rgba(152,193,217,0.75)]"
                   : 'text-[#98C1D9] hover:text-white hover:bg-[#242E40] border border-transparent'
               }`}
             >
-              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <ShieldCheck className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110" />
               <span className="leading-none">Yönetim</span>
             </button>
           )}
@@ -416,16 +466,16 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
               type="button"
               onClick={onToggleFullscreen}
               title={isFullscreen ? 'Tam Ekrandan Çık' : 'Ekranı Genişlet (Tam Ekran)'}
-              className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+              className={`group w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer wk-press ${
                 isFullscreen
                   ? 'bg-[#3D5A80] text-[#E0FBFC]'
                   : 'text-[#A7B7CC] hover:text-white hover:bg-[#242E40]'
               }`}
             >
               {isFullscreen ? (
-                <Minimize2 className="w-4 h-4 shrink-0" />
+                <Minimize2 className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110" />
               ) : (
-                <Maximize2 className="w-4 h-4 shrink-0" />
+                <Maximize2 className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110" />
               )}
               <span className="leading-none">{isFullscreen ? 'Çık' : 'Genişlet'}</span>
             </button>
@@ -436,88 +486,24 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
             onClick={() => togglePopover('profile')}
             title={userProfile?.email || 'Hesap & Araçlar'}
             aria-expanded={openPopover === 'profile'}
-            className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+            className={`group w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer wk-press ${
               openPopover === 'profile'
                 ? 'bg-[#3D5A80] text-[#E0FBFC]'
                 : 'text-[#A7B7CC] hover:text-white hover:bg-[#242E40]'
             }`}
           >
-            <UserCircle2 className="w-4 h-4 text-[#98C1D9] shrink-0" />
+            <UserCircle2 className="w-4 h-4 text-[#98C1D9] shrink-0 transition-transform duration-150 group-hover:scale-110" />
             <span className="leading-none">Profil</span>
           </button>
         </div>
 
-        {/* FLOATING RIGHT-ANCHORED POPOVER FOR RAIL CONTROLS */}
-        {openPopover && (
+        {/* FLOATING RIGHT-ANCHORED POPOVER FOR PROFILE */}
+        {openPopover === 'profile' && (
           <div
             ref={popoverRef}
-            className="fixed left-[68px] z-50 w-72 max-h-[75vh] flex flex-col bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl overflow-hidden wk-animate-fade"
-            style={{
-              bottom: openPopover === 'profile' ? '8px' : 'auto',
-              top: openPopover === 'patterns' ? '56px' : 'auto',
-            }}
+            className="fixed left-[68px] bottom-2 z-50 w-72 max-h-[75vh] flex flex-col bg-[#1D2432]/95 backdrop-blur-md border border-[#3D5A80]/70 rounded-xl shadow-2xl overflow-hidden wk-animate-popover"
           >
-            {openPopover === 'patterns' && (
-              <>
-                <div className="px-3 py-2 border-b border-[#253042] flex items-center justify-between gap-2 shrink-0">
-                  <span className="text-xs font-bold text-[#E0FBFC]">Desen Seç</span>
-                  <span className="text-[10px] font-mono text-[#7C90AA]">
-                    {allPatterns.length} desen
-                  </span>
-                </div>
-                <div className="p-2 border-b border-[#253042] shrink-0">
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-[#7C90AA] absolute left-2.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={patternSearch}
-                      onChange={(e) => setPatternSearch(e.target.value)}
-                      placeholder="Desen adı veya kategori ara..."
-                      className="w-full h-8 bg-[#151B26] border border-[#324056] focus:border-[#98C1D9] rounded-lg pl-8 pr-3 text-xs text-[#F1F5F9] placeholder:text-[#7C90AA] focus:outline-none"
-                      autoFocus
-                    />
-                  </div>
-                </div>
-                <div className="flex-1 overflow-y-auto p-1.5 space-y-1 divide-y divide-[#253042]/50">
-                  {filteredPatterns.length === 0 ? (
-                    <div className="py-6 text-center text-xs text-[#7C90AA]">
-                      Desen bulunamadı
-                    </div>
-                  ) : (
-                    filteredPatterns.map((pat) => {
-                      const isCurrent = pat.id === currentPattern.id;
-                      return (
-                        <button
-                          key={pat.id}
-                          type="button"
-                          onClick={() => {
-                            onSelectPattern(pat);
-                            setOpenPopover(null);
-                          }}
-                          className={`w-full text-left p-2 rounded-lg transition-colors cursor-pointer flex items-center justify-between gap-2 ${
-                            isCurrent
-                              ? 'bg-[#3D5A80]/40 text-[#E0FBFC]'
-                              : 'hover:bg-[#293241] text-[#F1F5F9]'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold truncate">{pat.title}</div>
-                            <div className="text-[10px] text-[#98C1D9] mt-0.5">
-                              {pat.category || 'Genel'} · {pat.rows.length}K · {pat.machine?.gauge || 'E22'}
-                            </div>
-                          </div>
-                          {isCurrent && (
-                            <span className="w-2 h-2 rounded-full bg-[#EE6C4D] shrink-0" />
-                          )}
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </>
-            )}
-
-            {openPopover === 'profile' && profileMenuContent(() => setOpenPopover(null))}
+            {profileMenuContent(() => setOpenPopover(null))}
           </div>
         )}
       </aside>

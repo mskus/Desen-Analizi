@@ -62,6 +62,7 @@ interface InteractiveEditorTabProps {
   onChangeFabricWidth?: (widthCm: number) => void;
   simPrefs?: SimulationWorkspacePrefs;
   onChangeSimPrefs?: (partial: Partial<SimulationWorkspacePrefs>) => void;
+  advisorJumpTarget?: { courseIndex: number; gbId?: GuideBarId; nonce: number } | null;
 }
 
 // Pure in-memory floating preview window geometry (survives tab switches, never persists to localStorage)
@@ -81,6 +82,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
   onChangeFabricWidth,
   simPrefs,
   onChangeSimPrefs,
+  advisorJumpTarget,
 }) => {
   const [internalActiveGbId, setInternalActiveGbId] = useState<GuideBarId>(
     simPrefs?.editorActiveGbId || 'GB3'
@@ -229,6 +231,23 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
   const [selectedRowIndices, setSelectedRowIndices] = useState<number[]>([]);
   const [lastSelectedRowIdx, setLastSelectedRowIdx] = useState<number | null>(null);
   const [draggedRowIndex, setDraggedRowIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!advisorJumpTarget) return;
+    const total = pattern.rows?.length || 0;
+    if (total === 0) return;
+    const idx = Math.max(0, Math.min(total - 1, advisorJumpTarget.courseIndex));
+    setSelectedRowIndices([idx]);
+    setLastSelectedRowIdx(idx);
+    if (advisorJumpTarget.gbId && pattern.guideBars?.[advisorJumpTarget.gbId]?.active) {
+      setActiveGbId(advisorJumpTarget.gbId);
+    }
+    setActionMsg(
+      `Akıllı Asistan: Kurs ${idx + 1}${advisorJumpTarget.gbId ? ` (${advisorJumpTarget.gbId})` : ''} seçildi.`
+    );
+    const t = window.setTimeout(() => setActionMsg(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [advisorJumpTarget?.nonce]);
 
   const [internalPreviewRepeatX, setInternalPreviewRepeatX] = useState<number>(
     simPrefs?.editorPreviewRepeatX ?? 1
@@ -1964,42 +1983,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
 
   const editorSidebar = (
     <>
-      {/* 1. Guide Bar Selector (Taraklar) */}
-      <CadSidebarSection
-        title="Düzenlenen Tarak"
-        right={
-          guideBarCalculations[activeGbId] ? (
-            <GuideBarCalcBadge metrics={guideBarCalculations[activeGbId]!} compact={true} />
-          ) : null
-        }
-      >
-        <div className="grid grid-cols-2 gap-1.5">
-          {activeBars.map((gbId) => {
-            const gb = pattern.guideBars[gbId];
-            const isSelected = activeGbId === gbId;
-            return (
-              <button
-                key={gbId}
-                type="button"
-                onClick={() => setActiveGbId(gbId)}
-                className={`h-7.5 px-2 rounded-lg text-xs font-mono font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#3D5A80]/55 border-[#98C1D9] text-[#E0FBFC]'
-                    : 'bg-[#151B26] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
-                }`}
-              >
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
-                  style={{ backgroundColor: gb?.color || '#98C1D9' }}
-                />
-                <span>{gbId}</span>
-              </button>
-            );
-          })}
-        </div>
-      </CadSidebarSection>
-
-      {/* 2. Needle Span & Safety */}
+      {/* 1. Needle Span & Safety */}
       <CadSidebarSection
         title="Şema İğne Sayısı"
         right={

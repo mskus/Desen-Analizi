@@ -52,7 +52,8 @@
         "plan": { "type": "string", "enum": ["demo", "atolye", "pro", "kurumsal"] },
         "status": { "type": "string", "enum": ["active", "pending", "expired", "suspended"] },
         "createdAt": { "type": "string", "maxLength": 60 },
-        "expiresAt": { "type": "string", "maxLength": 60 }
+        "expiresAt": { "type": "string", "maxLength": 60 },
+        "activeSessionId": { "type": "string", "maxLength": 128 }
       },
       "required": ["uid", "email", "displayName", "role", "plan", "status", "createdAt"]
     },
@@ -97,10 +98,11 @@
         "clientId": { "type": "string", "maxLength": 128 },
         "startedAtMs": { "type": "number" },
         "expiresAtMs": { "type": "number" },
+        "startedAt": { "type": "string", "maxLength": 60 },
         "lastSeenAt": { "type": "string", "maxLength": 60 },
         "serverSignature": { "type": "string", "maxLength": 160 }
       },
-      "required": ["uid", "email", "clientId", "startedAtMs", "expiresAtMs", "lastSeenAt"]
+      "required": ["uid", "email", "clientId", "startedAtMs", "expiresAtMs", "startedAt", "lastSeenAt"]
     },
     "UserWorkspace": {
       "title": "UserWorkspace",
@@ -152,6 +154,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "maxLength": 120 },
         "widthCm": { "type": "number" },
         "createdAt": { "type": "string", "maxLength": 60 }
