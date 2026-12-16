@@ -22,6 +22,7 @@ import {
 } from './types';
 import { patternLibrary, defaultSafetyConfig } from './data/patternLibrary';
 import { CadLeftRail } from './components/Navbar';
+import { CadTopBar } from './components/ui/CadTopBar';
 import { SimulationModeShell } from './components/gpu/SimulationModeShell';
 import { getPatternNeedleSpan } from './components/gpu/gpuUtils';
 import { buildHighResPatternPdf } from './utils/pdfReport';
@@ -1501,6 +1502,49 @@ export default function App() {
         </div>
       )}
 
+      <CadTopBar
+        activeTab={activeTab}
+        setActiveTab={(tab) => {
+          if ((tab === 'admin' || tab === 'logs') && !isAdmin) {
+            showGuardToast('Yönetici konsolu ve sistem logları yalnızca yetkili yöneticilere açıktır.');
+            return;
+          }
+          setActiveTab(tab);
+        }}
+        currentPattern={currentPattern}
+        fabricWidthCm={fabricWidthCm}
+        simEngineMode={simPrefs.engineMode || 'standard_2d'}
+        onSelectSimEngine={(mode) =>
+          handleChangeSimPrefs({
+            engineMode: mode,
+            displayMode: 'fabric',
+          })
+        }
+        canUse3D={canUse3D}
+        isSyncing={isSyncing}
+        saveStatus={saveStatus}
+        hasUnsavedChanges={hasUnsavedChanges}
+        onSaveWorkspace={handleManualSaveWorkspace}
+        onOpenSaveAsNew={() => handleOpenSaveModal('new')}
+        onDownloadPatternPdf={handleDownloadPatternPdf}
+        onDownloadDetailedPdf={handleDownloadDetailedPdf}
+        onOpenExport={() => {
+          if (isDemoActive || !userProfile?.permissions?.canExport) {
+            showGuardToast(
+              isDemoActive
+                ? 'Demo modunda dışa aktarım kapalıdır. Üyelik paketleriyle PDF/CSV/JSON dışa aktarımı açabilirsiniz.'
+                : 'Hesabınızda dışa aktarım yetkisi bulunmuyor.'
+            );
+            return;
+          }
+          setModalMode('export');
+        }}
+        onOpenImport={() => setModalMode('import')}
+        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+        brandName={siteConfig.brandName}
+        logoUrl={siteConfig.logoUrl}
+      />
+
       <div className="flex-1 flex min-w-0">
         <CadLeftRail
           activeTab={activeTab}
@@ -1516,13 +1560,6 @@ export default function App() {
           onSelectPattern={(pat) => applySelectedPattern(pat, false, true)}
           fabricWidthCm={fabricWidthCm}
           onChangeFabricWidth={handleChangeFabricWidth}
-          isSyncing={isSyncing}
-          saveStatus={saveStatus}
-          hasUnsavedChanges={hasUnsavedChanges}
-          onSaveWorkspace={handleManualSaveWorkspace}
-          onOpenSaveAsNew={() => handleOpenSaveModal('new')}
-          onDownloadPatternPdf={handleDownloadPatternPdf}
-          onDownloadDetailedPdf={handleDownloadDetailedPdf}
           onToggleFullscreen={toggleAppFullscreen}
           isFullscreen={isFullscreen}
           onOpenExport={() => {

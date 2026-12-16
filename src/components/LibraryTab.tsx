@@ -57,6 +57,8 @@ const SORT_OPTIONS: { id: SortOption; label: string }[] = [
   { id: 'courses', label: 'Kurs Sayısı (Çoktan Aza)' },
 ];
 
+type LibraryScopeOption = 'all' | 'mine' | 'builtin';
+
 const BUILTIN_IDS = new Set(patternLibrary.map((p) => p.id));
 
 export const LibraryTab: React.FC<LibraryTabProps> = ({
@@ -70,6 +72,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
   onOpenVersionHistory,
   onUpdatePatternMetadata,
 }) => {
+  const [libraryScope, setLibraryScope] = useState<LibraryScopeOption>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Tümü');
   const [selectedGauge, setSelectedGauge] = useState<string>('Tümü');
@@ -195,10 +198,21 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     [allPatterns]
   );
 
+  const scopeCounts = useMemo(() => {
+    const valid = Array.isArray(allPatterns) ? allPatterns.filter((p) => p && p.id) : [];
+    const mine = valid.filter((p) => !BUILTIN_IDS.has(p.id)).length;
+    const builtin = valid.filter((p) => BUILTIN_IDS.has(p.id)).length;
+    return { all: valid.length, mine, builtin };
+  }, [allPatterns]);
+
   const filteredPatterns = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     const list = (Array.isArray(allPatterns) ? allPatterns : []).filter((pat) => {
       if (!pat || !pat.id) return false;
+      const isBuiltin = BUILTIN_IDS.has(pat.id);
+      if (libraryScope === 'mine' && isBuiltin) return false;
+      if (libraryScope === 'builtin' && !isBuiltin) return false;
+
       const guideBars = pat.guideBars || {};
       const activeGbCount = Object.keys(guideBars).filter(
         (k) => guideBars[k as GuideBarId]?.active
@@ -259,6 +273,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     return list;
   }, [
     allPatterns,
+    libraryScope,
     searchTerm,
     selectedCategory,
     selectedGauge,
@@ -272,6 +287,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
   ]);
 
   const hasActiveFilters =
+    libraryScope !== 'all' ||
     searchTerm !== '' ||
     selectedCategory !== 'Tümü' ||
     selectedGauge !== 'Tümü' ||
@@ -281,6 +297,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     ownerFilter !== 'all';
 
   const resetAllFilters = () => {
+    setLibraryScope('all');
     setSearchTerm('');
     setSelectedCategory('Tümü');
     setSelectedGauge('Tümü');
@@ -494,7 +511,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
       mobileTriggerLabel="Filtre & Arama"
     >
       {shareToast && (
-        <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between gap-2 fixed top-3 right-3 z-50 shadow-2xl max-w-sm">
+        <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between gap-2 fixed top-14 right-3 z-50 shadow-2xl max-w-sm">
           <div className="flex items-center gap-2 min-w-0">
             <Check className="w-4 h-4 text-[#98C1D9] shrink-0" />
             <span className="truncate">{shareToast.msg}</span>
@@ -514,11 +531,49 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
         </div>
       )}
 
+      {/* Kayıt Kaynağı Sekme Şeridi (Kayıtlılarım / Tüm Kütüphane / Hazır Şablonlar) */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#151B26] border border-[#324056]">
+          {(
+            [
+              { id: 'all', label: 'Tüm Kütüphane', count: scopeCounts.all },
+              { id: 'mine', label: 'Kayıtlılarım', count: scopeCounts.mine },
+              { id: 'builtin', label: 'Hazır Şablonlar', count: scopeCounts.builtin },
+            ] as const
+          ).map((scope) => {
+            const active = libraryScope === scope.id;
+            return (
+              <button
+                key={scope.id}
+                type="button"
+                onClick={() => setLibraryScope(scope.id)}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                  active
+                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                    : 'text-[#A7B7CC] hover:text-white hover:bg-[#1D2432]'
+                }`}
+              >
+                <span>{scope.label}</span>
+                <span className="font-mono text-[10px] opacity-80 tabular-nums">
+                  {scope.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="text-[11px] font-mono text-[#7C90AA]">
+          {filteredPatterns.length} desen listeleniyor
+        </span>
+      </div>
+
       {filteredPatterns.length === 0 ? (
         <div className="bg-[#1D2432] border border-[#324056] rounded-xl p-10 text-center space-y-3">
           <p className="text-sm font-medium text-[#A7B7CC]">
             {allPatterns.length === 0
               ? 'Henüz kayıtlı desen bulunmuyor.'
+              : libraryScope === 'mine' && scopeCounts.mine === 0
+              ? 'Henüz kullanıcı hesabınıza kaydedilmiş özel desen yok. Sol veya üst menüdeki Kaydet butonuyla ilk deseninizi kaydedebilirsiniz.'
               : 'Arama ve filtre kriterlerinize uygun desen bulunamadı.'}
           </p>
           {hasActiveFilters && (
@@ -558,14 +613,14 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                     : 'bg-[#1D2432] border-[#324056] hover:border-[#4F6584]'
                 }`}
               >
-                <div>
+                <div className="space-y-2.5">
                   <div
                     onClick={() => onSelectPattern(pat)}
-                    className="flex gap-3 items-start cursor-pointer"
+                    className="cursor-pointer space-y-2"
                   >
-                    <PatternThumbnail pattern={pat} />
+                    <PatternThumbnail pattern={pat} className="w-full h-28" />
 
-                    <div className="flex-1 min-w-0 space-y-1">
+                    <div className="min-w-0 space-y-1">
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="text-[11px] font-medium text-[#98C1D9] truncate">
                           {pat.category}
@@ -726,7 +781,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                         className={`w-8 h-8 flex items-center justify-center rounded-lg border transition-all cursor-pointer ${
                           openMenuPatternId === pat.id
                             ? 'bg-[#293241] border-[#98C1D9] text-white opacity-100'
-                            : 'bg-[#151B26] hover:bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white opacity-100 sm:opacity-65 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
+                            : 'bg-[#151B26] hover:bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
                         }`}
                       >
                         <MoreHorizontal className="w-4 h-4" />

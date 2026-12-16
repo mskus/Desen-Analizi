@@ -44,6 +44,8 @@ import {
   AlertTriangle,
   History,
   FileSpreadsheet,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 interface AccessLogsTabProps {
@@ -102,6 +104,31 @@ function getPersonKey(item: {
   const os = item.device?.os || 'os_yok';
   const browser = (item.device?.browser || 'br_yok').split(' ')[0];
   return `legacy_${ip}_${os}_${browser}`;
+}
+
+function maskIpAddress(ip: string | undefined, enabled: boolean): string {
+  if (!ip) return 'Bilinmiyor';
+  if (
+    !enabled ||
+    ip === 'Alınıyor...' ||
+    ip === 'İnternet İstemcisi' ||
+    ip === 'Bilinmiyor'
+  ) {
+    return ip;
+  }
+  const clean = ip.trim();
+  const ipv4Parts = clean.split('.');
+  if (ipv4Parts.length === 4 && ipv4Parts.every((p) => /^\d{1,3}$/.test(p))) {
+    return `${ipv4Parts[0]}.${ipv4Parts[1]}.***.***`;
+  }
+  if (clean.includes(':')) {
+    const segs = clean.split(':').filter(Boolean);
+    if (segs.length >= 2) {
+      return `${segs[0]}:${segs[1]}:***:***`;
+    }
+    return `${clean.slice(0, 6)}***`;
+  }
+  return clean.length > 6 ? `${clean.slice(0, 4)}***` : '***';
 }
 
 function formatDateTimeTR(iso?: string): string {
@@ -391,6 +418,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [confirmKickAll, setConfirmKickAll] = useState(false);
   const [isKickingAll, setIsKickingAll] = useState(false);
+  const [maskIpKvkk, setMaskIpKvkk] = useState<boolean>(true);
 
   const currentSessionId = typeof sessionStorage !== 'undefined' ? getSessionId() : '';
   const currentClientId = typeof localStorage !== 'undefined' ? getPersistentClientId() : '';
@@ -860,9 +888,14 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
     for (const log of filteredLogs) {
       const meta = getLogTypeMeta(log.type);
       const coords =
+        !maskIpKvkk &&
         typeof log.location?.latitude === 'number' &&
         typeof log.location?.longitude === 'number'
           ? `${log.location.latitude.toFixed(4)}, ${log.location.longitude.toFixed(4)}`
+          : maskIpKvkk &&
+            typeof log.location?.latitude === 'number' &&
+            typeof log.location?.longitude === 'number'
+          ? 'KVKK Maskeli'
           : '';
       lines.push(
         [
@@ -872,7 +905,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
           log.details || '',
           log.tabName || '',
           log.patternTitle || '',
-          log.location?.ip || '',
+          maskIpAddress(log.location?.ip, maskIpKvkk),
           log.location?.displayLocation || '',
           log.location?.org || '',
           coords,
@@ -926,7 +959,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
     <div className="w-full px-2 sm:px-3 py-2.5 space-y-3">
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="bg-emerald-950/95 border border-emerald-700 text-emerald-100 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 fixed top-3 right-4 z-50 shadow-xl">
+        <div className="bg-emerald-950/95 border border-emerald-700 text-emerald-100 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 fixed top-14 right-4 z-50 shadow-xl">
           <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMsg}</span>
         </div>
@@ -960,6 +993,24 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setMaskIpKvkk((prev) => !prev)}
+              aria-pressed={maskIpKvkk}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 cursor-pointer ${
+                maskIpKvkk
+                  ? 'bg-[#3D5A80]/70 border-[#98C1D9]/60 text-[#E0FBFC]'
+                  : 'bg-[#151B26] hover:bg-slate-800 border-amber-700/70 text-amber-200'
+              }`}
+              title="KVKK uyumu için tam IP adreslerini maskeleyerek göster (örn: 31.206.***.***)"
+            >
+              {maskIpKvkk ? (
+                <EyeOff className="w-3.5 h-3.5 text-[#98C1D9]" />
+              ) : (
+                <Eye className="w-3.5 h-3.5 text-amber-400" />
+              )}
+              <span>KVKK IP Maske: {maskIpKvkk ? 'Açık' : 'Kapalı'}</span>
+            </button>
             {onForceLogoutAll && (
               <button
                 type="button"
@@ -1221,7 +1272,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-300">
-                        <span>IP: {u.location?.ip || 'Alınıyor...'}</span>
+                        <span>IP: {maskIpAddress(u.location?.ip, maskIpKvkk)}</span>
                         {u.location?.org && (
                           <span className="text-slate-400 truncate max-w-[180px]">
                             · {u.location.org}
@@ -1376,7 +1427,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
               {filterIp && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-cyan-950/90 border border-cyan-700 text-cyan-200 text-[11px] font-semibold font-mono">
                   <Globe className="w-3 h-3" />
-                  <span>IP: {filterIp}</span>
+                  <span>IP: {maskIpAddress(filterIp, maskIpKvkk)}</span>
                   <button
                     type="button"
                     onClick={() => setFilterIp(null)}
@@ -1640,7 +1691,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                               className="text-cyan-300 hover:text-cyan-200 font-semibold underline cursor-pointer"
                               title="Bu IP adresinin tüm kayıtlarını filtrele"
                             >
-                              {log.location?.ip || 'Bilinmiyor'}
+                              {maskIpAddress(log.location?.ip, maskIpKvkk)}
                             </button>
                           </div>
 
@@ -1683,7 +1734,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                           {log.type === 'share_opened' && log.shareOrigin && (
                             <div className="mt-1 pt-1 border-t border-amber-900/40 text-[10px] text-amber-300 space-y-0.5">
                               <div>
-                                Paylaşan: {log.shareOrigin.location} ({log.shareOrigin.ip})
+                                Paylaşan: {log.shareOrigin.location} ({maskIpAddress(log.shareOrigin.ip, maskIpKvkk)})
                               </div>
                               <div className="text-amber-200/80">
                                 {log.shareOrigin.device} ·{' '}
@@ -1788,7 +1839,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                                   onClick={() => applyIpFilter(ip)}
                                   className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 hover:border-cyan-500 text-[10px] cursor-pointer"
                                 >
-                                  {ip}
+                                  {maskIpAddress(ip, maskIpKvkk)}
                                 </button>
                               ))
                             ) : (
@@ -1949,7 +2000,7 @@ export const AccessLogsTab: React.FC<AccessLogsTabProps> = ({
                         <div className="flex items-center gap-1.5">
                           <Globe className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                           <span className="font-mono font-bold text-cyan-300 truncate">
-                            {item.ip}
+                            {maskIpAddress(item.ip, maskIpKvkk)}
                           </span>
                           {item.isOnline && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700 font-semibold">

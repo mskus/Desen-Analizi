@@ -10,7 +10,7 @@ interface PatternThumbnailProps {
 const MAX_THUMBNAIL_CACHE = 120;
 const thumbnailCache = new Map<string, string>();
 
-export const PatternThumbnail: React.FC<PatternThumbnailProps> = React.memo(({ pattern, className = '' }) => {
+export const PatternThumbnail: React.FC<PatternThumbnailProps> = React.memo(({ pattern, className = 'w-28 h-20' }) => {
   const thumbnailSrc = useMemo(() => {
     const rowsHash = pattern.rows
       ? pattern.rows.map((r) => `${r.GB1},${r.GB2},${r.GB3},${r.GB4},${r.GB5},${r.GB6}`).join('|')
@@ -45,7 +45,7 @@ export const PatternThumbnail: React.FC<PatternThumbnailProps> = React.memo(({ p
   if (!thumbnailSrc) {
     return (
       <div
-        className={`w-28 h-20 bg-slate-900 border border-slate-800 rounded-md flex items-center justify-center text-slate-500 text-xs shrink-0 ${className}`}
+        className={`bg-slate-900 border border-slate-800 rounded-md flex items-center justify-center text-slate-500 text-xs shrink-0 ${className}`}
       >
         <span>Önizleme</span>
       </div>
@@ -54,7 +54,7 @@ export const PatternThumbnail: React.FC<PatternThumbnailProps> = React.memo(({ p
 
   return (
     <div
-      className={`relative w-28 h-20 rounded-md overflow-hidden border border-slate-700/60 bg-[#070b14] shrink-0 shadow-inner group-hover:border-cyan-500/50 transition-colors ${className}`}
+      className={`relative rounded-md overflow-hidden border border-slate-700/60 bg-[#070b14] shrink-0 shadow-inner group-hover:border-cyan-500/50 transition-colors ${className}`}
     >
       <img
         src={thumbnailSrc}

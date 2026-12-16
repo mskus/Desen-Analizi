@@ -43,6 +43,7 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
   const [wastePct, setWastePct] = useState<number>(
     pattern.machine?.wastePctDefault ?? 4
   );
+  const [yarnPricePerKgTry, setYarnPricePerKgTry] = useState<number>(115);
   const [technicalNotes, setTechnicalNotes] = useState<string>(
     () => pattern.rackNote || pattern.description || ''
   );
@@ -294,7 +295,7 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
                     </span>
                   ) : readinessStatus === 'caution' ? (
                     <span className="px-2 py-0.5 rounded bg-amber-950/80 border border-amber-600 text-amber-200 font-bold">
-                      Koşullu Hazır / Uyarı
+                      Koşullu Hazır · Gerilim Uyarısı
                     </span>
                   ) : (
                     <span className="px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-700 text-emerald-300 font-bold">
@@ -540,6 +541,128 @@ export const AnalysisTab: React.FC<AnalysisTabProps> = ({
                 </tbody>
               </table>
             </div>
+            {/* Birim Maliyet & Gramaj (g/m²) Kartı */}
+            {(() => {
+              const safeMeters = Math.max(1, targetFabricMeters);
+              const safeWidthM = Math.max(0.1, fabricWidthCm / 100);
+              const areaM2 = safeMeters * safeWidthM;
+              const netGsm = (consumption.totalNetKg * 1000) / areaM2;
+              const grossGsm = (consumption.totalGrossKg * 1000) / areaM2;
+              const yarnCost1mTry = (consumption.totalGrossKg * yarnPricePerKgTry) / safeMeters;
+              const energyCost1mTry = consumption.estEnergyCostTry / safeMeters;
+              const totalCost1mTry = yarnCost1mTry + energyCost1mTry;
+              const totalCostM2Try = totalCost1mTry / safeWidthM;
+
+              return (
+                <div className="rounded-xl bg-[#151B26] border border-[#324056] p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#253042]">
+                    <div>
+                      <h3 className="text-xs font-bold text-[#F1F5F9]">
+                        Birim Maliyet (₺/m) &amp; Kumaş Gramajı (g/m²)
+                      </h3>
+                      <p className="text-[11px] text-[#A7B7CC]">
+                        İplik kg fiyatına göre 1 metre kumaş maliyeti ve alan bazlı gramaj analizi ({fabricWidthCm} cm en)
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[90, 115, 150, 220].map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setYarnPricePerKgTry(p)}
+                          className={`px-2 py-0.5 rounded font-mono text-[10px] border cursor-pointer ${
+                            yarnPricePerKgTry === p
+                              ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/60'
+                              : 'bg-[#1D2432] text-[#A7B7CC] border-[#324056]'
+                          }`}
+                        >
+                          {p} ₺/kg
+                        </button>
+                      ))}
+                      <div className="flex items-center gap-1.5 ml-1">
+                        <span className="text-[10px] text-[#7C90AA]">İplik Fiyatı:</span>
+                        <NumericInput
+                          value={yarnPricePerKgTry}
+                          min={1}
+                          max={50000}
+                          decimals={1}
+                          fallbackValue={115}
+                          onChange={setYarnPricePerKgTry}
+                          ariaLabel="İplik Kilogram Fiyatı (TL)"
+                          className="w-24 h-7 bg-[#10151F] border border-[#324056] focus:border-[#98C1D9] rounded-md px-2 font-mono font-bold text-xs text-[#E0FBFC] focus:outline-none text-right"
+                        />
+                        <span className="text-[10px] font-mono text-[#98C1D9]">₺/kg</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    <div className="p-2.5 rounded-lg bg-[#10151F] border border-[#253042]">
+                      <div className="text-[10px] text-[#7C90AA]">1 m İplik Maliyeti</div>
+                      <div className="text-base font-mono font-bold text-[#E0FBFC] tabular-nums mt-0.5">
+                        {yarnCost1mTry.toFixed(2)} ₺/m
+                      </div>
+                      <div className="text-[10px] font-mono text-[#7C90AA]">
+                        Fire %{wastePct} dahil
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-[#10151F] border border-emerald-800/70">
+                      <div className="text-[10px] text-[#98C1D9]">1 m Toplam (İplik + Elektrik)</div>
+                      <div className="text-base font-mono font-bold text-emerald-300 tabular-nums mt-0.5">
+                        {totalCost1mTry.toFixed(2)} ₺/m
+                      </div>
+                      <div className="text-[10px] font-mono text-[#7C90AA]">
+                        m² başına {totalCostM2Try.toFixed(2)} ₺/m²
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-[#10151F] border border-[#253042]">
+                      <div className="text-[10px] text-[#7C90AA]">Net Kumaş Gramajı</div>
+                      <div className="text-base font-mono font-bold text-[#F1F5F9] tabular-nums mt-0.5">
+                        {netGsm.toFixed(1)} g/m²
+                      </div>
+                      <div className="text-[10px] font-mono text-[#7C90AA]">
+                        {Math.round(areaM2).toLocaleString('tr-TR')} m² alan
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-[#10151F] border border-[#253042]">
+                      <div className="text-[10px] text-[#7C90AA]">Brüt Gramaj (Fire Dahil)</div>
+                      <div className="text-base font-mono font-bold text-amber-300 tabular-nums mt-0.5">
+                        {grossGsm.toFixed(1)} g/m²
+                      </div>
+                      <div className="text-[10px] font-mono text-[#7C90AA]">
+                        +{(grossGsm - netGsm).toFixed(1)} g/m² fire
+                      </div>
+                    </div>
+                  </div>
+
+                  {consumption.barRows.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] font-mono">
+                      <span className="text-[10px] font-sans text-[#7C90AA] mr-1">
+                        Tarak Bazlı 1m İplik Payı:
+                      </span>
+                      {consumption.barRows.map((row) => {
+                        const bar1mCost = (row.grossKg * yarnPricePerKgTry) / safeMeters;
+                        const barGsm = (row.netKg * 1000) / areaM2;
+                        return (
+                          <span
+                            key={row.gbId}
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#10151F] border border-[#253042] text-[#CBD5E1]"
+                          >
+                            <span
+                              className="w-2 h-2 rounded-xs shrink-0"
+                              style={{ backgroundColor: row.color }}
+                            />
+                            <span className="font-bold text-[#F1F5F9]">{row.gbId}:</span>
+                            <span className="text-emerald-300">{bar1mCost.toFixed(2)} ₺/m</span>
+                            <span className="text-[#7C90AA]">({barGsm.toFixed(0)} g/m²)</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </section>
         )}
 

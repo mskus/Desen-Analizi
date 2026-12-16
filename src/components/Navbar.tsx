@@ -3,7 +3,6 @@ import {
   ActiveTab,
   PatternData,
   PortalView,
-  SaveSyncStatus,
   UserProfile,
 } from '../types';
 import { NumericInput } from './common/NumericInput';
@@ -11,38 +10,25 @@ import {
   Download,
   Upload,
   ShieldAlert,
-  BookmarkPlus,
-  Cpu,
-  Sliders,
   Maximize2,
   Minimize2,
-  Library,
   BarChart3,
   Table2,
-  Edit3,
   LogOut,
   ShieldCheck,
   BookOpen,
   Home,
   CreditCard,
   Clock,
-  Save,
-  Loader2,
-  Check,
   Search,
   Settings,
-  FileText,
-  FileSpreadsheet,
   FolderOpen,
   UserCircle2,
   MoreHorizontal,
   X,
-  SlidersHorizontal,
-  Layers,
   PenTool,
   PlaySquare,
   Factory,
-  Crosshair,
 } from 'lucide-react';
 
 export interface CadNavTabDef {
@@ -54,15 +40,13 @@ export interface CadNavTabDef {
 }
 
 export const DESIGN_MODULE_TABS: CadNavTabDef[] = [
-  { id: 'library', label: 'Desen Kütüphanesi', shortLabel: 'Kütüphane', group: 'design', icon: BookOpen },
-  { id: 'editor', label: 'Desen Editörü', shortLabel: 'Editör', group: 'design', icon: PenTool },
   { id: 'simulation', label: 'Simülasyon', shortLabel: 'Simüle', group: 'design', icon: PlaySquare },
+  { id: 'editor', label: 'Desen Editörü', shortLabel: 'Editör', group: 'design', icon: PenTool },
+  { id: 'library', label: 'Desen Kütüphanesi', shortLabel: 'Desenler', group: 'design', icon: BookOpen },
 ];
 
 export const PRODUCTION_MODULE_TABS: CadNavTabDef[] = [
-  { id: 'machine', label: 'Makine Profili', shortLabel: 'Makine', group: 'production', icon: Factory },
-  { id: 'planner', label: 'Hedef Tel Planlayıcı', shortLabel: 'Planlayıcı', group: 'production', icon: Crosshair },
-  { id: 'combs', label: 'Tarak & İplikler', shortLabel: 'Tarak', group: 'production', icon: Layers },
+  { id: 'machine', label: 'Makine & Planlama', shortLabel: 'Makine', group: 'production', icon: Factory },
   { id: 'table', label: 'Desen Tablosu', shortLabel: 'Tablo', group: 'production', icon: Table2 },
   { id: 'analysis', label: 'Desen Analizi', shortLabel: 'Analiz', group: 'production', icon: BarChart3 },
 ];
@@ -72,7 +56,7 @@ export const CAD_MODULE_TABS: CadNavTabDef[] = [
   ...PRODUCTION_MODULE_TABS,
 ];
 
-type RailPopoverId = 'patterns' | 'save' | 'profile' | null;
+type RailPopoverId = 'patterns' | 'profile' | null;
 
 export interface CadLeftRailProps {
   activeTab: ActiveTab;
@@ -82,14 +66,6 @@ export interface CadLeftRailProps {
   onSelectPattern: (pattern: PatternData) => void;
   fabricWidthCm: number;
   onChangeFabricWidth: (widthCm: number) => void;
-  isSyncing?: boolean;
-  saveStatus?: SaveSyncStatus;
-  hasUnsavedChanges?: boolean;
-  onSaveWorkspace?: () => void;
-  onOpenSaveToLibrary?: () => void;
-  onOpenSaveAsNew?: () => void;
-  onDownloadPatternPdf?: () => void;
-  onDownloadDetailedPdf?: () => void;
   onToggleFullscreen?: () => void;
   isFullscreen?: boolean;
   onOpenExport: () => void;
@@ -107,9 +83,9 @@ export interface CadLeftRailProps {
 }
 
 /**
- * Compact Persistent Far-Left CAD Activity & Command Rail (Desktop) + Mobile Bottom Dock
- * Top desktop header has been completely removed so 100% of vertical screen height belongs to CAD work.
- * Rails: Marka · Kaydet · Desen Seç · Tasarım (Kütüphane, Editör, Simüle) · Üretim (Makine, Planlayıcı, Tarak, Tablo, Analiz) · Sistem (Ayarlar, Yönetim)
+ * Compact 64px Left CAD Activity Rail (Desktop) + Mobile Bottom Dock.
+ * Grouped into Design (Simüle, Editör, Desenler), Production (Makine, Tablo, Analiz), and System (Ayarlar, Yönetim).
+ * Save, Export, and Sub-view Tabs live in CadTopBar.
  */
 export const CadLeftRail: React.FC<CadLeftRailProps> = ({
   activeTab,
@@ -119,13 +95,6 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
   onSelectPattern,
   fabricWidthCm,
   onChangeFabricWidth,
-  isSyncing = false,
-  saveStatus = 'idle',
-  hasUnsavedChanges = false,
-  onSaveWorkspace,
-  onOpenSaveAsNew,
-  onDownloadPatternPdf,
-  onDownloadDetailedPdf,
   onToggleFullscreen,
   isFullscreen = false,
   onOpenExport,
@@ -138,15 +107,12 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
   userProfile,
   onOpenPortal,
   onLogout,
-  brandName = 'WARPKNITT',
-  logoUrl,
 }) => {
   const [openPopover, setOpenPopover] = useState<RailPopoverId>(null);
   const [patternSearch, setPatternSearch] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const railRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
-  const isSaving = saveStatus === 'saving' || isSyncing;
 
   useEffect(() => {
     if (!openPopover) return;
@@ -184,78 +150,8 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
     );
   });
 
-  const saveMenuContent = (onClose: () => void) => (
-    <div className="py-1 text-xs">
-      <div className="px-3 py-1.5 border-b border-[#253042] flex items-center justify-between gap-2">
-        <span className="font-bold text-[#E0FBFC]">Kayıt &amp; Rapor</span>
-        <span className="text-[10px] font-mono text-[#7C90AA] truncate max-w-[130px]">
-          {hasUnsavedChanges ? 'Kaydedilmemiş' : saveStatus === 'saved' ? 'Güncel' : 'Hazır'}
-        </span>
-      </div>
-
-      {onSaveWorkspace && (
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            onSaveWorkspace();
-          }}
-          disabled={isSaving}
-          className="w-full px-3 py-2 text-left text-[#F1F5F9] hover:bg-[#293241] flex items-center justify-between gap-2 cursor-pointer disabled:opacity-50"
-        >
-          <span className="flex items-center gap-2 font-semibold">
-            <Save className="w-3.5 h-3.5 text-[#EE6C4D]" />
-            <span>Hızlı Kaydet</span>
-          </span>
-          <kbd className="text-[10px] font-mono text-[#7C90AA]">Ctrl+S</kbd>
-        </button>
-      )}
-
-      {onOpenSaveAsNew && (
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            onOpenSaveAsNew();
-          }}
-          className="w-full px-3 py-2 text-left text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
-        >
-          <BookmarkPlus className="w-3.5 h-3.5 text-[#98C1D9]" />
-          <span>Farklı Kaydet</span>
-        </button>
-      )}
-
-      <div className="my-1 border-t border-[#253042]" />
-
-      {onDownloadPatternPdf && (
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            onDownloadPatternPdf();
-          }}
-          className="w-full px-3 py-2 text-left text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
-        >
-          <FileText className="w-3.5 h-3.5 text-[#98C1D9]" />
-          <span>PDF Kaydet</span>
-        </button>
-      )}
-
-      {onDownloadDetailedPdf && (
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            onDownloadDetailedPdf();
-          }}
-          className="w-full px-3 py-2 text-left text-[#E0FBFC] hover:bg-[#293241] flex items-center gap-2 cursor-pointer font-medium"
-        >
-          <FileSpreadsheet className="w-3.5 h-3.5 text-[#EE6C4D]" />
-          <span>Detaylı PDF Kaydet</span>
-        </button>
-      )}
-    </div>
-  );
+  const isMachineGroupActive =
+    activeTab === 'machine' || activeTab === 'planner' || activeTab === 'combs';
 
   const profileMenuContent = (onClose: () => void) => (
     <div className="py-1.5 text-xs">
@@ -267,7 +163,7 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
           {userProfile?.email || 'Oturum açık'}
         </div>
         {isDemoMode && demoRemainingLabel && (
-          <div className="inline-flex items-center gap-1 text-[11px] font-mono text-[#F5A894] pt-0.5">
+          <div className="inline-flex items-center gap-1 text-[11px] font-mono text-amber-300 pt-0.5">
             <Clock className="w-3 h-3" />
             <span>Demo: {demoRemainingLabel}</span>
           </div>
@@ -338,7 +234,7 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
         }}
         className="w-full px-3 py-1.5 text-left text-[#F1F5F9] hover:bg-[#293241] flex items-center gap-2 cursor-pointer"
       >
-        <ShieldAlert className="w-3.5 h-3.5 text-[#EE6C4D]" />
+        <ShieldAlert className="w-3.5 h-3.5 text-[#98C1D9]" />
         <span>Emniyet Sınırları</span>
       </button>
 
@@ -405,71 +301,28 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
       <aside
         ref={railRef}
         aria-label="CAD Sol Çubuk"
-        className="hidden sm:flex flex-col justify-between items-center w-[62px] shrink-0 bg-[#19202D] border-r border-[#324056] sticky top-0 h-screen py-1.5 px-1 select-none z-40"
+        className="hidden sm:flex flex-col justify-between items-center w-[64px] shrink-0 bg-[#19202D] border-r border-[#324056] sticky top-12 h-[calc(100vh-48px)] py-1.5 px-1 select-none z-30"
       >
-        {/* TOP: Brand mark + Save + Pattern + CAD Modules */}
+        {/* TOP: Desen Seç + 3 Logical Module Groups */}
         <div className="flex flex-col items-center gap-0.5 w-full min-h-0 overflow-y-auto no-scrollbar">
-          <button
-            type="button"
-            onClick={() => setActiveTab('simulation')}
-            title={`${brandName} Stüdyo`}
-            className="w-full h-8 mb-1 rounded-md bg-[#3D5A80]/70 hover:bg-[#3D5A80] border border-[#98C1D9]/30 flex items-center justify-center text-[#E0FBFC] font-mono text-[11px] font-bold cursor-pointer transition-colors shrink-0 overflow-hidden"
-          >
-            {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt={brandName}
-                className="w-5 h-5 object-contain rounded-xs"
-              />
-            ) : (
-              <span>{brandName.trim().slice(0, 2).toUpperCase() || 'WK'}</span>
-            )}
-          </button>
-
-          {/* Kaydet (Markanın hemen altında) */}
-          <button
-            type="button"
-            onClick={() => togglePopover('save')}
-            title="Kaydet · Farklı Kaydet · PDF Kaydet · Detaylı PDF Kaydet"
-            aria-expanded={openPopover === 'save'}
-            className={`relative w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
-              openPopover === 'save'
-                ? 'bg-[#EE6C4D] text-white'
-                : hasUnsavedChanges
-                ? 'bg-[#EE6C4D]/20 text-[#F5A894] hover:bg-[#EE6C4D]/35 border border-[#EE6C4D]/45'
-                : 'text-[#E0FBFC] hover:bg-[#242E40]'
-            }`}
-          >
-            {isSaving ? (
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-            ) : (
-              <Save className="w-4 h-4 text-[#EE6C4D] shrink-0" />
-            )}
-            {hasUnsavedChanges && !isSaving && (
-              <span
-                className="absolute top-1 right-1.5 w-1.5 h-1.5 rounded-full bg-[#EE6C4D]"
-                aria-hidden="true"
-              />
-            )}
-          </button>
-
           {/* Desen Seç */}
           <button
             type="button"
             onClick={() => togglePopover('patterns')}
             title={`Aktif Desen: ${currentPattern.title} (Değiştirmek için tıklayın)`}
             aria-expanded={openPopover === 'patterns'}
-            className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
+            className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer shrink-0 ${
               openPopover === 'patterns'
                 ? 'bg-[#3D5A80] text-[#E0FBFC]'
                 : 'text-[#A7B7CC] hover:text-white hover:bg-[#242E40]'
             }`}
           >
             <FolderOpen className="w-4 h-4 text-[#98C1D9] shrink-0" />
+            <span className="leading-none">Desen</span>
           </button>
 
-          {/* Grup 1: Tasarım */}
-          <div className="w-8 h-px bg-[#324056] my-1 shrink-0" title="Tasarım" />
+          {/* Grup 1: Tasarım (Simüle · Editör · Desenler) */}
+          <div className="w-9 h-px bg-[#324056] my-1 shrink-0" title="Tasarım" />
 
           {DESIGN_MODULE_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -481,23 +334,25 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
                 onClick={() => setActiveTab(tab.id)}
                 title={`Tasarım · ${tab.label}`}
                 aria-current={active ? 'page' : undefined}
-                className={`w-full py-2 px-0.5 rounded-md flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer shrink-0 ${
                   active
                     ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
                     : 'text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#242E40] border border-transparent'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
+                <span className="leading-none">{tab.shortLabel}</span>
               </button>
             );
           })}
 
-          {/* Grup 2: Üretim */}
-          <div className="w-8 h-px bg-[#324056] my-1 shrink-0" title="Üretim" />
+          {/* Grup 2: Üretim (Makine [Profil/Hedef Tel/Tarak] · Tablo · Analiz) */}
+          <div className="w-9 h-px bg-[#324056] my-1 shrink-0" title="Üretim" />
 
           {PRODUCTION_MODULE_TABS.map((tab) => {
             const Icon = tab.icon;
-            const active = activeTab === tab.id;
+            const active =
+              tab.id === 'machine' ? isMachineGroupActive : activeTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -505,32 +360,34 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
                 onClick={() => setActiveTab(tab.id)}
                 title={`Üretim · ${tab.label}`}
                 aria-current={active ? 'page' : undefined}
-                className={`w-full py-2 px-0.5 rounded-md flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer shrink-0 ${
                   active
                     ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
                     : 'text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#242E40] border border-transparent'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
+                <span className="leading-none">{tab.shortLabel}</span>
               </button>
             );
           })}
 
-          {/* Grup 3: Sistem */}
-          <div className="w-8 h-px bg-[#324056] my-1 shrink-0" title="Sistem" />
+          {/* Grup 3: Sistem (Ayarlar · Yönetim) */}
+          <div className="w-9 h-px bg-[#324056] my-1 shrink-0" title="Sistem" />
 
           <button
             type="button"
             onClick={() => setActiveTab('settings')}
             title="Ayarlar, Renk Paletleri & Hesap"
             aria-current={activeTab === 'settings' ? 'page' : undefined}
-            className={`w-full py-2 px-0.5 rounded-md flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+            className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer shrink-0 ${
               activeTab === 'settings'
                 ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
                 : 'text-[#A7B7CC] hover:text-[#F1F5F9] hover:bg-[#242E40] border border-transparent'
             }`}
           >
             <Settings className="w-4 h-4 shrink-0" />
+            <span className="leading-none">Ayarlar</span>
           </button>
 
           {isAdmin && (
@@ -539,26 +396,26 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
               onClick={() => setActiveTab('admin')}
               title="Yönetici Konsolu"
               aria-current={activeTab === 'admin' ? 'page' : undefined}
-              className={`w-full py-2 px-0.5 rounded-md flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+              className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer shrink-0 ${
                 activeTab === 'admin'
                   ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/45'
                   : 'text-[#98C1D9] hover:text-white hover:bg-[#242E40] border border-transparent'
               }`}
             >
               <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span className="leading-none">Yönetim</span>
             </button>
           )}
         </div>
 
-        {/* BOTTOM: Genişlet · Profil */}
+        {/* BOTTOM: Tam Ekran · Profil */}
         <div className="flex flex-col items-center gap-0.5 w-full pt-1.5 border-t border-[#253042] shrink-0">
-          {/* Genişlet (Tam Ekran) */}
           {onToggleFullscreen && (
             <button
               type="button"
               onClick={onToggleFullscreen}
               title={isFullscreen ? 'Tam Ekrandan Çık' : 'Ekranı Genişlet (Tam Ekran)'}
-              className={`w-full py-2 px-0.5 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+              className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
                 isFullscreen
                   ? 'bg-[#3D5A80] text-[#E0FBFC]'
                   : 'text-[#A7B7CC] hover:text-white hover:bg-[#242E40]'
@@ -569,22 +426,23 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
               ) : (
                 <Maximize2 className="w-4 h-4 shrink-0" />
               )}
+              <span className="leading-none">{isFullscreen ? 'Çık' : 'Genişlet'}</span>
             </button>
           )}
 
-          {/* Profil */}
           <button
             type="button"
             onClick={() => togglePopover('profile')}
             title={userProfile?.email || 'Hesap & Araçlar'}
             aria-expanded={openPopover === 'profile'}
-            className={`w-full py-2 px-0.5 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+            className={`w-full py-1.5 px-0.5 rounded-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
               openPopover === 'profile'
                 ? 'bg-[#3D5A80] text-[#E0FBFC]'
                 : 'text-[#A7B7CC] hover:text-white hover:bg-[#242E40]'
             }`}
           >
             <UserCircle2 className="w-4 h-4 text-[#98C1D9] shrink-0" />
+            <span className="leading-none">Profil</span>
           </button>
         </div>
 
@@ -592,10 +450,10 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
         {openPopover && (
           <div
             ref={popoverRef}
-            className="fixed left-[66px] z-50 w-72 max-h-[75vh] flex flex-col bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl overflow-hidden wk-animate-fade"
+            className="fixed left-[68px] z-50 w-72 max-h-[75vh] flex flex-col bg-[#1D2432] border border-[#3D5A80]/70 rounded-xl shadow-2xl overflow-hidden wk-animate-fade"
             style={{
-              bottom: openPopover === 'profile' ? '8px' : openPopover === 'save' ? 'auto' : 'auto',
-              top: openPopover === 'save' ? '46px' : openPopover === 'patterns' ? '86px' : 'auto',
+              bottom: openPopover === 'profile' ? '8px' : 'auto',
+              top: openPopover === 'patterns' ? '56px' : 'auto',
             }}
           >
             {openPopover === 'patterns' && (
@@ -658,12 +516,10 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
               </>
             )}
 
-            {openPopover === 'save' && saveMenuContent(() => setOpenPopover(null))}
             {openPopover === 'profile' && profileMenuContent(() => setOpenPopover(null))}
           </div>
         )}
       </aside>
-
 
       {/* MOBILE BOTTOM CAD MODULE BAR (< sm) — single scrollable row */}
       <nav
@@ -673,7 +529,8 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
         <div className="flex items-center overflow-x-auto no-scrollbar gap-1 px-1.5 py-1">
           {CAD_MODULE_TABS.map((tab) => {
             const Icon = tab.icon;
-            const active = activeTab === tab.id;
+            const active =
+              tab.id === 'machine' ? isMachineGroupActive : activeTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -691,7 +548,7 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            aria-label="Desen, Kaydet ve Profil"
+            aria-label="Desen ve Hesap Menüsü"
             className="shrink-0 min-w-[54px] min-h-[44px] px-2 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#E0FBFC] bg-[#293241] border border-[#324056] cursor-pointer"
           >
             <MoreHorizontal className="w-4 h-4 shrink-0" />
@@ -711,7 +568,7 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
             className="w-full max-h-[82vh] overflow-y-auto bg-[#1D2432] border-t border-[#3D5A80]/70 rounded-t-2xl p-3 space-y-3 wk-animate-sheet pb-safe"
           >
             <div className="flex items-center justify-between pb-2 border-b border-[#253042]">
-              <span className="text-xs font-bold text-[#E0FBFC]">Desen, Kayıt &amp; Hesap</span>
+              <span className="text-xs font-bold text-[#E0FBFC]">Desen &amp; Hesap</span>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
@@ -740,10 +597,6 @@ export const CadLeftRail: React.FC<CadLeftRailProps> = ({
                   </option>
                 ))}
               </select>
-            </div>
-
-            <div className="rounded-lg bg-[#151B26] border border-[#253042] overflow-hidden">
-              {saveMenuContent(() => setMobileMenuOpen(false))}
             </div>
 
             <div className="grid grid-cols-2 gap-2">

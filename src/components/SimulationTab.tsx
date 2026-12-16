@@ -45,6 +45,9 @@ import {
   ChevronDown,
   ChevronUp,
   PanelLeftOpen,
+  Maximize2,
+  X,
+  Menu,
 } from 'lucide-react';
 import { MobileBottomSheet } from './ui/StudioPrimitives';
 import {
@@ -77,6 +80,13 @@ interface SimulationTabProps {
   onChangeSimPrefs?: (partial: Partial<SimulationWorkspacePrefs>) => void;
   embeddedInShell?: boolean;
   leftSidebarTop?: React.ReactNode;
+  leftSidebarAdvancedTop?: React.ReactNode;
+  canvasBottomOverlay?: React.ReactNode;
+  activeModeLabel?: string;
+  customZoomLabel?: string;
+  onCustomZoomIn?: () => void;
+  onCustomZoomOut?: () => void;
+  onCustomFitView?: () => void;
   customViewport?: React.ReactNode;
   customViewportLabel?: string;
   customViewportSuffix?: string;
@@ -103,6 +113,13 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   onChangeSimPrefs,
   embeddedInShell = false,
   leftSidebarTop,
+  leftSidebarAdvancedTop,
+  canvasBottomOverlay,
+  activeModeLabel,
+  customZoomLabel,
+  onCustomZoomIn,
+  onCustomZoomOut,
+  onCustomFitView,
   customViewport,
   customViewportLabel,
   customViewportSuffix,
@@ -116,22 +133,47 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [internalSidebarCollapsed, setInternalSidebarCollapsed] = useState(false);
   const sidebarCollapsed = externalSidebarCollapsed ?? internalSidebarCollapsed;
-  const toggleSidebarCollapsed = () => {
+  const toggleSidebarCollapsed = useCallback(() => {
     if (onToggleSidebarCollapsed) onToggleSidebarCollapsed();
     else setInternalSidebarCollapsed((v) => !v);
-  };
+  }, [onToggleSidebarCollapsed]);
   const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
   const [isTaarExpanded, setIsTaarExpanded] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
-  const [internalShowAdvancedTools, setInternalShowAdvancedTools] = useState<boolean>(
-    simPrefs?.showAdvancedTools ?? false
-  );
+  const [internalShowAdvancedTools, setInternalShowAdvancedTools] = useState<boolean>(false);
   const showAdvancedTools = simPrefs?.showAdvancedTools ?? internalShowAdvancedTools;
   const setShowAdvancedTools = (updater: boolean | ((prev: boolean) => boolean)) => {
     const next = typeof updater === 'function' ? updater(showAdvancedTools) : updater;
     setInternalShowAdvancedTools(next);
     onChangeSimPrefs?.({ showAdvancedTools: next });
   };
+
+  // Keyboard shortcuts: [ toggles sidebar, T toggles Taar drawer, Escape closes Taar drawer
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditingText =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (e.key === 'Escape' && isTaarExpanded) {
+        setIsTaarExpanded(false);
+        return;
+      }
+      if (isEditingText || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === '[') {
+        e.preventDefault();
+        toggleSidebarCollapsed();
+      } else if (e.key === 't' || e.key === 'T') {
+        e.preventDefault();
+        setIsTaarExpanded((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isTaarExpanded, toggleSidebarCollapsed]);
 
   // Manual Quick Threading Pattern Inputs (synced with shared in-memory simPrefs)
   const [manualInCount, setManualInCountState] = useState<number>(simPrefs?.manualInCount ?? 3);
@@ -872,18 +914,21 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   ) => {
     const safeZoom = Math.max(0.2, zoom);
     const effectivePxPerNeedle = needlePitch * safeZoom;
-    const needleLabelStep =
-      effectivePxPerNeedle >= 34
+    let needleLabelStep =
+      effectivePxPerNeedle >= 38
         ? 1
-        : effectivePxPerNeedle >= 18
+        : effectivePxPerNeedle >= 20
         ? 2
-        : effectivePxPerNeedle >= 7.5
+        : effectivePxPerNeedle >= 10
         ? 5
-        : effectivePxPerNeedle >= 3.8
+        : effectivePxPerNeedle >= 5
         ? 10
         : 20;
+    if (needleCols >= 100 && effectivePxPerNeedle < 24 && needleLabelStep < 5) {
+      needleLabelStep = 5;
+    }
 
-    const labelFontPx = Math.round(Math.min(16, Math.max(10, 10 / Math.max(0.55, safeZoom))));
+    const labelFontPx = Math.round(Math.min(14, Math.max(9.5, 10 / Math.max(0.6, safeZoom))));
     const maxDotR = Math.max(1.3, needlePitch * 0.42);
     ctx.font = `bold ${labelFontPx}px "JetBrains Mono", monospace`;
     ctx.textAlign = 'center';
@@ -1478,7 +1523,8 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
     // Balanced Course Indicators on Left and Right
     ctx.font = 'bold 10px "JetBrains Mono", monospace';
     ctx.fillStyle = isLight ? '#475569' : '#94a3b8';
-    const labelStep = totalCourses <= 16 ? 1 : 2;
+    const safeZoom = Math.max(0.2, zoom);
+    const labelStep = totalCourses <= 16 ? 1 : coursePitch * safeZoom < 14 ? 5 : 2;
     for (let c = 0; c < totalCourses; c += labelStep) {
       const cy = startY + c * coursePitch + coursePitch / 2;
       ctx.textAlign = 'right';
@@ -1510,7 +1556,9 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
     ctx.font = 'bold 10px "JetBrains Mono", monospace';
     ctx.fillStyle = isLight ? '#475569' : '#94a3b8';
-    for (let c = 0; c < totalCourses; c += 2) {
+    const safeZoom = Math.max(0.2, zoom);
+    const labelStep = totalCourses <= 16 ? 1 : coursePitch * safeZoom < 14 ? 5 : 2;
+    for (let c = 0; c < totalCourses; c += labelStep) {
       const cy = startY + c * coursePitch + coursePitch / 2;
       ctx.textAlign = 'right';
       ctx.fillText(`K${c + 1}`, padX - 10, cy + 3);
@@ -2476,131 +2524,15 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
   const sidebarControlsContent = (
     <div className="divide-y divide-[#253042]">
-      {/* Top CAD Sections from SimulationModeShell: Görünüm Modu + FPS, Desen Ölçeği, Taraklar */}
+      {/* Default-Open Sections: Simülasyon + FPS, Taraklar, Desen Ölçeği & İplik */}
       {leftSidebarTop}
 
-      {/* 4. İğne & Dizim Araçları */}
+      {/* Unified Collapsible Gelişmiş Ayarlar Accordion (collapsed by default) */}
       <div className="p-2.5 space-y-2 text-xs">
-        <div className="flex items-center justify-between gap-1">
-          <span className="text-[11px] font-semibold text-[#A7B7CC]">
-            İğne &amp; Dizim
-          </span>
-          <span className="font-mono text-[11px] font-semibold tabular-nums">
-            <span style={{ color: currentGb?.color || '#98C1D9' }}>{editingGbId}</span>
-            <span className="text-[#4F617B] mx-1">·</span>
-            <span className="text-emerald-400">{filledNeedlesCount}D</span>
-            <span className="text-[#4F617B] mx-0.5">/</span>
-            <span className="text-rose-400">{needleCols - filledNeedlesCount}B</span>
-          </span>
-        </div>
-
-        {/* İğne Sayısı Stepper */}
-        <div className="flex items-center justify-between gap-2 bg-[#151B26] px-2.5 py-1.5 rounded-lg border border-[#324056]">
-          <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#A7B7CC]">
-            <Hash className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
-            <span>İğne Sayısı</span>
-          </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                const next = Math.max(4, needleCols - 1);
-                setNeedleInputText(String(next));
-                if (onChangeSafety) {
-                  onChangeSafety({
-                    ...pattern.safety,
-                    maxAllowedNeedleNumber: next - 1,
-                  });
-                }
-              }}
-              className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center bg-[#293241] border border-[#324056] hover:bg-[#323E52] rounded text-[#E0FBFC] cursor-pointer transition-colors"
-              title="İğne Eksilt (-1)"
-            >
-              <Minus className="w-3 h-3" />
-            </button>
-            <input
-              type="text"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              value={needleInputText}
-              onChange={(e) => {
-                const valStr = e.target.value;
-                setNeedleInputText(valStr);
-                const parsed = parseInt(valStr, 10);
-                if (!isNaN(parsed) && parsed >= 4 && parsed <= 300 && onChangeSafety) {
-                  onChangeSafety({
-                    ...pattern.safety,
-                    maxAllowedNeedleNumber: parsed - 1,
-                  });
-                }
-              }}
-              onBlur={() => {
-                const parsed = parseInt(needleInputText, 10);
-                const clamped = isNaN(parsed) ? 18 : Math.max(4, Math.min(300, parsed));
-                setNeedleInputText(String(clamped));
-                if (onChangeSafety && clamped !== needleCols) {
-                  onChangeSafety({
-                    ...pattern.safety,
-                    maxAllowedNeedleNumber: clamped - 1,
-                  });
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  (e.target as HTMLInputElement).blur();
-                }
-              }}
-              className="w-11 bg-[#10151F] border border-[#324056] rounded px-1 py-0.5 text-center font-mono font-bold text-[#E0FBFC] text-xs focus:outline-none focus:border-[#98C1D9] tabular-nums"
-              title="İğne Sayısı (4 - 300)"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                const next = Math.min(300, needleCols + 1);
-                setNeedleInputText(String(next));
-                if (onChangeSafety) {
-                  onChangeSafety({
-                    ...pattern.safety,
-                    maxAllowedNeedleNumber: next - 1,
-                  });
-                }
-              }}
-              className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center bg-[#293241] border border-[#324056] hover:bg-[#323E52] rounded text-[#E0FBFC] cursor-pointer transition-colors"
-              title="İğne Artır (+1)"
-            >
-              <Plus className="w-3 h-3" />
-            </button>
-          </div>
-        </div>
-
-        {/* Şablon Seç */}
-        <div className="flex items-center gap-1.5 bg-[#151B26] px-2.5 py-1.5 rounded-lg border border-[#324056]">
-          <LayoutTemplate className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
-          <select
-            value=""
-            onChange={(e) => {
-              if (e.target.value) {
-                handleApplyPreset(e.target.value as any);
-              }
-            }}
-            className="flex-1 min-w-0 bg-[#10151F] border border-[#324056] text-[#F1F5F9] text-xs rounded px-2 py-1 font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer"
-          >
-            <option value="" disabled>
-              Şablon Seç ▾
-            </option>
-            <option value="full">Tam Dolu</option>
-            <option value="5-5">5/5 (5-5)</option>
-            <option value="1-2">1/2</option>
-            <option value="1-3">1/3</option>
-            <option value="invert">Ters Çevir</option>
-            <option value="clear">Tümü Boş</option>
-          </select>
-        </div>
-
-        {/* Detaylı Ayarlar Collapsible Toggle */}
         <button
           type="button"
           onClick={() => setShowAdvancedTools((prev) => !prev)}
+          aria-expanded={showAdvancedTools}
           className={`w-full px-2.5 py-2 rounded-lg border text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
             showAdvancedTools
               ? 'bg-[#3D5A80]/30 border-[#98C1D9]/60 text-[#E0FBFC]'
@@ -2609,7 +2541,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         >
           <span className="flex items-center gap-1.5">
             <SlidersHorizontal className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
-            <span>Detaylı Ayarlar</span>
+            <span>Gelişmiş Ayarlar</span>
           </span>
           {showAdvancedTools ? (
             <ChevronUp className="w-3.5 h-3.5 text-[#98C1D9]" />
@@ -2618,386 +2550,505 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
           )}
         </button>
 
-        {/* Collapsible Advanced Controls inside Left Sidebar */}
         {showAdvancedTools && (
-          <div className="pt-2 space-y-2.5 border-t border-[#253042]">
-            {/* Practical Fast Fill (Hızlı Pratik Dizim) */}
-            <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] space-y-2">
-              <div className="flex items-center justify-between text-[11px] font-medium text-[#A7B7CC]">
-                <span className="flex items-center gap-1">
-                  <Wand2 className="w-3 h-3 text-[#98C1D9]" />
-                  <span>Pratik Dizim (Dolu/Boş)</span>
+          <div className="pt-2 space-y-3 border-t border-[#253042]">
+            {/* Mode-Specific Viewport Controls (Vektör 2D / 3D Kumaş / 3D Tarak) */}
+            {leftSidebarAdvancedTop}
+
+            {/* İğne & Dizim Araçları */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold text-[#A7B7CC]">
+                  İğne &amp; Dizim
                 </span>
-                <div className="flex items-center gap-0.5 bg-[#10151F] p-0.5 rounded border border-[#324056]">
+                <span className="font-mono text-[11px] font-semibold tabular-nums">
+                  <span style={{ color: currentGb?.color || '#98C1D9' }}>{editingGbId}</span>
+                  <span className="text-[#4F617B] mx-1">·</span>
+                  <span className="text-emerald-400">{filledNeedlesCount}D</span>
+                  <span className="text-[#4F617B] mx-0.5">/</span>
+                  <span className="text-rose-400">{needleCols - filledNeedlesCount}B</span>
+                </span>
+              </div>
+
+              {/* İğne Sayısı Stepper */}
+              <div className="flex items-center justify-between gap-2 bg-[#151B26] px-2.5 py-1.5 rounded-lg border border-[#324056]">
+                <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#A7B7CC]">
+                  <Hash className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+                  <span>İğne Sayısı</span>
+                </span>
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setManualStartMode('filled')}
-                    className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer ${
-                      manualStartMode === 'filled' ? 'bg-emerald-600' : 'opacity-60 hover:opacity-100'
-                    }`}
-                    title="Dolu İğne ile Başla"
+                    onClick={() => {
+                      const next = Math.max(4, needleCols - 1);
+                      setNeedleInputText(String(next));
+                      if (onChangeSafety) {
+                        onChangeSafety({
+                          ...pattern.safety,
+                          maxAllowedNeedleNumber: next - 1,
+                        });
+                      }
+                    }}
+                    className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center bg-[#293241] border border-[#324056] hover:bg-[#323E52] rounded text-[#E0FBFC] cursor-pointer transition-colors"
+                    title="İğne Eksilt (-1)"
                   >
-                    <div className="w-1.5 h-1.5 rounded-full bg-emerald-200" />
+                    <Minus className="w-3 h-3" />
                   </button>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={needleInputText}
+                    onChange={(e) => {
+                      const valStr = e.target.value;
+                      setNeedleInputText(valStr);
+                      const parsed = parseInt(valStr, 10);
+                      if (!isNaN(parsed) && parsed >= 4 && parsed <= 300 && onChangeSafety) {
+                        onChangeSafety({
+                          ...pattern.safety,
+                          maxAllowedNeedleNumber: parsed - 1,
+                        });
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = parseInt(needleInputText, 10);
+                      const clamped = isNaN(parsed) ? 18 : Math.max(4, Math.min(300, parsed));
+                      setNeedleInputText(String(clamped));
+                      if (onChangeSafety && clamped !== needleCols) {
+                        onChangeSafety({
+                          ...pattern.safety,
+                          maxAllowedNeedleNumber: clamped - 1,
+                        });
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        (e.target as HTMLInputElement).blur();
+                      }
+                    }}
+                    className="w-11 bg-[#10151F] border border-[#324056] rounded px-1 py-0.5 text-center font-mono font-bold text-[#E0FBFC] text-xs focus:outline-none focus:border-[#98C1D9] tabular-nums"
+                    title="İğne Sayısı (4 - 300)"
+                  />
                   <button
                     type="button"
-                    onClick={() => setManualStartMode('empty')}
-                    className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer ${
-                      manualStartMode === 'empty' ? 'bg-rose-600' : 'opacity-60 hover:opacity-100'
-                    }`}
-                    title="Boş İğne ile Başla"
+                    onClick={() => {
+                      const next = Math.min(300, needleCols + 1);
+                      setNeedleInputText(String(next));
+                      if (onChangeSafety) {
+                        onChangeSafety({
+                          ...pattern.safety,
+                          maxAllowedNeedleNumber: next - 1,
+                        });
+                      }
+                    }}
+                    className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center bg-[#293241] border border-[#324056] hover:bg-[#323E52] rounded text-[#E0FBFC] cursor-pointer transition-colors"
+                    title="İğne Artır (+1)"
                   >
-                    <div className="w-1.5 h-1.5 rounded-full bg-rose-200" />
+                    <Plus className="w-3 h-3" />
                   </button>
                 </div>
               </div>
-              <div className="flex items-center gap-1">
-                <NumericInput
-                  value={manualInCount}
-                  onChange={(v) => setManualInCount(Math.max(0, Math.min(300, Math.round(v))))}
-                  min={0}
-                  max={300}
-                  integer={true}
-                  fallbackValue={0}
-                  className="w-12 bg-[#10151F] border border-emerald-700/70 rounded px-1 py-1 text-center font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-400 tabular-nums text-xs"
-                  title="Dolu İğne Sayısı"
-                />
-                <span className="text-[#7C90AA] font-bold">/</span>
-                <NumericInput
-                  value={manualOutCount}
-                  onChange={(v) => setManualOutCount(Math.max(0, Math.min(300, Math.round(v))))}
-                  min={0}
-                  max={300}
-                  integer={true}
-                  fallbackValue={0}
-                  className="w-12 bg-[#10151F] border border-rose-700/70 rounded px-1 py-1 text-center font-mono font-bold text-rose-400 focus:outline-none focus:border-rose-400 tabular-nums text-xs"
-                  title="Boş İğne Sayısı"
+
+              {/* Şablon Seç */}
+              <div className="flex items-center gap-1.5 bg-[#151B26] px-2.5 py-1.5 rounded-lg border border-[#324056]">
+                <LayoutTemplate className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      handleApplyPreset(e.target.value as any);
+                    }
+                  }}
+                  className="flex-1 min-w-0 bg-[#10151F] border border-[#324056] text-[#F1F5F9] text-xs rounded px-2 py-1 font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer"
+                >
+                  <option value="" disabled>
+                    Şablon Seç ▾
+                  </option>
+                  <option value="full">Tam Dolu</option>
+                  <option value="5-5">5/5 (5-5)</option>
+                  <option value="1-2">1/2</option>
+                  <option value="1-3">1/3</option>
+                  <option value="invert">Ters Çevir</option>
+                  <option value="clear">Tümü Boş</option>
+                </select>
+              </div>
+
+              {/* Practical Fast Fill (Hızlı Pratik Dizim) */}
+              <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-medium text-[#A7B7CC]">
+                  <span className="flex items-center gap-1">
+                    <Wand2 className="w-3 h-3 text-[#98C1D9]" />
+                    <span>Pratik Dizim (Dolu/Boş)</span>
+                  </span>
+                  <div className="flex items-center gap-0.5 bg-[#10151F] p-0.5 rounded border border-[#324056]">
+                    <button
+                      type="button"
+                      onClick={() => setManualStartMode('filled')}
+                      className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer ${
+                        manualStartMode === 'filled' ? 'bg-emerald-600' : 'opacity-60 hover:opacity-100'
+                      }`}
+                      title="Dolu İğne ile Başla"
+                    >
+                      <div className="w-1.5 h-1.5 rounded-full bg-emerald-200" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setManualStartMode('empty')}
+                      className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer ${
+                        manualStartMode === 'empty' ? 'bg-rose-600' : 'opacity-60 hover:opacity-100'
+                      }`}
+                      title="Boş İğne ile Başla"
+                    >
+                      <div className="w-1.5 h-1.5 rounded-full bg-rose-200" />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  <NumericInput
+                    value={manualInCount}
+                    onChange={(v) => setManualInCount(Math.max(0, Math.min(300, Math.round(v))))}
+                    min={0}
+                    max={300}
+                    integer={true}
+                    fallbackValue={0}
+                    className="w-12 bg-[#10151F] border border-emerald-700/70 rounded px-1 py-1 text-center font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-400 tabular-nums text-xs"
+                    title="Dolu İğne Sayısı"
+                  />
+                  <span className="text-[#7C90AA] font-bold">/</span>
+                  <NumericInput
+                    value={manualOutCount}
+                    onChange={(v) => setManualOutCount(Math.max(0, Math.min(300, Math.round(v))))}
+                    min={0}
+                    max={300}
+                    integer={true}
+                    fallbackValue={0}
+                    className="w-12 bg-[#10151F] border border-rose-700/70 rounded px-1 py-1 text-center font-mono font-bold text-rose-400 focus:outline-none focus:border-rose-400 tabular-nums text-xs"
+                    title="Boş İğne Sayısı"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyManualInOut}
+                    className="flex-1 px-2 py-1 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded font-semibold transition-colors cursor-pointer text-[11px]"
+                  >
+                    Uygula
+                  </button>
+                </div>
+              </div>
+
+              {/* Custom Rule Input */}
+              <div className="flex items-center gap-1.5 bg-[#151B26] p-1.5 rounded-lg border border-[#324056]">
+                <input
+                  type="text"
+                  value={customRuleText}
+                  onChange={(e) => setCustomRuleText(e.target.value)}
+                  placeholder="Özel kural: 4-2-1"
+                  className="flex-1 min-w-0 bg-[#10151F] border border-[#324056] rounded px-2 py-1 text-[#F1F5F9] placeholder-[#7C90AA] font-mono text-xs focus:outline-none focus:border-[#98C1D9]"
+                  title="Özel Dizim Kuralı"
                 />
                 <button
                   type="button"
-                  onClick={handleApplyManualInOut}
-                  className="flex-1 px-2 py-1 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded font-semibold transition-colors cursor-pointer text-[11px]"
+                  onClick={handleApplyCustomRuleText}
+                  className="px-2 py-1 bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-emerald-400 rounded font-semibold cursor-pointer"
+                  title="Kuralı Uygula"
                 >
-                  Uygula
+                  <Check className="w-3.5 h-3.5" />
                 </button>
               </div>
-            </div>
 
-            {/* Custom Rule Input */}
-            <div className="flex items-center gap-1.5 bg-[#151B26] p-1.5 rounded-lg border border-[#324056]">
-              <input
-                type="text"
-                value={customRuleText}
-                onChange={(e) => setCustomRuleText(e.target.value)}
-                placeholder="Özel kural: 4-2-1"
-                className="flex-1 min-w-0 bg-[#10151F] border border-[#324056] rounded px-2 py-1 text-[#F1F5F9] placeholder-[#7C90AA] font-mono text-xs focus:outline-none focus:border-[#98C1D9]"
-                title="Özel Dizim Kuralı"
-              />
-              <button
-                type="button"
-                onClick={handleApplyCustomRuleText}
-                className="px-2 py-1 bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-emerald-400 rounded font-semibold cursor-pointer"
-                title="Kuralı Uygula"
-              >
-                <Check className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Copy Guide Bar Menu */}
-            <div className="flex items-center gap-1.5 bg-[#151B26] px-2.5 py-1.5 rounded-lg border border-[#324056]">
-              <Copy className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
-              <select
-                value=""
-                onChange={(e) => {
-                  if (!e.target.value) return;
-                  handleCopyThreadingToTarget(e.target.value as any);
-                }}
-                className="flex-1 min-w-0 bg-[#10151F] border border-[#324056] text-[#F1F5F9] text-xs rounded px-2 py-1 font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer"
-              >
-                <option value="" disabled>
-                  {editingGbId} Kopyala →
-                </option>
-                {activeBars
-                  .filter((id) => id !== editingGbId)
-                  .map((tId) => (
-                    <option key={tId} value={tId}>
-                      → {tId}
-                    </option>
-                  ))}
-                {activeBars.length > 1 && <option value="ALL">→ Tüm Taraklar</option>}
-              </select>
-            </div>
-
-            {/* Direct Inline Soft Yarn Swatches & Palettes (no toggle button, no text/hex color input) */}
-            <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] space-y-2">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-semibold text-[#A7B7CC]">
-                  İp Renkleri ({editingGbId})
-                </span>
-                <span
-                  className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0"
-                  style={{ backgroundColor: currentGb?.color || '#6E9AC8' }}
-                />
+              {/* Copy Guide Bar Menu */}
+              <div className="flex items-center gap-1.5 bg-[#151B26] px-2.5 py-1.5 rounded-lg border border-[#324056]">
+                <Copy className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    handleCopyThreadingToTarget(e.target.value as any);
+                  }}
+                  className="flex-1 min-w-0 bg-[#10151F] border border-[#324056] text-[#F1F5F9] text-xs rounded px-2 py-1 font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer"
+                >
+                  <option value="" disabled>
+                    {editingGbId} Kopyala →
+                  </option>
+                  {activeBars
+                    .filter((id) => id !== editingGbId)
+                    .map((tId) => (
+                      <option key={tId} value={tId}>
+                        → {tId}
+                      </option>
+                    ))}
+                  {activeBars.length > 1 && <option value="ALL">→ Tüm Taraklar</option>}
+                </select>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                {SOFT_YARN_SWATCHES.map((sw) => {
-                  const isActive = currentGb?.color?.toLowerCase() === sw.hex.toLowerCase();
-                  return (
-                    <button
-                      key={sw.hex}
-                      type="button"
-                      onClick={() => {
-                        const updatedGb: GuideBarConfig = { ...currentGb, color: sw.hex };
-                        const nextMap = { ...currentGuideBars, [editingGbId]: updatedGb };
-                        setGuideBarsState(nextMap);
-                        onChangeGuideBar(editingGbId, updatedGb);
-                        scheduleRedraw(nextMap);
-                      }}
-                      title={`${editingGbId}: ${sw.name}`}
-                      className={`w-5 h-5 rounded-full border border-[#10151F] cursor-pointer transition-transform ${
-                        isActive ? 'ring-2 ring-[#E0FBFC] scale-110' : 'opacity-85 hover:opacity-100 hover:scale-110'
-                      }`}
-                      style={{ backgroundColor: sw.hex }}
+              {/* Direct Inline Soft Yarn Swatches & Palettes */}
+              <div className="bg-[#151B26] p-2.5 rounded-lg border border-[#324056] space-y-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-semibold text-[#A7B7CC]">
+                    İp Renkleri ({editingGbId})
+                  </span>
+                  <span
+                    className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0"
+                    style={{ backgroundColor: currentGb?.color || '#6E9AC8' }}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {SOFT_YARN_SWATCHES.map((sw) => {
+                    const isActive = currentGb?.color?.toLowerCase() === sw.hex.toLowerCase();
+                    return (
+                      <button
+                        key={sw.hex}
+                        type="button"
+                        onClick={() => {
+                          const updatedGb: GuideBarConfig = { ...currentGb, color: sw.hex };
+                          const nextMap = { ...currentGuideBars, [editingGbId]: updatedGb };
+                          setGuideBarsState(nextMap);
+                          onChangeGuideBar(editingGbId, updatedGb);
+                          scheduleRedraw(nextMap);
+                        }}
+                        title={`${editingGbId}: ${sw.name}`}
+                        className={`w-5 h-5 rounded-full border border-[#10151F] cursor-pointer transition-transform ${
+                          isActive ? 'ring-2 ring-[#E0FBFC] scale-110' : 'opacity-85 hover:opacity-100 hover:scale-110'
+                        }`}
+                        style={{ backgroundColor: sw.hex }}
+                      />
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-medium text-[#A7B7CC] block">
+                    Önerilen İplik Paletleri
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {SOFT_YARN_PALETTES.map((pal) => (
+                      <button
+                        key={pal.id}
+                        type="button"
+                        onClick={() => {
+                          const nextMap = { ...currentGuideBars };
+                          ALL_GB_IDS.forEach((gbId) => {
+                            if (!nextMap[gbId]) return;
+                            const updated = { ...nextMap[gbId], color: pal.colors[gbId] };
+                            nextMap[gbId] = updated;
+                            onChangeGuideBar(gbId, updated);
+                          });
+                          setGuideBarsState(nextMap);
+                          scheduleRedraw(nextMap);
+                          setCopyFeedback(`"${pal.name}" ip renk paleti uygulandı.`);
+                          setTimeout(() => setCopyFeedback(null), 2000);
+                        }}
+                        title={pal.description}
+                        className="px-2 py-1 bg-[#10151F] hover:bg-[#293241] border border-[#324056] hover:border-[#98C1D9]/60 rounded text-[11px] font-medium text-[#F1F5F9] flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <span className="inline-flex items-center -space-x-1">
+                          {(['GB1', 'GB2', 'GB3', 'GB4'] as GuideBarId[]).map((gId) => (
+                            <span
+                              key={gId}
+                              className="w-2 h-2 rounded-full border border-[#10151F]"
+                              style={{ backgroundColor: pal.colors[gId] }}
+                            />
+                          ))}
+                        </span>
+                        <span>{pal.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 2D Kumaş Zoom & Display Checkboxes */}
+            {!hasCustomViewport && (
+              <div className="pt-2 border-t border-[#253042] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-[#A7B7CC]">
+                    Kumaş Görünümü
+                  </span>
+                  <span className="text-[11px] font-mono text-[#7C90AA] tabular-nums">
+                    {totalCourses}K · {totalNeedles}İ
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-1 bg-[#151B26] p-1 rounded-lg border border-[#324056]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAutoZoom(false);
+                      setZoom((prev) => {
+                        const next = Math.max(0.25, Math.round((prev - 0.15) * 100) / 100);
+                        onChangeSimPrefs?.({ zoom: next });
+                        return next;
+                      });
+                    }}
+                    className="p-1.5 text-[#A7B7CC] hover:text-white hover:bg-[#293241] rounded transition-colors cursor-pointer"
+                    title="Uzaklaştır"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="text-[11px] font-mono font-bold text-[#F1F5F9] tabular-nums">
+                    %{Math.round(zoom * 100)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAutoZoom(false);
+                      setZoom((prev) => {
+                        const next = Math.min(2.5, Math.round((prev + 0.15) * 100) / 100);
+                        onChangeSimPrefs?.({ zoom: next });
+                        return next;
+                      });
+                    }}
+                    className="p-1.5 text-[#A7B7CC] hover:text-white hover:bg-[#293241] rounded transition-colors cursor-pointer"
+                    title="Yakınlaştır"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const container = fabricContainerRef.current || techContainerRef.current;
+                      if (container) {
+                        const availW = container.clientWidth - 12;
+                        if (availW > 0 && fabricCanvasWidth > 0) {
+                          const fitW = Math.max(0.2, Math.min(1.8, availW / fabricCanvasWidth));
+                          const next = Math.floor(fitW * 100) / 100;
+                          setIsAutoZoom(false);
+                          setZoom(next);
+                          onChangeSimPrefs?.({ zoom: next });
+                        }
+                      }
+                    }}
+                    className="p-1.5 rounded bg-[#293241] text-[#E0FBFC] hover:bg-[#323E52] border border-[#324056] transition-colors cursor-pointer"
+                    title="Yatay Sığdır"
+                  >
+                    <MoveHorizontal className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAutoZoom(true);
+                      setTimeout(() => calculateSimFitZoom(), 20);
+                    }}
+                    className="p-1.5 rounded bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] transition-colors cursor-pointer"
+                    title="Dikey Sığdır"
+                  >
+                    <MoveVertical className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1 bg-[#151B26] px-2.5 py-2 rounded-lg border border-[#324056] text-[11px]">
+                  <label className="flex items-center gap-1.5 cursor-pointer text-[#F1F5F9] font-medium">
+                    <input
+                      type="checkbox"
+                      checked={showPoreMesh}
+                      onChange={(e) => setShowPoreMesh(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded bg-[#10151F] border-[#324056] accent-[#98C1D9] focus:ring-0"
                     />
-                  );
-                })}
+                    <span>Gözenek</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer text-[#F1F5F9] font-medium">
+                    <input
+                      type="checkbox"
+                      checked={showStepNumbers}
+                      onChange={(e) => setShowStepNumbers(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded bg-[#10151F] border-[#324056] accent-[#98C1D9] focus:ring-0"
+                    />
+                    <span>Δ Adım</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer text-[#F1F5F9] font-medium">
+                    <input
+                      type="checkbox"
+                      checked={showNeedleDots}
+                      onChange={(e) => setShowNeedleDots(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded bg-[#10151F] border-[#324056] accent-[#98C1D9] focus:ring-0"
+                    />
+                    <span>İğne</span>
+                  </label>
+                </div>
               </div>
+            )}
 
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-medium text-[#A7B7CC] block">
-                  Önerilen İplik Paletleri
-                </span>
-                <div className="flex flex-wrap gap-1">
-                  {SOFT_YARN_PALETTES.map((pal) => (
+            {/* Zemin & Adım Aralığı */}
+            <div className="pt-2 border-t border-[#253042] space-y-1.5">
+              <span className="text-[11px] font-semibold text-[#A7B7CC] block">
+                Tuval Zemini &amp; Adım
+              </span>
+              <select
+                value={backdropStyle}
+                onChange={(e) =>
+                  onChangeSimPrefs?.({ canvasBackdropStyle: e.target.value as CanvasBackdropStyle })
+                }
+                className="w-full bg-[#151B26] border border-[#324056] rounded-md px-2 py-1 text-xs text-[#F1F5F9] font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer"
+              >
+                {CANVAS_BACKDROP_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex items-center justify-between gap-1 bg-[#151B26] px-2 py-1 rounded-md border border-[#324056]">
+                <span className="text-[11px] font-medium text-[#A7B7CC]">Adım</span>
+                <div className="flex items-center gap-0.5">
+                  {CANVAS_STEP_INTERVAL_OPTIONS.map((opt) => (
                     <button
-                      key={pal.id}
+                      key={opt.value}
                       type="button"
-                      onClick={() => {
-                        const nextMap = { ...currentGuideBars };
-                        ALL_GB_IDS.forEach((gbId) => {
-                          if (!nextMap[gbId]) return;
-                          const updated = { ...nextMap[gbId], color: pal.colors[gbId] };
-                          nextMap[gbId] = updated;
-                          onChangeGuideBar(gbId, updated);
-                        });
-                        setGuideBarsState(nextMap);
-                        scheduleRedraw(nextMap);
-                        setCopyFeedback(`"${pal.name}" ip renk paleti uygulandı.`);
-                        setTimeout(() => setCopyFeedback(null), 2000);
-                      }}
-                      title={pal.description}
-                      className="px-2 py-1 bg-[#10151F] hover:bg-[#293241] border border-[#324056] hover:border-[#98C1D9]/60 rounded text-[11px] font-medium text-[#F1F5F9] flex items-center gap-1.5 cursor-pointer transition-colors"
+                      onClick={() => onChangeSimPrefs?.({ canvasStepInterval: opt.value })}
+                      title={opt.label}
+                      className={`min-w-[24px] h-6 px-1.5 rounded text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
+                        stepInterval === opt.value
+                          ? 'bg-[#3D5A80] text-[#E0FBFC]'
+                          : 'text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
+                      }`}
                     >
-                      <span className="inline-flex items-center -space-x-1">
-                        {(['GB1', 'GB2', 'GB3', 'GB4'] as GuideBarId[]).map((gId) => (
-                          <span
-                            key={gId}
-                            className="w-2 h-2 rounded-full border border-[#10151F]"
-                            style={{ backgroundColor: pal.colors[gId] }}
-                          />
-                        ))}
-                      </span>
-                      <span>{pal.name}</span>
+                      {opt.value}
                     </button>
                   ))}
                 </div>
               </div>
             </div>
+
+            {/* Universal Export & Share */}
+            <div className="pt-2 border-t border-[#253042] space-y-1.5">
+              <span className="text-[11px] font-semibold text-[#A7B7CC] block">
+                Dışa Aktar &amp; Paylaş
+              </span>
+              <div className="grid grid-cols-1 gap-1">
+                <button
+                  type="button"
+                  onClick={handleUniversalPngDownload}
+                  className="w-full h-7.5 flex items-center justify-center gap-1.5 px-2.5 bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] rounded-md text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
+                  <span>PNG İndir</span>
+                </button>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={handleUniversalShare}
+                    className="h-7.5 flex items-center justify-center gap-1.5 px-2 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-md text-xs font-semibold transition-colors cursor-pointer"
+                    title="WhatsApp / Paylaş"
+                  >
+                    <Share2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Paylaş</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isExportingPdf}
+                    onClick={handleUniversalPdfShare}
+                    className="h-7.5 flex items-center justify-center gap-1.5 px-2 bg-[#293241] hover:bg-[#323E52] border border-[#324056] disabled:opacity-60 text-[#F1F5F9] rounded-md text-xs font-semibold transition-colors cursor-pointer"
+                    title="Yüksek Çözünürlüklü Çok Sayfalı PDF Paylaş"
+                  >
+                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isExportingPdf ? 'Hazır...' : 'PDF Paylaş'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         )}
-      </div>
-
-      {/* 5. 2D Kumaş Zoom & Display Checkboxes */}
-      {!hasCustomViewport && (
-        <div className="p-2.5 space-y-2 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[#A7B7CC]">
-              Kumaş Görünümü
-            </span>
-            <span className="text-[11px] font-mono text-[#7C90AA] tabular-nums">
-              {totalCourses}K · {totalNeedles}İ
-            </span>
-          </div>
-
-          {/* Zoom & Fit Controls */}
-          <div className="flex items-center justify-between gap-1 bg-[#151B26] p-1 rounded-lg border border-[#324056]">
-            <button
-              type="button"
-              onClick={() => {
-                setIsAutoZoom(false);
-                setZoom((prev) => {
-                  const next = Math.max(0.25, Math.round((prev - 0.15) * 100) / 100);
-                  onChangeSimPrefs?.({ zoom: next });
-                  return next;
-                });
-              }}
-              className="p-1.5 text-[#A7B7CC] hover:text-white hover:bg-[#293241] rounded transition-colors cursor-pointer"
-              title="Uzaklaştır"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <span className="text-[11px] font-mono font-bold text-[#F1F5F9] tabular-nums">
-              %{Math.round(zoom * 100)}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setIsAutoZoom(false);
-                setZoom((prev) => {
-                  const next = Math.min(2.5, Math.round((prev + 0.15) * 100) / 100);
-                  onChangeSimPrefs?.({ zoom: next });
-                  return next;
-                });
-              }}
-              className="p-1.5 text-[#A7B7CC] hover:text-white hover:bg-[#293241] rounded transition-colors cursor-pointer"
-              title="Yakınlaştır"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const container = fabricContainerRef.current || techContainerRef.current;
-                if (container) {
-                  const availW = container.clientWidth - 12;
-                  if (availW > 0 && fabricCanvasWidth > 0) {
-                    const fitW = Math.max(0.2, Math.min(1.8, availW / fabricCanvasWidth));
-                    const next = Math.floor(fitW * 100) / 100;
-                    setIsAutoZoom(false);
-                    setZoom(next);
-                    onChangeSimPrefs?.({ zoom: next });
-                  }
-                }
-              }}
-              className="p-1.5 rounded bg-[#293241] text-[#E0FBFC] hover:bg-[#323E52] border border-[#324056] transition-colors cursor-pointer"
-              title="Yatay Sığdır"
-            >
-              <MoveHorizontal className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsAutoZoom(true);
-                setTimeout(() => calculateSimFitZoom(), 20);
-              }}
-              className="p-1.5 rounded bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] transition-colors cursor-pointer"
-              title="Dikey Sığdır"
-            >
-              <MoveVertical className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Layer Visibility Checkboxes */}
-          <div className="grid grid-cols-3 gap-1 bg-[#151B26] px-2.5 py-2 rounded-lg border border-[#324056] text-[11px]">
-            <label className="flex items-center gap-1.5 cursor-pointer text-[#F1F5F9] font-medium">
-              <input
-                type="checkbox"
-                checked={showPoreMesh}
-                onChange={(e) => setShowPoreMesh(e.target.checked)}
-                className="w-3.5 h-3.5 rounded bg-[#10151F] border-[#324056] accent-[#98C1D9] focus:ring-0"
-              />
-              <span>Gözenek</span>
-            </label>
-            <label className="flex items-center gap-1.5 cursor-pointer text-[#F1F5F9] font-medium">
-              <input
-                type="checkbox"
-                checked={showStepNumbers}
-                onChange={(e) => setShowStepNumbers(e.target.checked)}
-                className="w-3.5 h-3.5 rounded bg-[#10151F] border-[#324056] accent-[#98C1D9] focus:ring-0"
-              />
-              <span>Δ Adım</span>
-            </label>
-            <label className="flex items-center gap-1.5 cursor-pointer text-[#F1F5F9] font-medium">
-              <input
-                type="checkbox"
-                checked={showNeedleDots}
-                onChange={(e) => setShowNeedleDots(e.target.checked)}
-                className="w-3.5 h-3.5 rounded bg-[#10151F] border-[#324056] accent-[#98C1D9] focus:ring-0"
-              />
-              <span>İğne</span>
-            </label>
-          </div>
-        </div>
-      )}
-
-      {/* 5.5. Zemin & Adım Aralığı (ALL 4 SIMULATION MODES) */}
-      <div className="p-2.5 space-y-1.5 text-xs">
-        <span className="text-[11px] font-semibold text-[#A7B7CC] block">
-          Tuval Zemini &amp; Adım
-        </span>
-        <select
-          value={backdropStyle}
-          onChange={(e) =>
-            onChangeSimPrefs?.({ canvasBackdropStyle: e.target.value as CanvasBackdropStyle })
-          }
-          className="w-full bg-[#151B26] border border-[#324056] rounded-md px-2 py-1 text-xs text-[#F1F5F9] font-medium focus:outline-none focus:border-[#98C1D9] cursor-pointer"
-        >
-          {CANVAS_BACKDROP_OPTIONS.map((opt) => (
-            <option key={opt.id} value={opt.id}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-
-        <div className="flex items-center justify-between gap-1 bg-[#151B26] px-2 py-1 rounded-md border border-[#324056]">
-          <span className="text-[11px] font-medium text-[#A7B7CC]">Adım</span>
-          <div className="flex items-center gap-0.5">
-            {CANVAS_STEP_INTERVAL_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => onChangeSimPrefs?.({ canvasStepInterval: opt.value })}
-                title={opt.label}
-                className={`min-w-[24px] h-6 px-1.5 rounded text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
-                  stepInterval === opt.value
-                    ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                    : 'text-[#A7B7CC] hover:text-white hover:bg-[#293241]'
-                }`}
-              >
-                {opt.value}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* 6. UNIVERSAL EXPORT & SHARE (AVAILABLE IN ALL 4 SIMULATION SCREENS!) */}
-      <div className="p-2.5 space-y-1.5">
-        <span className="text-[11px] font-semibold text-[#A7B7CC] block">
-          Dışa Aktar &amp; Paylaş
-        </span>
-        <div className="grid grid-cols-1 gap-1">
-          <button
-            type="button"
-            onClick={handleUniversalPngDownload}
-            className="w-full h-7.5 flex items-center justify-center gap-1.5 px-2.5 bg-[#293241] hover:bg-[#323E52] border border-[#324056] text-[#F1F5F9] rounded-md text-xs font-semibold transition-colors cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
-            <span>PNG İndir</span>
-          </button>
-          <div className="grid grid-cols-2 gap-1">
-            <button
-              type="button"
-              onClick={handleUniversalShare}
-              className="h-7.5 flex items-center justify-center gap-1.5 px-2 bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] rounded-md text-xs font-semibold transition-colors cursor-pointer"
-              title="WhatsApp / Paylaş"
-            >
-              <Share2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Paylaş</span>
-            </button>
-            <button
-              type="button"
-              disabled={isExportingPdf}
-              onClick={handleUniversalPdfShare}
-              className="h-7.5 flex items-center justify-center gap-1.5 px-2 bg-[#EE6C4D] hover:bg-[#E05A3B] disabled:opacity-60 text-white rounded-md text-xs font-semibold transition-colors cursor-pointer"
-              title="Yüksek Çözünürlüklü Çok Sayfalı PDF Paylaş"
-            >
-              <FileText className="w-3.5 h-3.5 shrink-0" />
-              <span>{isExportingPdf ? 'Hazır...' : 'PDF Paylaş'}</span>
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );
@@ -3012,170 +3063,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         </div>
       )}
 
-      {/* TOP STRIP: COLLAPSIBLE NEEDLE SELECTION SUMMARY & MATRIX */}
-      <section className="bg-[#1D2432] border border-[#324056] rounded-xl px-2.5 py-1.5 select-none">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setIsTaarExpanded((v) => !v)}
-            aria-expanded={isTaarExpanded}
-            className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer py-0.5"
-          >
-            <span
-              className="w-2.5 h-2.5 rounded-full shrink-0"
-              style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
-            />
-            <span
-              className="font-mono text-xs font-bold shrink-0"
-              style={{ color: currentGb?.color || '#98C1D9' }}
-            >
-              {editingGbId}
-            </span>
-            <span className="text-[#4F617B] text-xs">·</span>
-            <span className="font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
-              <span className="text-emerald-400">{filledNeedlesCount}D</span>
-              <span className="text-[#4F617B] mx-0.5">/</span>
-              <span className="text-rose-400">{needleCols - filledNeedlesCount}B</span>
-            </span>
-            <span className="text-[#4F617B] text-xs">·</span>
-            <span className="font-mono text-xs text-[#E0FBFC] tabular-nums whitespace-nowrap">
-              {needleCols} İğne
-            </span>
-            {currentGb?.threading && (
-              <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[#151B26] border border-[#324056] font-mono text-[10px] text-[#A7B7CC] truncate max-w-[140px]">
-                {currentGb.threading}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsTaarExpanded((v) => !v)}
-            aria-expanded={isTaarExpanded}
-            className="h-7 px-2.5 rounded-lg bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-xs font-semibold text-[#E0FBFC] inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-          >
-            <span>{isTaarExpanded ? 'Taar Gizle' : 'Taar Düzenle'}</span>
-            {isTaarExpanded ? (
-              <ChevronUp className="w-3.5 h-3.5 text-[#98C1D9]" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-[#98C1D9]" />
-            )}
-          </button>
-        </div>
-
-        {isTaarExpanded && (
-          <div className="space-y-1 pt-2 mt-1.5 border-t border-[#253042]">
-            {Array.from({ length: Math.ceil(needleCols / 30) }).map((_, rowIndex) => {
-              const rowNeedleIndices = Array.from(
-                { length: Math.min(30, needleCols - rowIndex * 30) },
-                (_, k) => rowIndex * 30 + k
-              );
-              const rowFilled = rowNeedleIndices.filter(
-                (idx) => currentThreading[idx] ?? false
-              ).length;
-              const rowEmpty = rowNeedleIndices.length - rowFilled;
-
-              return (
-                <div key={rowIndex} className="flex items-center gap-1 sm:gap-1.5">
-                  {rowIndex === 0 ? (
-                    <div
-                      className="h-8 sm:h-6.5 w-[50px] px-2 flex items-center justify-center gap-1.5 rounded-md border border-[#324056] bg-[#151B26] text-[11px] font-mono font-bold whitespace-nowrap shrink-0"
-                      title={`Düzenlenen Tarak: ${editingGbId} (${filledNeedlesCount} Dolu / ${needleCols - filledNeedlesCount} Boş)`}
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
-                      />
-                      <span style={{ color: currentGb?.color || '#98C1D9' }}>{editingGbId}</span>
-                    </div>
-                  ) : (
-                    <div className="w-[50px] shrink-0 hidden sm:block" />
-                  )}
-
-                  <div
-                    className="grid grid-cols-10 sm:grid-cols-15 lg:grid-cols-[repeat(30,minmax(0,1fr))] gap-0.5 flex-1 min-w-0 touch-none"
-                    onPointerMove={(e) => {
-                      if (!isMouseDownRef.current) return;
-                      const elem = document.elementFromPoint(e.clientX, e.clientY);
-                      const needleBtn = elem?.closest('[data-needle-idx]');
-                      if (needleBtn) {
-                        const idx = parseInt(
-                          needleBtn.getAttribute('data-needle-idx') || '-1',
-                          10
-                        );
-                        if (
-                          idx >= 0 &&
-                          idx < needleCols &&
-                          lastDragIdxRef.current !== idx
-                        ) {
-                          lastDragIdxRef.current = idx;
-                          handleSetNeedleBatch([idx], dragTargetValRef.current);
-                        }
-                      }
-                    }}
-                  >
-                    {rowNeedleIndices.map((nIdx) => {
-                      const isThreaded = currentThreading[nIdx] ?? false;
-                      const gbColor = currentGb?.color || '#3D5A80';
-                      return (
-                        <button
-                          key={nIdx}
-                          data-needle-idx={nIdx}
-                          type="button"
-                          onPointerDown={(e) => {
-                            e.preventDefault();
-                            try {
-                              if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-                                e.currentTarget.releasePointerCapture(e.pointerId);
-                              }
-                            } catch {}
-                            isMouseDownRef.current = true;
-                            lastDragIdxRef.current = nIdx;
-                            const nextVal = !isThreaded;
-                            dragTargetValRef.current = nextVal;
-                            handleSetNeedleBatch([nIdx], nextVal);
-                          }}
-                          onPointerEnter={() => {
-                            if (
-                              isMouseDownRef.current &&
-                              lastDragIdxRef.current !== nIdx
-                            ) {
-                              lastDragIdxRef.current = nIdx;
-                              handleSetNeedleBatch([nIdx], dragTargetValRef.current);
-                            }
-                          }}
-                          className={`h-8 sm:h-6.5 flex items-center justify-center rounded-xs border text-xs sm:text-[11px] font-mono font-bold transition-colors cursor-pointer select-none touch-none tabular-nums ${
-                            isThreaded
-                              ? 'border-transparent text-white font-black'
-                              : 'bg-[#151B26] border-[#253042] text-[#7C90AA] hover:border-[#324056] hover:text-[#F1F5F9]'
-                          }`}
-                          style={{
-                            backgroundColor: isThreaded ? gbColor : undefined,
-                          }}
-                          title={`İğne ${nIdx}: ${isThreaded ? 'Dolu' : 'Boş'}`}
-                        >
-                          {nIdx}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    className="h-8 sm:h-6.5 px-2 flex items-center justify-center gap-1 rounded-md border border-[#324056] bg-[#151B26] text-[11px] sm:text-xs font-mono font-bold whitespace-nowrap shrink-0 tabular-nums self-start lg:self-center"
-                    title={`Satır ${rowIndex + 1}: ${rowFilled} Dolu / ${rowEmpty} Boş`}
-                  >
-                    <span className="text-emerald-400">{rowFilled}</span>
-                    <span className="text-[#4F617B] font-normal">/</span>
-                    <span className="text-rose-400">{rowEmpty}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* MOBILE / TABLET COMPACT CONTROLS BAR (keeps Visualization Viewport FIRST on < lg) */}
+      {/* MOBILE / TABLET COMPACT CONTROLS BAR */}
       <div className="flex lg:hidden items-center justify-between gap-2 bg-[#1D2432] border border-[#324056] rounded-xl px-3 py-2">
         <div className="flex items-center gap-2 min-w-0 text-xs">
           <span
@@ -3191,22 +3079,21 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
         <button
           type="button"
           onClick={() => setMobileControlsOpen(true)}
-          className="h-10 px-3.5 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          className="h-9 px-3 rounded-lg bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
         >
           <SlidersHorizontal className="w-4 h-4 shrink-0" />
           <span>Ayarlar &amp; Taraklar</span>
         </button>
       </div>
 
-      {/* MAIN CAD WORKSPACE: LEFT VERTICAL CAD SIDEBAR (DESKTOP) + RIGHT FULL-HEIGHT VIEWPORT */}
+      {/* MAIN CAD WORKSPACE: LEFT SIMPLIFIED SIDEBAR (DESKTOP) + FULL-BLEED VIEWPORT WITH OVERLAYS */}
       <div className="flex flex-col lg:flex-row items-start gap-2.5">
-        {/* LEFT PROFESSIONAL VERTICAL CAD TOOL BAR (Desktop lg+ only; collapsible with slim rail) */}
         {sidebarCollapsed ? (
-          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-9 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-14px)] lg:sticky lg:top-2">
+          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-9 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px]">
             <button
               type="button"
               onClick={toggleSidebarCollapsed}
-              title="Simülasyon Araç Panelini Aç"
+              title="Simülasyon Araç Panelini Aç ([)"
               className="w-7 h-7 rounded-md bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] flex items-center justify-center cursor-pointer transition-colors"
             >
               <PanelLeftOpen className="w-3.5 h-3.5" />
@@ -3219,13 +3106,266 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
             </span>
           </aside>
         ) : (
-          <aside className="hidden lg:block lg:w-[244px] xl:w-[254px] shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-14px)] lg:sticky lg:top-2 overflow-y-auto">
+          <aside className="hidden lg:block lg:w-[248px] shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px] overflow-y-auto">
             {sidebarControlsContent}
           </aside>
         )}
 
-        {/* RIGHT FULL-HEIGHT MAIN SIMULATION VIEWPORT */}
-        <div className="flex-1 min-w-0 w-full">
+        {/* RIGHT FULL-BLEED SIMULATION VIEWPORT + FLOATING OVERLAYS */}
+        <div className="flex-1 min-w-0 w-full relative">
+          {/* 1. Floating Top-Left Bar: Sidebar Toggle + Collapsed Taar Chip */}
+          <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 bg-[#1D2432]/92 backdrop-blur-xs border border-[#324056] rounded-lg px-2 py-1 shadow-lg max-w-[calc(100%-24px)]">
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title="Sol Araç Panelini Aç / Kapat ([)"
+              className="hidden lg:flex w-6.5 h-6.5 items-center justify-center rounded bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] cursor-pointer transition-colors shrink-0"
+            >
+              <Menu className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsTaarExpanded((v) => !v)}
+              aria-expanded={isTaarExpanded}
+              title="Taar İğne Dizimini Düzenle (T)"
+              className="flex items-center gap-1.5 px-1.5 py-0.5 rounded hover:bg-[#293241] text-xs cursor-pointer transition-colors min-w-0"
+            >
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
+              />
+              <span className="font-mono font-bold text-[#F1F5F9] shrink-0">
+                Taar: {editingGbId}
+              </span>
+              <span className="font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap">
+                <span className="text-emerald-400">{filledNeedlesCount}D</span>
+                <span className="text-[#4F617B] mx-0.5">/</span>
+                <span className="text-rose-400">{needleCols - filledNeedlesCount}B</span>
+              </span>
+              <span className="hidden sm:inline text-[#98C1D9] font-semibold ml-1 shrink-0">
+                {isTaarExpanded ? 'Gizle ▴' : 'Düzenle ▾'}
+              </span>
+              <kbd className="hidden md:inline px-1 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
+                T
+              </kbd>
+            </button>
+          </div>
+
+          {/* 2. Collapsible Overlay Taar Drawer (Closed by Default; Opens Over Top of Canvas) */}
+          {isTaarExpanded && (
+            <div className="absolute top-14 left-3 right-3 z-30 max-h-[60vh] overflow-y-auto bg-[#1D2432]/96 backdrop-blur-sm border border-[#324056] rounded-xl p-2.5 shadow-2xl space-y-2 select-none wk-animate-fade">
+              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#253042] text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
+                  />
+                  <span className="font-mono font-bold text-[#E0FBFC]">{editingGbId}</span>
+                  <span className="font-mono text-[11px] text-[#A7B7CC] tabular-nums">
+                    {filledNeedlesCount} Dolu / {needleCols - filledNeedlesCount} Boş · {needleCols} İğne
+                  </span>
+                  {currentGb?.threading && (
+                    <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[#151B26] border border-[#324056] font-mono text-[10px] text-[#A7B7CC] truncate max-w-[160px]">
+                      {currentGb.threading}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <kbd className="hidden sm:inline px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
+                    Esc
+                  </kbd>
+                  <button
+                    type="button"
+                    onClick={() => setIsTaarExpanded(false)}
+                    className="w-7 h-7 rounded-md bg-[#293241] hover:bg-[#323E52] text-[#A7B7CC] hover:text-white flex items-center justify-center cursor-pointer"
+                    title="Taar Çekmecesini Kapat (Esc)"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                {Array.from({ length: Math.ceil(needleCols / 30) }).map((_, rowIndex) => {
+                  const rowNeedleIndices = Array.from(
+                    { length: Math.min(30, needleCols - rowIndex * 30) },
+                    (_, k) => rowIndex * 30 + k
+                  );
+                  const rowFilled = rowNeedleIndices.filter(
+                    (idx) => currentThreading[idx] ?? false
+                  ).length;
+                  const rowEmpty = rowNeedleIndices.length - rowFilled;
+
+                  return (
+                    <div key={rowIndex} className="flex items-center gap-1 sm:gap-1.5">
+                      {rowIndex === 0 ? (
+                        <div
+                          className="h-8 sm:h-6.5 w-[50px] px-2 flex items-center justify-center gap-1.5 rounded-md border border-[#324056] bg-[#151B26] text-[11px] font-mono font-bold whitespace-nowrap shrink-0"
+                          title={`Düzenlenen Tarak: ${editingGbId} (${filledNeedlesCount} Dolu / ${needleCols - filledNeedlesCount} Boş)`}
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
+                          />
+                          <span style={{ color: currentGb?.color || '#98C1D9' }}>{editingGbId}</span>
+                        </div>
+                      ) : (
+                        <div className="w-[50px] shrink-0 hidden sm:block" />
+                      )}
+
+                      <div
+                        className="grid grid-cols-10 sm:grid-cols-15 lg:grid-cols-[repeat(30,minmax(0,1fr))] gap-0.5 flex-1 min-w-0 touch-none"
+                        onPointerMove={(e) => {
+                          if (!isMouseDownRef.current) return;
+                          const elem = document.elementFromPoint(e.clientX, e.clientY);
+                          const needleBtn = elem?.closest('[data-needle-idx]');
+                          if (needleBtn) {
+                            const idx = parseInt(
+                              needleBtn.getAttribute('data-needle-idx') || '-1',
+                              10
+                            );
+                            if (
+                              idx >= 0 &&
+                              idx < needleCols &&
+                              lastDragIdxRef.current !== idx
+                            ) {
+                              lastDragIdxRef.current = idx;
+                              handleSetNeedleBatch([idx], dragTargetValRef.current);
+                            }
+                          }
+                        }}
+                      >
+                        {rowNeedleIndices.map((nIdx) => {
+                          const isThreaded = currentThreading[nIdx] ?? false;
+                          const gbColor = currentGb?.color || '#3D5A80';
+                          return (
+                            <button
+                              key={nIdx}
+                              data-needle-idx={nIdx}
+                              type="button"
+                              onPointerDown={(e) => {
+                                e.preventDefault();
+                                try {
+                                  if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                                    e.currentTarget.releasePointerCapture(e.pointerId);
+                                  }
+                                } catch {}
+                                isMouseDownRef.current = true;
+                                lastDragIdxRef.current = nIdx;
+                                const nextVal = !isThreaded;
+                                dragTargetValRef.current = nextVal;
+                                handleSetNeedleBatch([nIdx], nextVal);
+                              }}
+                              onPointerEnter={() => {
+                                if (
+                                  isMouseDownRef.current &&
+                                  lastDragIdxRef.current !== nIdx
+                                ) {
+                                  lastDragIdxRef.current = nIdx;
+                                  handleSetNeedleBatch([nIdx], dragTargetValRef.current);
+                                }
+                              }}
+                              className={`h-8 sm:h-6.5 flex items-center justify-center rounded-xs border text-xs sm:text-[11px] font-mono font-bold transition-colors cursor-pointer select-none touch-none tabular-nums ${
+                                isThreaded
+                                  ? 'border-transparent text-white font-black'
+                                  : 'bg-[#151B26] border-[#253042] text-[#7C90AA] hover:border-[#324056] hover:text-[#F1F5F9]'
+                              }`}
+                              style={{
+                                backgroundColor: isThreaded ? gbColor : undefined,
+                              }}
+                              title={`İğne ${nIdx}: ${isThreaded ? 'Dolu' : 'Boş'}`}
+                            >
+                              {nIdx}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div
+                        className="h-8 sm:h-6.5 px-2 flex items-center justify-center gap-1 rounded-md border border-[#324056] bg-[#151B26] text-[11px] sm:text-xs font-mono font-bold whitespace-nowrap shrink-0 tabular-nums self-start lg:self-center"
+                        title={`Satır ${rowIndex + 1}: ${rowFilled} Dolu / ${rowEmpty} Boş`}
+                      >
+                        <span className="text-emerald-400">{rowFilled}</span>
+                        <span className="text-[#4F617B] font-normal">/</span>
+                        <span className="text-rose-400">{rowEmpty}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 3. Floating Top-Right Bar: Active Mode + Zoom & Sığdır */}
+          <div className="hidden sm:flex absolute top-3 right-3 z-20 items-center gap-1 bg-[#1D2432]/92 backdrop-blur-xs border border-[#324056] rounded-lg px-2 py-1 shadow-lg text-xs">
+            <span className="px-1.5 font-semibold text-[#98C1D9]">
+              {activeModeLabel || 'Kumaş 2D'}
+            </span>
+            {(!hasCustomViewport || onCustomZoomIn || onCustomZoomOut) && (
+              <>
+                <span className="text-[#4F617B]">·</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onCustomZoomOut) {
+                      onCustomZoomOut();
+                    } else {
+                      setIsAutoZoom(false);
+                      setZoom((prev) => {
+                        const next = Math.max(0.25, Math.round((prev - 0.15) * 100) / 100);
+                        onChangeSimPrefs?.({ zoom: next });
+                        return next;
+                      });
+                    }
+                  }}
+                  title="Uzaklaştır"
+                  className="w-6 h-6 rounded text-[#A7B7CC] hover:text-white hover:bg-[#293241] flex items-center justify-center cursor-pointer"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <span className="font-mono font-bold text-[#F1F5F9] tabular-nums min-w-[38px] text-center">
+                  {customZoomLabel || `%${Math.round(zoom * 100)}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onCustomZoomIn) {
+                      onCustomZoomIn();
+                    } else {
+                      setIsAutoZoom(false);
+                      setZoom((prev) => {
+                        const next = Math.min(2.5, Math.round((prev + 0.15) * 100) / 100);
+                        onChangeSimPrefs?.({ zoom: next });
+                        return next;
+                      });
+                    }
+                  }}
+                  title="Yakınlaştır"
+                  className="w-6 h-6 rounded text-[#A7B7CC] hover:text-white hover:bg-[#293241] flex items-center justify-center cursor-pointer"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (onCustomFitView) {
+                  onCustomFitView();
+                } else {
+                  setIsAutoZoom(true);
+                  setTimeout(() => calculateSimFitZoom(), 20);
+                }
+              }}
+              title="Görünümü Sığdır"
+              className="h-6 px-2 rounded bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC] font-semibold inline-flex items-center gap-1 cursor-pointer ml-0.5"
+            >
+              <Maximize2 className="w-3 h-3" />
+              <span>Sığdır</span>
+            </button>
+          </div>
+
+          {/* 4. Simulation Canvas / 3D Viewport */}
           {hasCustomViewport ? (
             customViewport
           ) : (
@@ -3243,10 +3383,10 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                     setZoom((prev) => Math.max(0.2, Math.min(2.5, Math.round((prev + delta) * 100) / 100)));
                   }
                 }}
-                className={`px-1 py-1 overflow-auto bg-transparent flex justify-center touch-pan-x touch-pan-y ${
+                className={`px-1 pt-12 pb-16 overflow-auto bg-transparent flex justify-center touch-pan-x touch-pan-y ${
                   isFullscreen || externalFs
-                    ? 'h-[calc(100vh-14px)] max-h-none'
-                    : 'h-[calc(100vh-120px)] lg:h-[calc(100vh-14px)] min-h-[440px]'
+                    ? 'h-[calc(100vh-64px)] max-h-none'
+                    : 'h-[calc(100vh-124px)] lg:h-[calc(100vh-64px)] min-h-[440px]'
                 }`}
               >
                 <div
@@ -3299,6 +3439,13 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                   </div>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* 5. Floating Bottom-Center Course Playback Bar */}
+          {canvasBottomOverlay && (
+            <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex justify-center">
+              <div className="pointer-events-auto max-w-full">{canvasBottomOverlay}</div>
             </div>
           )}
         </div>

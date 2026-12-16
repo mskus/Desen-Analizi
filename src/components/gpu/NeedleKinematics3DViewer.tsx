@@ -727,7 +727,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
 
   if (!gpuInfo.supported || contextLost) {
     return (
-      <div className="w-full h-[calc(100vh-120px)] lg:h-[calc(100vh-14px)] min-h-[440px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-3">
+      <div className="w-full h-[calc(100vh-124px)] lg:h-[calc(100vh-64px)] min-h-[440px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-amber-400" />
         <div className="text-sm font-bold text-[#F1F5F9]">3D Canlı Örme Motoru Başlatılamadı</div>
         <p className="text-xs text-[#A7B7CC]">Tarayıcınızda 3D donanım desteği gereklidir.</p>
@@ -736,11 +736,11 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
   }
 
   return (
-    <div className="relative w-full h-[calc(100vh-120px)] lg:h-[calc(100vh-14px)] min-h-[440px] bg-transparent overflow-hidden select-none">
+    <div className="relative w-full h-[calc(100vh-124px)] lg:h-[calc(100vh-64px)] min-h-[440px] bg-transparent overflow-hidden select-none">
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* Minimal Top-Left Live Course & Phase Spec Badge */}
-      <div className="absolute top-3 left-3 z-10 space-y-1.5 max-w-xl">
+      <div className="absolute top-14 left-3 z-10 space-y-1.5 max-w-xl">
         <div className="flex flex-wrap items-center gap-2 bg-[#1D2432]/92 border border-[#324056] rounded-lg px-3 py-1.5 text-xs">
           <span className="flex items-center gap-1.5 font-semibold text-[#98C1D9]">
             <Cog className="w-3.5 h-3.5" />

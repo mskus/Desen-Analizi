@@ -361,7 +361,7 @@ export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
       {/* Desktop CAD split: Left collapsible inspector sidebar + Right full-bleed workspace */}
       <div className="flex flex-col lg:flex-row items-start gap-2.5">
         {collapsed ? (
-          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-9 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-16px)] lg:sticky lg:top-2">
+          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-9 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px]">
             <button
               type="button"
               onClick={() => setCollapsed(false)}
@@ -391,7 +391,7 @@ export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
           </aside>
         ) : (
           <aside
-            className={`hidden lg:flex lg:flex-col ${sidebarWidthClass} shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-16px)] lg:sticky lg:top-2 overflow-hidden`}
+            className={`hidden lg:flex lg:flex-col ${sidebarWidthClass} shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px] overflow-hidden`}
           >
             {/* CAD Inspector Header */}
             <div className="px-3 py-2 bg-[#293241]/80 border-b border-[#324056] flex items-center justify-between gap-2 shrink-0">

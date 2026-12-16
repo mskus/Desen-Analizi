@@ -1993,7 +1993,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
       <div className="space-y-2.5">
         {/* Feedback Toast */}
         {actionMsg && (
-          <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 fixed top-3 right-4 z-50 shadow-2xl">
+          <div className="bg-[#1D2432] border border-[#98C1D9]/60 text-[#E0FBFC] px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 fixed top-14 right-4 z-50 shadow-2xl">
             <Check className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
             <span>{actionMsg}</span>
           </div>
@@ -2108,7 +2108,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               style={{
                 position: 'fixed',
                 left: `${Math.max(8, Math.min(previewWindow.x, (typeof window !== 'undefined' ? window.innerWidth : 400) - Math.min(previewWindow.width, 300)))}px`,
-                top: `${Math.max(12, previewWindow.y)}px`,
+                top: `${Math.max(56, previewWindow.y)}px`,
                 width: `${previewWindow.width}px`,
                 maxWidth: 'calc(100vw - 16px)',
                 height: `${previewWindow.height}px`,

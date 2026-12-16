@@ -27,7 +27,6 @@ import { CadSidebarSection, CadWorkspaceLayout } from './ui/StudioPrimitives';
 import {
   Palette,
   User,
-  Library,
   Check,
   LogOut,
   CreditCard,
@@ -41,7 +40,6 @@ import {
   MessageSquare,
   Loader2,
   AlertCircle,
-  ArrowRight,
 } from 'lucide-react';
 
 interface SettingsTabProps {
@@ -116,7 +114,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   isDemoMode,
   demoRemainingLabel,
   currentPattern,
-  allPatterns,
   fabricWidthCm,
   saveStatus,
   hasUnsavedChanges,
@@ -238,23 +235,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             );
           })}
         </div>
-      </CadSidebarSection>
-
-      <CadSidebarSection title="Kayıtlı Desenler">
-        <button
-          type="button"
-          onClick={() => onNavigateTab('library')}
-          className="w-full h-8 px-2.5 rounded-lg bg-[#151B26] hover:bg-[#293241] border border-[#324056] text-xs font-semibold text-[#E0FBFC] flex items-center justify-between gap-2 transition-colors cursor-pointer"
-        >
-          <span className="flex items-center gap-2 min-w-0">
-            <Library className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
-            <span className="truncate">Kütüphaneye Git</span>
-          </span>
-          <span className="flex items-center gap-1 text-[11px] font-mono text-[#98C1D9] shrink-0">
-            <span>{allPatterns.length}</span>
-            <ArrowRight className="w-3 h-3" />
-          </span>
-        </button>
       </CadSidebarSection>
 
       <CadSidebarSection title="Aktif Tercihler">

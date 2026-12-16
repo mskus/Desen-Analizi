@@ -19,20 +19,15 @@ import type { Gpu2DViewerActions } from './Gpu2DFabricViewport';
 import type { Fabric3DViewerActions } from './Fabric3DViewer';
 import type { Kinematics3DViewerActions, KinematicsTelemetry } from './NeedleKinematics3DViewer';
 import {
-  Cpu,
-  Box,
-  Cog,
   Lock,
   ArrowRight,
   Eye,
-  LayoutTemplate,
   ArrowRightLeft,
   ArrowUpDown,
   Activity,
   Play,
   Pause,
   SkipBack,
-  SkipForward,
   ChevronLeft,
   ChevronRight,
   RotateCcw,
@@ -77,7 +72,7 @@ interface SimulationModeShellProps {
 }
 
 const GpuLoader = () => (
-  <div className="w-full h-[calc(100vh-14px)] min-h-[460px] bg-transparent flex items-center justify-center text-xs text-[#A7B7CC]">
+  <div className="w-full h-[calc(100vh-124px)] lg:h-[calc(100vh-64px)] min-h-[440px] bg-transparent flex items-center justify-center text-xs text-[#A7B7CC]">
     <div className="flex items-center gap-2.5 bg-[#1D2432] border border-[#324056] px-4 py-2.5 rounded-xl">
       <span className="w-3.5 h-3.5 rounded-full border-2 border-[#324056] border-t-[#98C1D9] animate-spin" />
       <span>Simülasyon sahnesi hazırlanıyor...</span>
@@ -235,6 +230,42 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
     onChangeSimPrefs({ playbackCourseStep: null });
   };
 
+  // Space shortcut toggles course playback (unless typing inside an input/textarea/select)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      if (engineMode === 'kinematics_3d') {
+        onChangeSimPrefs({ kinematics3dPlaying: !(simPrefs.kinematics3dPlaying ?? true) });
+      } else {
+        setIsCoursePlaying((prev) => {
+          const nextPlaying = !prev;
+          if (
+            nextPlaying &&
+            (simPrefs.playbackCourseStep === null ||
+              simPrefs.playbackCourseStep === undefined ||
+              simPrefs.playbackCourseStep >= totalBaseCourses)
+          ) {
+            onChangeSimPrefs({ playbackCourseStep: 1 });
+          }
+          return nextPlaying;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [engineMode, simPrefs.kinematics3dPlaying, simPrefs.playbackCourseStep, totalBaseCourses, onChangeSimPrefs]);
+
   useEffect(() => {
     if (engineMode === 'standard_2d') {
       customCanvasGetterRef.current = null;
@@ -285,14 +316,6 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
     }, 0);
   }, [activeGuideBarIds, visibleBars, guideBarWireMetrics]);
 
-  const selectEngineView = (mode: SimulationEngineMode) => {
-    if (mode === 'kinematics_3d') setIsCoursePlaying(false);
-    onChangeSimPrefs({
-      engineMode: mode,
-      displayMode: 'fabric',
-    });
-  };
-
   // Single click: select guide bar for threading editing
   const handleSelectGuideBar = (gbId: GuideBarId) => {
     onChangeSimPrefs({
@@ -340,7 +363,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
 
   const customViewport =
     engineMode === 'standard_2d' ? undefined : isLocked ? (
-      <div className="w-full h-[calc(100vh-14px)] min-h-[460px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-4">
+      <div className="w-full h-[calc(100vh-124px)] lg:h-[calc(100vh-64px)] min-h-[440px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-4">
         <div className="w-12 h-12 rounded-xl bg-[#293241] border border-amber-500/50 flex items-center justify-center text-amber-300">
           <Lock className="w-6 h-6" />
         </div>
@@ -428,90 +451,113 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
   const kinematicsPreset = simPrefs.kinematics3dCameraPreset ?? 'front';
   const kinematicsLightBackdrop = simPrefs.kinematics3dLightBackdrop ?? false;
 
-  // Compact Studio Left CAD Sidebar Sections
+  // Default Open Left Sidebar: Header + Taraklar + Desen Ölçeği & İplik ONLY
   const leftSidebarTop = (
     <>
-      {/* 1. View Modes + Live FPS + Sidebar Collapse Toggle */}
-      <div className="p-2.5 space-y-2">
-        <div className="flex items-center justify-between gap-1.5">
-          <span className="text-[11px] font-semibold text-[#98C1D9]">Görünüm Modu</span>
-          <div className="flex items-center gap-1.5">
-            <span
-              className={`inline-flex items-center gap-1 text-[11px] font-mono font-semibold tabular-nums ${fpsColorClass}`}
-              title="Anlık ekran yenileme hızı (FPS)"
-            >
-              <Activity className="w-3 h-3 shrink-0" />
-              <span>{fps} FPS</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setSidebarCollapsed(true)}
-              className="hidden lg:flex w-6 h-6 items-center justify-center rounded border border-[#324056] bg-[#293241] hover:bg-[#3D5A80] text-[#98C1D9] hover:text-[#E0FBFC] cursor-pointer transition-colors"
-              title="Araç Panelini Daralt"
-            >
-              <PanelLeftClose className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-1">
+      {/* 1. Compact Header + FPS + Sidebar Collapse Toggle */}
+      <div className="px-2.5 py-2 flex items-center justify-between gap-1.5">
+        <span className="text-xs font-bold text-[#F1F5F9]">Simülasyon</span>
+        <div className="flex items-center gap-1.5">
+          <span
+            className={`inline-flex items-center gap-1 text-[11px] font-mono font-semibold tabular-nums ${fpsColorClass}`}
+            title="Anlık ekran yenileme hızı (FPS)"
+          >
+            <Activity className="w-3 h-3 shrink-0" />
+            <span>{fps} FPS</span>
+          </span>
           <button
             type="button"
-            onClick={() => selectEngineView('standard_2d')}
-            className={`h-7.5 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
-              engineMode === 'standard_2d'
-                ? 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC]'
-                : 'bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
-            }`}
+            onClick={() => setSidebarCollapsed(true)}
+            className="hidden lg:flex w-6 h-6 items-center justify-center rounded border border-[#324056] bg-[#293241] hover:bg-[#3D5A80] text-[#98C1D9] hover:text-[#E0FBFC] cursor-pointer transition-colors"
+            title="Araç Panelini Daralt ([)"
           >
-            <LayoutTemplate className="w-3.5 h-3.5 shrink-0" />
-            <span>Kumaş 2D</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => selectEngineView('gpu_2d')}
-            className={`h-7.5 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
-              engineMode === 'gpu_2d'
-                ? 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC]'
-                : 'bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
-            }`}
-          >
-            <Cpu className="w-3.5 h-3.5 shrink-0" />
-            <span>Vektör 2D</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => selectEngineView('fabric_3d')}
-            className={`h-7.5 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
-              engineMode === 'fabric_3d'
-                ? 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC]'
-                : 'bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
-            }`}
-          >
-            <Box className="w-3.5 h-3.5 shrink-0" />
-            <span>3D Kumaş</span>
-            {!canUse3D && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => selectEngineView('kinematics_3d')}
-            className={`h-7.5 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
-              engineMode === 'kinematics_3d'
-                ? 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC]'
-                : 'bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
-            }`}
-          >
-            <Cog className="w-3.5 h-3.5 shrink-0" />
-            <span>3D Tarak</span>
-            {!canUse3D && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
+            <PanelLeftClose className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* 2. Pattern Scale (Width X, Height Y, & Global Yarn Thickness) */}
+      {/* 2. Unified Active Guide Bars List (Single-click = Edit, Double-click = Passive/Active) */}
+      <div className="p-2.5 space-y-1.5">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[11px] font-semibold text-[#98C1D9] flex items-center gap-1">
+            <Eye className="w-3.5 h-3.5 text-[#98C1D9]" />
+            <span>Taraklar</span>
+          </span>
+          <span
+            className="text-[11px] font-mono text-[#E0FBFC] tabular-nums"
+            title="Görünür aktif tarakların toplam tel sayısı"
+          >
+            {totalVisibleWires.toLocaleString('tr-TR')} tel
+          </span>
+        </div>
+
+        <div className="space-y-1">
+          {activeGuideBarIds.map((gbId) => {
+            const cfg = pattern.guideBars?.[gbId];
+            const metrics = guideBarWireMetrics[gbId];
+            const isVisible = visibleBars[gbId] !== false;
+            const isSelected = selectedEditingBar === gbId;
+            const wireCount = metrics?.requiredYarnCount ?? 0;
+
+            return (
+              <button
+                key={gbId}
+                type="button"
+                onClick={() => handleSelectGuideBar(gbId)}
+                onDoubleClick={(e) => {
+                  e.preventDefault();
+                  handleToggleGuideBarPassive(gbId);
+                }}
+                title={`${gbId}: ${wireCount.toLocaleString('tr-TR')} tel — Tek tık: Düzenle · Çift tık: ${
+                  isVisible ? 'Pasif Yap' : 'Aktif Et'
+                }`}
+                className={`w-full px-2 py-1.5 rounded-md text-[11px] font-mono font-semibold flex items-center justify-between gap-2 border transition-colors cursor-pointer select-none ${
+                  !isVisible
+                    ? isSelected
+                      ? 'bg-[#151B26] border-[#98C1D9]/60 text-[#7C90AA] line-through opacity-75'
+                      : 'bg-[#151B26]/80 border-[#253042] text-[#7C90AA] line-through opacity-55 hover:opacity-85'
+                    : isSelected
+                    ? 'bg-[#3D5A80]/45 border-[#98C1D9] text-[#E0FBFC]'
+                    : 'bg-[#293241] border-[#324056] text-[#E2ECF5] hover:border-[#4A6C96] hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
+                    style={{
+                      backgroundColor: cfg?.color || '#98C1D9',
+                      opacity: isVisible ? 1 : 0.3,
+                    }}
+                  />
+                  <span>{gbId}</span>
+                </span>
+                <span
+                  className={`tabular-nums ${
+                    isVisible
+                      ? isSelected
+                        ? 'text-[#E0FBFC]'
+                        : 'text-[#98C1D9]'
+                      : 'text-[#7C90AA]'
+                  }`}
+                >
+                  {wireCount.toLocaleString('tr-TR')} tel
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <p className="text-[10px] text-[#7C90AA] leading-tight">
+          Tek tık: Düzenle · Çift tık: Pasif / Aktif
+        </p>
+        {maxActiveGuideBars < 6 && (
+          <p className="text-[10px] text-amber-300 leading-tight">
+            Demo: En fazla {maxActiveGuideBars} aktif tarak kullanılabilir.
+          </p>
+        )}
+      </div>
+
+      {/* 3. Pattern Scale (Width X, Height Y, & Global Yarn Thickness) */}
       <div className="p-2.5 space-y-1.5">
         <div className="flex items-center justify-between text-[11px]">
           <span className="font-semibold text-[#98C1D9]">Desen Ölçeği &amp; İplik</span>
@@ -567,7 +613,6 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
             </div>
           </div>
 
-          {/* Shared Global Fine Yarn Thickness Slider */}
           <div className="bg-[#293241] px-2 py-1 rounded-md border border-[#324056] space-y-1">
             <div className="flex items-center justify-between text-[11px]">
               <span className="font-medium text-[#E2ECF5]">İplik Kalınlığı</span>
@@ -591,12 +636,16 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
           </div>
         </div>
       </div>
+    </>
+  );
 
-      {/* 2.2 MODE-SPECIFIC CONTROLS (ONLY SHOWN FOR THE ACTIVE VIEWPORT MODE!) */}
+  // Mode-exclusive viewport controls nested inside Gelişmiş Ayarlar accordion
+  const modeAdvancedControls = (
+    <>
       {engineMode === 'gpu_2d' && (
-        <div className="p-2.5 space-y-1.5">
+        <div className="space-y-1.5 pb-2 border-b border-[#253042]">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-semibold text-[#98C1D9]">Vektör 2D Kontrolleri</span>
+            <span className="font-semibold text-[#98C1D9]">Vektör 2D Görünüm</span>
             <span className="font-mono text-[#E0FBFC] tabular-nums">%{gpu2dZoomPercent}</span>
           </div>
           <div className="flex items-center justify-between gap-1 bg-[#151B26] p-1 rounded-md border border-[#324056]">
@@ -637,7 +686,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
       )}
 
       {engineMode === 'fabric_3d' && !isLocked && (
-        <div className="p-2.5 space-y-1.5 text-[11px]">
+        <div className="space-y-1.5 pb-2 border-b border-[#253042] text-[11px]">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-[#98C1D9]">3D Kumaş Kontrolleri</span>
             <div className="flex items-center gap-1">
@@ -740,7 +789,7 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
                 step={10}
                 value={fabric3dLightAngle}
                 onChange={(e) => onChangeSimPrefs({ fabric3dLightAngle: parseInt(e.target.value, 10) })}
-                className="w-full h-1 accent-[#EE6C4D]"
+                className="w-full h-1 accent-[#98C1D9]"
               />
             </label>
           </div>
@@ -748,83 +797,24 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
       )}
 
       {engineMode === 'kinematics_3d' && !isLocked && (
-        <div className="p-2.5 space-y-1.5 text-[11px]">
+        <div className="space-y-1.5 pb-2 border-b border-[#253042] text-[11px]">
           <div className="flex items-center justify-between">
-            <span className="font-semibold text-[#98C1D9]">3D Tarak Kontrolleri</span>
-            <div className="flex items-center gap-1.5">
-              <span className="font-mono text-[#E0FBFC] tabular-nums">
-                K {kinematicsTelemetry.currentCourse + 1}/{kinematicsTelemetry.totalCourses}
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  onChangeSimPrefs({ kinematics3dLightBackdrop: !kinematicsLightBackdrop })
-                }
-                title={kinematicsLightBackdrop ? 'Koyu Zemin' : 'Açık Teknik Zemin'}
-                className="w-6 h-6 rounded bg-[#293241] text-[#A7B7CC] hover:text-white flex items-center justify-center cursor-pointer"
-              >
-                {kinematicsLightBackdrop ? (
-                  <Moon className="w-3 h-3" />
-                ) : (
-                  <Sun className="w-3 h-3" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-4 gap-1">
+            <span className="font-semibold text-[#98C1D9]">3D Tarak Kamerası</span>
             <button
               type="button"
-              onClick={() => {
-                onChangeSimPrefs({ kinematics3dPlaying: false });
-                kinematics3dActionsRef.current?.jumpToCourse(kinematicsTelemetry.currentCourse - 1);
-              }}
-              title="Önceki Kurs"
-              className="h-7 rounded bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] flex items-center justify-center cursor-pointer"
+              onClick={() =>
+                onChangeSimPrefs({ kinematics3dLightBackdrop: !kinematicsLightBackdrop })
+              }
+              title={kinematicsLightBackdrop ? 'Koyu Zemin' : 'Açık Teknik Zemin'}
+              className="w-6 h-6 rounded bg-[#293241] text-[#A7B7CC] hover:text-white flex items-center justify-center cursor-pointer"
             >
-              <SkipBack className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeSimPrefs({ kinematics3dPlaying: !kinematicsPlaying })}
-              className={`col-span-2 h-7 rounded font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                kinematicsPlaying
-                  ? 'bg-[#EE6C4D] hover:bg-[#E05A3B] text-white'
-                  : 'bg-[#3D5A80] hover:bg-[#496B96] text-[#E0FBFC]'
-              }`}
-            >
-              {kinematicsPlaying ? (
-                <Pause className="w-3.5 h-3.5" />
+              {kinematicsLightBackdrop ? (
+                <Moon className="w-3 h-3" />
               ) : (
-                <Play className="w-3.5 h-3.5" />
+                <Sun className="w-3 h-3" />
               )}
-              <span>{kinematicsPlaying ? 'Duraklat' : 'Oynat'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onChangeSimPrefs({ kinematics3dPlaying: false });
-                kinematics3dActionsRef.current?.jumpToCourse(kinematicsTelemetry.currentCourse + 1);
-              }}
-              title="Sonraki Kurs"
-              className="h-7 rounded bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] flex items-center justify-center cursor-pointer"
-            >
-              <SkipForward className="w-3.5 h-3.5" />
             </button>
           </div>
-
-          <input
-            type="range"
-            min={0}
-            max={Math.max(0, kinematicsTelemetry.totalCourses - 1)}
-            value={kinematicsTelemetry.currentCourse}
-            onChange={(e) => {
-              onChangeSimPrefs({ kinematics3dPlaying: false });
-              kinematics3dActionsRef.current?.jumpToCourse(parseInt(e.target.value, 10));
-            }}
-            aria-label="3D Tarak Kurs Konumu"
-            className="w-full h-1.5 accent-[#98C1D9] cursor-pointer"
-          />
 
           <div className="flex items-center justify-between gap-1 bg-[#151B26] px-2 py-1 rounded border border-[#324056]">
             <span className="text-[#A7B7CC]">Hız</span>
@@ -872,174 +862,177 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
           </div>
         </div>
       )}
-
-      {/* 2.5 Course-by-course Playback (hidden in kinematics_3d to avoid duplicate playback controls) */}
-      {engineMode !== 'kinematics_3d' && (
-        <div className="p-2.5 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-semibold text-[#98C1D9]">Kurs Akışı</span>
-            <span className="font-mono text-[#E0FBFC] tabular-nums">
-              {clampedCourseLimit !== null
-                ? `K ${clampedCourseLimit} / ${totalBaseCourses}`
-                : `Tümü (${totalBaseCourses}K)`}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-5 gap-1">
-            <button
-              type="button"
-              onClick={handleRewindCourses}
-              title="İlk kursa sar (K1)"
-              className="h-7 rounded-md bg-[#293241] border border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96] flex items-center justify-center cursor-pointer transition-colors"
-            >
-              <SkipBack className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleStepBackCourse}
-              title="Önceki kurs (-1K)"
-              className="h-7 rounded-md bg-[#293241] border border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96] flex items-center justify-center cursor-pointer transition-colors"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleCoursePlay}
-              title={isCoursePlaying ? 'Durdur' : 'Kurs kurs oynat'}
-              className={`h-7 rounded-md border flex items-center justify-center cursor-pointer transition-colors ${
-                isCoursePlaying
-                  ? 'bg-[#EE6C4D] border-[#EE6C4D] text-white'
-                  : 'bg-[#3D5A80] border-[#98C1D9]/60 text-[#E0FBFC] hover:bg-[#4A6C96]'
-              }`}
-            >
-              {isCoursePlaying ? (
-                <Pause className="w-3.5 h-3.5" />
-              ) : (
-                <Play className="w-3.5 h-3.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={handleStepForwardCourse}
-              title="Sonraki kurs (+1K)"
-              className="h-7 rounded-md bg-[#293241] border border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96] flex items-center justify-center cursor-pointer transition-colors"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleShowAllCourses}
-              title="Tüm kursları göster"
-              className={`h-7 rounded-md border flex items-center justify-center cursor-pointer transition-colors text-[10px] font-semibold ${
-                clampedCourseLimit === null && !isCoursePlaying
-                  ? 'bg-[#3D5A80]/60 border-[#98C1D9]/50 text-[#E0FBFC]'
-                  : 'bg-[#293241] border-[#324056] text-[#A7B7CC] hover:text-white hover:border-[#4A6C96]'
-              }`}
-            >
-              <RotateCcw className="w-3 h-3" />
-            </button>
-          </div>
-
-          <input
-            type="range"
-            min={1}
-            max={totalBaseCourses}
-            value={clampedCourseLimit ?? totalBaseCourses}
-            onChange={(e) => {
-              setIsCoursePlaying(false);
-              const val = Number(e.target.value);
-              onChangeSimPrefs({
-                playbackCourseStep: val >= totalBaseCourses ? null : val,
-              });
-            }}
-            aria-label="Kurs adımı"
-            className="w-full h-1.5 accent-[#98C1D9] cursor-pointer"
-          />
-        </div>
-      )}
-
-      {/* 3. Unified Active Guide Bars List (Single-click = Edit, Double-click = Passive/Active) */}
-      <div className="p-2.5 space-y-1.5">
-        <div className="flex items-center justify-between gap-1">
-          <span className="text-[11px] font-semibold text-[#98C1D9] flex items-center gap-1">
-            <Eye className="w-3.5 h-3.5 text-[#98C1D9]" />
-            <span>Taraklar</span>
-          </span>
-          <span
-            className="text-[11px] font-mono text-[#E0FBFC] tabular-nums"
-            title="Görünür aktif tarakların toplam tel sayısı"
-          >
-            {totalVisibleWires.toLocaleString('tr-TR')} tel
-          </span>
-        </div>
-
-        <div className="space-y-1">
-          {activeGuideBarIds.map((gbId) => {
-            const cfg = pattern.guideBars?.[gbId];
-            const metrics = guideBarWireMetrics[gbId];
-            const isVisible = visibleBars[gbId] !== false;
-            const isSelected = selectedEditingBar === gbId;
-            const wireCount = metrics?.requiredYarnCount ?? 0;
-
-            return (
-              <button
-                key={gbId}
-                type="button"
-                onClick={() => handleSelectGuideBar(gbId)}
-                onDoubleClick={(e) => {
-                  e.preventDefault();
-                  handleToggleGuideBarPassive(gbId);
-                }}
-                title={`${gbId}: ${wireCount.toLocaleString('tr-TR')} tel — Tek tık: Düzenle · Çift tık: ${
-                  isVisible ? 'Pasif Yap' : 'Aktif Et'
-                }`}
-                className={`w-full px-2 py-1.5 rounded-md text-[11px] font-mono font-semibold flex items-center justify-between gap-2 border transition-colors cursor-pointer select-none ${
-                  !isVisible
-                    ? isSelected
-                      ? 'bg-[#151B26] border-[#98C1D9]/60 text-[#7C90AA] line-through opacity-75'
-                      : 'bg-[#151B26]/80 border-[#253042] text-[#7C90AA] line-through opacity-55 hover:opacity-85'
-                    : isSelected
-                    ? 'bg-[#3D5A80]/45 border-[#98C1D9] text-[#E0FBFC]'
-                    : 'bg-[#293241] border-[#324056] text-[#E2ECF5] hover:border-[#4A6C96] hover:text-white'
-                }`}
-              >
-                <span className="flex items-center gap-1.5">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
-                    style={{
-                      backgroundColor: cfg?.color || '#98C1D9',
-                      opacity: isVisible ? 1 : 0.3,
-                    }}
-                  />
-                  <span>{gbId}</span>
-                </span>
-                <span
-                  className={`tabular-nums ${
-                    isVisible
-                      ? isSelected
-                        ? 'text-[#E0FBFC]'
-                        : 'text-[#98C1D9]'
-                      : 'text-[#7C90AA]'
-                  }`}
-                >
-                  {wireCount.toLocaleString('tr-TR')} tel
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <p className="text-[10px] text-[#7C90AA] leading-tight">
-          Tek tık: Düzenle · Çift tık: Pasif / Aktif
-        </p>
-        {maxActiveGuideBars < 6 && (
-          <p className="text-[10px] text-amber-300 leading-tight">
-            Demo: En fazla {maxActiveGuideBars} aktif tarak kullanılabilir.
-          </p>
-        )}
-      </div>
     </>
   );
+
+  // Floating Bottom-Center Course Playback Bar (all 4 modes)
+  const playbackFloatingBar = isLocked ? undefined : engineMode === 'kinematics_3d' ? (
+    <div className="inline-flex items-center gap-1.5 bg-[#1D2432]/92 backdrop-blur-xs border border-[#324056] rounded-full px-3 py-1.5 shadow-2xl text-xs max-w-full overflow-x-auto no-scrollbar">
+      <button
+        type="button"
+        onClick={() => {
+          onChangeSimPrefs({ kinematics3dPlaying: false });
+          kinematics3dActionsRef.current?.jumpToCourse(0);
+        }}
+        title="İlk Kursa Sar"
+        className="w-7 h-7 rounded-full bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] flex items-center justify-center cursor-pointer shrink-0"
+      >
+        <SkipBack className="w-3.5 h-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onChangeSimPrefs({ kinematics3dPlaying: false });
+          kinematics3dActionsRef.current?.jumpToCourse(kinematicsTelemetry.currentCourse - 1);
+        }}
+        title="Önceki Kurs (-1K)"
+        className="w-7 h-7 rounded-full bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] flex items-center justify-center cursor-pointer shrink-0"
+      >
+        <ChevronLeft className="w-3.5 h-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => onChangeSimPrefs({ kinematics3dPlaying: !kinematicsPlaying })}
+        title="Oynat / Durdur (Space)"
+        className={`h-7 px-3 rounded-full font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
+          kinematicsPlaying
+            ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/60'
+            : 'bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC]'
+        }`}
+      >
+        {kinematicsPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+        <span>{kinematicsPlaying ? 'Durdur' : 'Oynat'}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onChangeSimPrefs({ kinematics3dPlaying: false });
+          kinematics3dActionsRef.current?.jumpToCourse(kinematicsTelemetry.currentCourse + 1);
+        }}
+        title="Sonraki Kurs (+1K)"
+        className="w-7 h-7 rounded-full bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] flex items-center justify-center cursor-pointer shrink-0"
+      >
+        <ChevronRight className="w-3.5 h-3.5" />
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={Math.max(0, kinematicsTelemetry.totalCourses - 1)}
+        value={kinematicsTelemetry.currentCourse}
+        onChange={(e) => {
+          onChangeSimPrefs({ kinematics3dPlaying: false });
+          kinematics3dActionsRef.current?.jumpToCourse(parseInt(e.target.value, 10));
+        }}
+        aria-label="3D Tarak Kurs Konumu"
+        className="w-24 sm:w-32 h-1.5 accent-[#98C1D9] cursor-pointer"
+      />
+      <span className="font-mono text-[11px] font-semibold text-[#E0FBFC] tabular-nums whitespace-nowrap">
+        Kurs {kinematicsTelemetry.currentCourse + 1}/{kinematicsTelemetry.totalCourses}
+      </span>
+      <kbd className="hidden md:inline px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
+        Space
+      </kbd>
+    </div>
+  ) : (
+    <div className="inline-flex items-center gap-1.5 bg-[#1D2432]/92 backdrop-blur-xs border border-[#324056] rounded-full px-3 py-1.5 shadow-2xl text-xs max-w-full overflow-x-auto no-scrollbar">
+      <button
+        type="button"
+        onClick={handleRewindCourses}
+        title="İlk kursa sar (K1)"
+        className="w-7 h-7 rounded-full bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] flex items-center justify-center cursor-pointer shrink-0"
+      >
+        <SkipBack className="w-3.5 h-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={handleStepBackCourse}
+        title="Önceki kurs (-1K)"
+        className="w-7 h-7 rounded-full bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] flex items-center justify-center cursor-pointer shrink-0"
+      >
+        <ChevronLeft className="w-3.5 h-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={handleToggleCoursePlay}
+        title="Kurs kurs oynat / durdur (Space)"
+        className={`h-7 px-3 rounded-full font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
+          isCoursePlaying
+            ? 'bg-[#3D5A80] text-[#E0FBFC] border border-[#98C1D9]/60'
+            : 'bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC]'
+        }`}
+      >
+        {isCoursePlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+        <span>{isCoursePlaying ? 'Durdur' : 'Oynat'}</span>
+      </button>
+      <button
+        type="button"
+        onClick={handleStepForwardCourse}
+        title="Sonraki kurs (+1K)"
+        className="w-7 h-7 rounded-full bg-[#293241] hover:bg-[#323E52] text-[#E0FBFC] flex items-center justify-center cursor-pointer shrink-0"
+      >
+        <ChevronRight className="w-3.5 h-3.5" />
+      </button>
+      <input
+        type="range"
+        min={1}
+        max={totalBaseCourses}
+        value={clampedCourseLimit ?? totalBaseCourses}
+        onChange={(e) => {
+          setIsCoursePlaying(false);
+          const val = Number(e.target.value);
+          onChangeSimPrefs({
+            playbackCourseStep: val >= totalBaseCourses ? null : val,
+          });
+        }}
+        aria-label="Kurs adımı"
+        className="w-24 sm:w-32 h-1.5 accent-[#98C1D9] cursor-pointer"
+      />
+      <span className="font-mono text-[11px] font-semibold text-[#E0FBFC] tabular-nums whitespace-nowrap">
+        {clampedCourseLimit !== null
+          ? `Kurs ${clampedCourseLimit}/${totalBaseCourses}`
+          : `Tümü (${totalBaseCourses}K)`}
+      </span>
+      <button
+        type="button"
+        onClick={handleShowAllCourses}
+        title="Tüm kursları göster"
+        className={`h-7 px-2 rounded-full text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors shrink-0 ${
+          clampedCourseLimit === null && !isCoursePlaying
+            ? 'bg-[#3D5A80] text-[#E0FBFC]'
+            : 'bg-[#293241] text-[#A7B7CC] hover:text-white'
+        }`}
+      >
+        <RotateCcw className="w-3 h-3" />
+        <span className="hidden sm:inline">Tümü</span>
+      </button>
+      <kbd className="hidden md:inline px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
+        Space
+      </kbd>
+    </div>
+  );
+
+  const activeModeLabel =
+    engineMode === 'gpu_2d'
+      ? 'Vektör 2D'
+      : engineMode === 'fabric_3d'
+      ? '3D Kumaş'
+      : engineMode === 'kinematics_3d'
+      ? '3D Tarak'
+      : 'Kumaş 2D';
+
+  const customZoomLabel = engineMode === 'gpu_2d' ? `%${gpu2dZoomPercent}` : undefined;
+  const onCustomZoomIn =
+    engineMode === 'gpu_2d' ? () => gpu2dActionsRef.current?.zoomIn() : undefined;
+  const onCustomZoomOut =
+    engineMode === 'gpu_2d' ? () => gpu2dActionsRef.current?.zoomOut() : undefined;
+  const onCustomFitView =
+    engineMode === 'gpu_2d'
+      ? () => gpu2dActionsRef.current?.fitView()
+      : engineMode === 'fabric_3d'
+      ? () => fabric3dActionsRef.current?.applyPreset('front')
+      : engineMode === 'kinematics_3d'
+      ? () => kinematics3dActionsRef.current?.applyPreset('front')
+      : undefined;
 
   return (
     <div className="w-full">
@@ -1066,6 +1059,13 @@ export const SimulationModeShell: React.FC<SimulationModeShellProps> = ({
         onChangeSimPrefs={onChangeSimPrefs}
         embeddedInShell={true}
         leftSidebarTop={leftSidebarTop}
+        leftSidebarAdvancedTop={modeAdvancedControls}
+        canvasBottomOverlay={playbackFloatingBar}
+        activeModeLabel={activeModeLabel}
+        customZoomLabel={customZoomLabel}
+        onCustomZoomIn={onCustomZoomIn}
+        onCustomZoomOut={onCustomZoomOut}
+        onCustomFitView={onCustomFitView}
         customViewport={customViewport}
         customViewportLabel={customViewportLabel}
         customViewportSuffix={customViewportSuffix}

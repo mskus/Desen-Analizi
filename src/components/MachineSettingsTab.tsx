@@ -345,7 +345,14 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       setSubTab(machinePrefs.subTab);
       setTargetYarnInput(machinePrefs.targetYarnInput);
       if (machinePrefs.selectedPlannerGbs.length > 0) {
-        setSelectedPlannerGbs(machinePrefs.selectedPlannerGbs);
+        const activeOnly = machinePrefs.selectedPlannerGbs.filter((id) =>
+          Boolean(guideBars[id]?.active)
+        );
+        if (activeOnly.length > 0) {
+          setSelectedPlannerGbs(activeOnly);
+        } else {
+          setSelectedPlannerGbs(ALL_GB_IDS.filter((id) => Boolean(guideBars[id]?.active)));
+        }
       }
       setPlannerMode(machinePrefs.plannerMode);
       setPlannerAdaptMode(machinePrefs.plannerAdaptMode);
@@ -842,11 +849,17 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
       if (activeGbIds.length > 0) {
         setSelectedPlannerGbs([...activeGbIds]);
       }
+    } else if (activeGbIds.length > 0) {
+      setSelectedPlannerGbs((prev) => {
+        const pruned = prev.filter((id) => Boolean(guideBars[id]?.active));
+        if (pruned.length === prev.length && pruned.length > 0) return prev;
+        return pruned.length > 0 ? pruned : [...activeGbIds];
+      });
     }
-  }, [activeGbKey, activeGbIds]);
+  }, [activeGbKey, activeGbIds, guideBars]);
 
   const effectiveSelectedGbs = useMemo(() => {
-    const valid = selectedPlannerGbs.filter((id) => Boolean(guideBars[id]));
+    const valid = selectedPlannerGbs.filter((id) => Boolean(guideBars[id]?.active));
     if (valid.length > 0) return valid;
     return activeGbIds.length > 0 ? activeGbIds : ['GB1' as GuideBarId];
   }, [selectedPlannerGbs, guideBars, activeGbIds]);
@@ -857,8 +870,10 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
     effectiveSelectedGbs.length === activeGbIds.length;
 
   const togglePlannerGb = (id: GuideBarId) => {
+    if (!guideBars[id]?.active) return;
     setSelectedPlannerGbs((prev) => {
-      const base = prev.length > 0 ? prev : activeGbIds;
+      const activePrev = prev.filter((item) => Boolean(guideBars[item]?.active));
+      const base = activePrev.length > 0 ? activePrev : activeGbIds;
       if (base.includes(id)) {
         const next = base.filter((item) => item !== id);
         return next.length > 0 ? next : base;
@@ -2582,21 +2597,25 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                 {ALL_GB_IDS.map((gbId) => {
                   const gb = guideBars[gbId];
                   const m = gbMetricsMap[gbId];
-                  const isSelected = effectiveSelectedGbs.includes(gbId);
+                  const isActiveBar = Boolean(gb?.active);
+                  const isSelected = isActiveBar && effectiveSelectedGbs.includes(gbId);
                   return (
                     <button
                       key={gbId}
                       type="button"
+                      disabled={!isActiveBar}
                       onClick={() => togglePlannerGb(gbId)}
-                      className={`px-2.5 py-1.5 rounded-md text-xs font-mono border inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                        isSelected
-                          ? 'bg-slate-800 text-white border-blue-500/80 font-semibold'
-                          : 'bg-[#0B0F17] text-slate-400 border-slate-800 hover:text-slate-200'
-                      } ${!gb?.active ? 'opacity-55' : ''}`}
+                      className={`px-2.5 py-1.5 rounded-md text-xs font-mono border inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        !isActiveBar
+                          ? 'bg-[#0B0F17]/50 text-slate-500 border-slate-800/70 opacity-45 cursor-not-allowed'
+                          : isSelected
+                          ? 'bg-slate-800 text-white border-blue-500/80 font-semibold cursor-pointer'
+                          : 'bg-[#0B0F17] text-slate-400 border-slate-800 hover:text-slate-200 cursor-pointer'
+                      }`}
                       title={
-                        gb?.active && m
+                        isActiveBar && m
                           ? `${gbId}: ${m.requiredYarnCount} Tel (${gb.threading || 'Full'})`
-                          : `${gbId} (Pasif)`
+                          : `${gbId} pasif — önce Tarak & İplikler sekmesinden aktif edin`
                       }
                     >
                       <span
@@ -2604,7 +2623,7 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                         style={{ backgroundColor: gb?.color || '#6E9AC8' }}
                       />
                       <span>{gbId}</span>
-                      {gb?.active && m && (
+                      {isActiveBar && m && (
                         <span className="text-[11px] text-slate-400 font-normal">
                           {m.requiredYarnCount}T
                         </span>

@@ -274,7 +274,7 @@ export function computeTechnicalAnalysis(params: {
   const warnCount = alerts.filter((a) => a.severity !== 'ok').length;
   const readinessStatus: TechnicalReadinessStatus = hasCritical
     ? 'blocked'
-    : warnCount > 0 || difficultyScore >= 50 || maxTension >= 28
+    : warnCount > 0 || difficultyScore >= 50 || isExtremeRisk || maxTension >= 28
     ? 'caution'
     : 'ready';
 

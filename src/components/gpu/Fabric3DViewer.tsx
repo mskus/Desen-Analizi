@@ -387,7 +387,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
 
   if (!gpuInfo.supported || contextLost) {
     return (
-      <div className="w-full h-[calc(100vh-120px)] lg:h-[calc(100vh-14px)] min-h-[440px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-3">
+      <div className="w-full h-[calc(100vh-124px)] lg:h-[calc(100vh-64px)] min-h-[440px] bg-transparent flex flex-col items-center justify-center p-6 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-amber-400" />
         <div className="text-sm font-bold text-[#F1F5F9]">
           {contextLost ? '3D Sahne Bağlamı Yenileniyor' : '3D Donanım Hızlandırma Algılanamadı'}
@@ -400,11 +400,11 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
   }
 
   return (
-    <div className="relative w-full h-[calc(100vh-120px)] lg:h-[calc(100vh-14px)] min-h-[440px] bg-transparent overflow-hidden select-none">
+    <div className="relative w-full h-[calc(100vh-124px)] lg:h-[calc(100vh-64px)] min-h-[440px] bg-transparent overflow-hidden select-none">
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* Minimal Top-Left Spec Badge (Zero Center Occlusion) */}
-      <div className="absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-2 bg-[#1D2432]/90 border border-[#324056] rounded-lg px-2.5 py-1 text-xs">
+      <div className="absolute top-14 left-3 z-10 flex flex-wrap items-center gap-2 bg-[#1D2432]/90 border border-[#324056] rounded-lg px-2.5 py-1 text-xs">
         <span className="flex items-center gap-1.5 font-semibold text-[#98C1D9]">
           <Box className="w-3.5 h-3.5" />
           <span>3D Kumaş &amp; İlmek</span>
