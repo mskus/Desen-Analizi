@@ -1,0 +1,1 @@
+import"./rolldown-runtime-XKyaHtl9.js";import{h as e}from"./vendor-charts-C9sAuQ-I.js";import{MachineSettingsTab as t}from"./MachineSettingsTab-DBxD0hRu.js";import{t as n}from"./vendor-react-C6-ymnav.js";e();var r=n(),i=e=>(0,r.jsx)(t,{...e,initialSubTab:`planner`});export{i as WirePlannerTab};
