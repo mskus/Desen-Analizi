@@ -1,0 +1,1 @@
+import"./rolldown-runtime-XKyaHtl9.js";import{h as e}from"./vendor-charts-Ca4JubQn.js";import{MachineSettingsTab as t}from"./MachineSettingsTab-vxPEqjw1.js";import{t as n}from"./vendor-react-CBGsqp0H.js";e();var r=n(),i=e=>(0,r.jsx)(t,{...e,initialSubTab:`machine`});export{i as MachineProfileTab};
