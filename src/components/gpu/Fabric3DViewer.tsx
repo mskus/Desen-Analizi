@@ -384,6 +384,7 @@ export const Fabric3DViewer: React.FC<Fabric3DViewerProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !gpuInfo.isSoftwareRenderer;
     controls.dampingFactor = 0.07;
+    controls.zoomToCursor = true;
     controls.minDistance = 2.0;
     controls.maxDistance = initialMaxExtent * 6 + 60;
     controlsRef.current = controls;

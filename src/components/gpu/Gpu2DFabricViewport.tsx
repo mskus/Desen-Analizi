@@ -655,8 +655,26 @@ export const Gpu2DFabricViewport: React.FC<Gpu2DFabricViewportProps> = ({
         updateCameraFrustum();
         return;
       }
+      const rect = renderer.domElement.getBoundingClientRect();
+      const ndcX = rect.width > 0 ? ((e.clientX - rect.left) / rect.width) * 2 - 1 : 0;
+      const ndcY = rect.height > 0 ? -(((e.clientY - rect.top) / rect.height) * 2 - 1) : 0;
+      const curW = Math.max(300, container.clientWidth);
+      const curH = Math.max(420, container.clientHeight);
+      const curAspect = curW / curH;
+      const oldHalfH = Math.max(fitH * 0.54, (fitW * 0.54) / curAspect) / zoomRef.current;
+      const oldHalfW = oldHalfH * curAspect;
+      const worldX = bounds.centerX + panOffsetRef.current.x + ndcX * oldHalfW;
+      const worldY = bounds.centerY + panOffsetRef.current.y + ndcY * oldHalfH;
+
       const factor = e.deltaY < 0 ? 1.14 : 0.88;
       const next = Math.max(0.4, Math.min(24, zoomRef.current * factor));
+      const newHalfH = Math.max(fitH * 0.54, (fitW * 0.54) / curAspect) / next;
+      const newHalfW = newHalfH * curAspect;
+
+      panOffsetRef.current = {
+        x: worldX - bounds.centerX - ndcX * newHalfW,
+        y: worldY - bounds.centerY - ndcY * newHalfH,
+      };
       zoomRef.current = next;
       setZoomFactor(next);
       updateCameraFrustum();

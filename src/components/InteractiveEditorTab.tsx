@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
 import {
   PatternData,
   PatternRow,
@@ -425,6 +425,13 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
   const touchDistRef = useRef<number | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const editorStageRef = useRef<HTMLDivElement | null>(null);
+  const pendingZoomAnchorRef = useRef<{
+    clientX: number;
+    clientY: number;
+    cx: number;
+    cy: number;
+  } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const liveFabricCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -520,6 +527,20 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [isAutoZoom, calculateEditorFitZoom]);
+
+  useLayoutEffect(() => {
+    const anchor = pendingZoomAnchorRef.current;
+    if (!anchor) return;
+    pendingZoomAnchorRef.current = null;
+    const stageEl = editorStageRef.current;
+    const container = containerRef.current;
+    if (!stageEl || !container) return;
+    const newRect = stageEl.getBoundingClientRect();
+    const driftX = newRect.left + anchor.cx * zoom - anchor.clientX;
+    const driftY = newRect.top + anchor.cy * zoom - anchor.clientY;
+    if (Math.abs(driftX) > 0.25) container.scrollLeft += driftX;
+    if (Math.abs(driftY) > 0.25) container.scrollTop += driftY;
+  }, [zoom]);
 
   // Editor settings live purely in shared in-memory state (no localStorage auto-save)
 
@@ -2583,12 +2604,24 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             onWheel={(e) => {
               if (e.ctrlKey || e.metaKey || e.altKey) {
                 e.preventDefault();
+                const stageEl = editorStageRef.current;
+                if (stageEl) {
+                  const rect = stageEl.getBoundingClientRect();
+                  pendingZoomAnchorRef.current = {
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                    cx: (e.clientX - rect.left) / zoom,
+                    cy: (e.clientY - rect.top) / zoom,
+                  };
+                }
                 setIsAutoZoom(false);
-                const delta = e.deltaY < 0 ? 0.08 : -0.08;
-                setZoom((z) => Math.max(0.35, Math.min(2.2, Math.round((z + delta) * 100) / 100)));
+                const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+                setZoom((z) =>
+                  Math.max(0.35, Math.min(2.2, Math.round(z * factor * 100) / 100))
+                );
               }
             }}
-            className={`p-1 bg-transparent flex justify-center select-none touch-pan-x touch-pan-y ${
+            className={`p-1 bg-transparent block select-none touch-pan-x touch-pan-y ${
               isNavMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
             } ${
               isFullscreen || isCanvasFullscreen
@@ -2597,6 +2630,7 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
             }`}
           >
             <div
+              className="mx-auto"
               style={{
                 width: `${Math.round(canvasWidth * zoom)}px`,
                 height: `${Math.round(canvasHeight * zoom)}px`,
@@ -2604,10 +2638,11 @@ export const InteractiveEditorTab: React.FC<InteractiveEditorTabProps> = ({
               }}
             >
               <div
+                ref={editorStageRef}
                 style={{
                   transform: `scale(${zoom})`,
                   transformOrigin: 'top left',
-                  transition: 'transform 0.1s ease-out',
+                  transition: 'none',
                 }}
               >
                 <canvas

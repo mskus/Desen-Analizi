@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
 import {
   PatternData,
   GuideBarId,
@@ -52,7 +52,6 @@ import {
   ChevronUp,
   PanelLeftOpen,
   X,
-  Menu,
   Eye,
   EyeOff,
 } from 'lucide-react';
@@ -574,6 +573,13 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
   const fabricCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const techContainerRef = useRef<HTMLDivElement | null>(null);
   const fabricContainerRef = useRef<HTMLDivElement | null>(null);
+  const fabricStageRef = useRef<HTMLDivElement | null>(null);
+  const pendingZoomAnchorRef = useRef<{
+    clientX: number;
+    clientY: number;
+    cx: number;
+    cy: number;
+  } | null>(null);
 
   const [containerWidth, setContainerWidth] = useState<number>(1200);
 
@@ -806,6 +812,29 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
       window.removeEventListener('fullscreenchange', handleResize);
     };
   }, [hasCustomViewport, isAutoZoom, applyHorizontalFit2D]);
+
+  useLayoutEffect(() => {
+    const anchor = pendingZoomAnchorRef.current;
+    if (!anchor) return;
+    pendingZoomAnchorRef.current = null;
+    const stageEl = fabricStageRef.current;
+    const container = fabricContainerRef.current;
+    if (!stageEl || !container) return;
+    const newRect = stageEl.getBoundingClientRect();
+    const driftX = newRect.left + anchor.cx * zoom - anchor.clientX;
+    const driftY = newRect.top + anchor.cy * zoom - anchor.clientY;
+    const prevLeft = container.scrollLeft;
+    const prevTop = container.scrollTop;
+    container.scrollLeft += driftX;
+    container.scrollTop += driftY;
+    const appliedX = container.scrollLeft - prevLeft;
+    const appliedY = container.scrollTop - prevTop;
+    const remX = driftX - appliedX;
+    const remY = driftY - appliedY;
+    if (Math.abs(remX) > 0.5 || Math.abs(remY) > 0.5) {
+      setPan2D((p) => ({ x: p.x - remX, y: p.y - remY }));
+    }
+  }, [zoom]);
 
   // Simulation settings live purely in shared in-memory state (NO localStorage auto-save!)
 
@@ -3644,46 +3673,17 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
 
       {/* MAIN CAD WORKSPACE: LEFT SIMPLIFIED SIDEBAR (DESKTOP) + FULL-BLEED VIEWPORT WITH OVERLAYS */}
       <div className="flex flex-col lg:flex-row items-start gap-2.5">
-        {sidebarCollapsed ? (
-          <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-9 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px]">
-            <button
-              type="button"
-              onClick={toggleSidebarCollapsed}
-              title="Simülasyon Araç Panelini Aç ([)"
-              className="w-7 h-7 rounded-md bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] flex items-center justify-center cursor-pointer transition-colors"
-            >
-              <PanelLeftOpen className="w-3.5 h-3.5" />
-            </button>
-            <span
-              className="mt-4 text-[11px] font-semibold text-[#98C1D9] tracking-wide select-none"
-              style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
-            >
-              Simülasyon
-            </span>
-          </aside>
-        ) : (
+        {!sidebarCollapsed && (
           <aside className="hidden lg:block lg:w-[248px] shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px] overflow-y-auto">
             {sidebarControlsContent}
           </aside>
         )}
 
-        {/* RIGHT FULL-BLEED SIMULATION VIEWPORT + FLOATING OVERLAYS */}
-        <div ref={viewportHostRef} className="flex-1 min-w-0 w-full relative">
-          {/* 1. Floating Top-Left Bar: Minimal Sidebar Toggle */}
-          <div className="hidden lg:flex absolute top-3 left-3 z-20 items-center gap-1.5 bg-[#1D2432]/92 backdrop-blur-xs border border-[#324056] rounded-lg px-1.5 py-1 shadow-lg">
-            <button
-              type="button"
-              onClick={toggleSidebarCollapsed}
-              title="Sol Araç Panelini Aç / Kapat ([)"
-              className="w-6.5 h-6.5 flex items-center justify-center rounded bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] cursor-pointer transition-colors shrink-0"
-            >
-              <Menu className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* 2. Collapsible Overlay Taar & Tarak Detayları Drawer (Left Bar List + All-Bars Multi-Color Split Matrix) */}
+        {/* RIGHT FULL-BLEED SIMULATION WORKSPACE (Taar drawer sits above viewport so opening pushes simulation down) */}
+        <div className="flex-1 min-w-0 w-full flex flex-col gap-2">
+          {/* 1. Collapsible Flow-Based Taar & Tarak Detayları Panel (pushes simulation viewport down) */}
           {isTaarExpanded && (
-            <div className="absolute top-14 left-3 right-3 z-30 max-h-[68vh] flex flex-col bg-[#1D2432]/98 backdrop-blur-sm border border-[#324056] rounded-xl shadow-2xl overflow-hidden select-none wk-animate-fade">
+            <div className="w-full max-h-[56vh] flex flex-col bg-[#1D2432]/98 backdrop-blur-sm border border-[#324056] rounded-xl shadow-2xl overflow-hidden select-none wk-animate-fade">
               {/* Header Strip */}
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[#253042] bg-[#151B26]/80 text-xs shrink-0">
                 <div className="flex items-center gap-2 min-w-0 flex-wrap">
@@ -4021,9 +4021,30 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                                     <span style={{ backgroundColor: splitColors[3] }} />
                                   </span>
                                 )}
-                                <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                                  {nIdx}
-                                </span>
+                                {(() => {
+                                  const textStyle: React.CSSProperties | undefined =
+                                    hasAny && splitColors.length <= 1
+                                      ? (() => {
+                                          const c = (splitColors[0] || gbColor || '#6E9AC8').replace('#', '');
+                                          const r = parseInt(c.slice(0, 2), 16) || 0;
+                                          const g = parseInt(c.slice(2, 4), 16) || 0;
+                                          const b = parseInt(c.slice(4, 6), 16) || 0;
+                                          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                                          return { color: lum > 158 ? '#0F172A' : '#FFFFFF' };
+                                        })()
+                                      : hasAny
+                                      ? {
+                                          color: '#FFFFFF',
+                                          WebkitTextStroke: '2.2px rgba(11, 15, 23, 0.92)',
+                                          paintOrder: 'stroke fill',
+                                        }
+                                      : undefined;
+                                  return (
+                                    <span className="relative z-10 leading-none" style={textStyle}>
+                                      {nIdx}
+                                    </span>
+                                  );
+                                })()}
                               </button>
                             );
                           })}
@@ -4045,44 +4066,55 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
             </div>
           )}
 
-          {/* 3. Floating Top-Right Bar: Taar Detayları + Mod + Icon-Only Yatay/Dikey Sığdır + Zoom */}
-          <div className="flex absolute top-3 right-3 z-20 items-center gap-1 bg-[#1D2432]/94 backdrop-blur-xs border border-[#324056] rounded-lg px-2 py-1 shadow-lg text-xs max-w-[calc(100%-24px)]">
-            <button
-              type="button"
-              onClick={() => setIsTaarExpanded((v) => !v)}
-              aria-expanded={isTaarExpanded}
-              title="Taar Dizimi & Tarak Detayları (T)"
-              className={`flex items-center gap-1.5 px-1.5 py-0.5 rounded cursor-pointer transition-colors min-w-0 ${
-                isTaarExpanded
-                  ? 'bg-[#3D5A80] text-[#E0FBFC]'
-                  : 'hover:bg-[#293241] text-[#F1F5F9]'
-              }`}
-            >
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
-              />
-              <span className="font-mono font-bold shrink-0">
-                Taar: {taarShowAll ? `Tümü (${activeBars.length})` : editingGbId}
-              </span>
-              <span className="hidden md:inline font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap">
-                <span className="text-emerald-400">{filledNeedlesCount}D</span>
-                <span className="text-[#4F617B] mx-0.5">/</span>
-                <span className="text-rose-400">{needleCols - filledNeedlesCount}B</span>
-              </span>
-              <span className="hidden sm:inline text-[#98C1D9] font-semibold shrink-0">
-                {isTaarExpanded ? 'Gizle ▴' : 'Detay ▾'}
-              </span>
-              <kbd className="hidden lg:inline px-1 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
-                T
-              </kbd>
-            </button>
+          {/* 2. Simulation Viewport Host + Floating Overlays */}
+          <div ref={viewportHostRef} className="w-full relative">
+            {/* Floating Top-Left Bar: Optional Floating Expand Button (when collapsed) + Taar Chip */}
+            <div className="absolute top-3 left-3 z-20 flex items-center gap-2 max-w-[calc(100%-24px)]">
+              {sidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={toggleSidebarCollapsed}
+                  title="Simülasyon Araç Panelini Aç ([)"
+                  aria-label="Simülasyon Araç Panelini Aç"
+                  className="hidden lg:flex w-8 h-8 items-center justify-center rounded-lg bg-[#1D2432]/92 backdrop-blur-xs border border-[#324056] hover:bg-[#3D5A80] text-[#E0FBFC] shadow-lg cursor-pointer transition-colors shrink-0"
+                >
+                  <PanelLeftOpen className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsTaarExpanded((v) => !v)}
+                aria-expanded={isTaarExpanded}
+                title="Taar İğne Dizimini Düzenle (T)"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1D2432]/92 backdrop-blur-xs border border-[#324056] hover:bg-[#293241] text-xs shadow-lg cursor-pointer transition-colors min-w-0"
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: currentGb?.color || '#98C1D9' }}
+                />
+                <span className="font-mono font-bold text-[#F1F5F9] shrink-0">
+                  Taar: {editingGbId}
+                </span>
+                <span className="font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap">
+                  <span className="text-emerald-400">{filledNeedlesCount}D</span>
+                  <span className="text-[#4F617B] mx-0.5">/</span>
+                  <span className="text-rose-400">{needleCols - filledNeedlesCount}B</span>
+                </span>
+                <span className="hidden sm:inline text-[#98C1D9] font-semibold ml-1 shrink-0">
+                  {isTaarExpanded ? 'Gizle ▴' : 'Düzenle ▾'}
+                </span>
+                <kbd className="hidden md:inline px-1 py-0.5 text-[10px] font-mono rounded bg-[#151B26] border border-[#324056] text-[#A7B7CC]">
+                  T
+                </kbd>
+              </button>
+            </div>
 
-            <span className="hidden sm:inline text-[#4F617B]">·</span>
-            <span className="hidden sm:inline px-1 font-semibold text-[#98C1D9]">
+            {/* 3. Floating Top-Right Bar: Mod + Icon-Only Yatay/Dikey Sığdır + Zoom */}
+          <div className="hidden sm:flex absolute top-3 right-3 z-20 items-center gap-1 bg-[#1D2432]/94 border border-[#324056] rounded-lg px-2 py-1 shadow-lg text-xs">
+            <span className="px-1 font-semibold text-[#98C1D9]">
               {activeModeLabel || 'Kumaş 2D'}
             </span>
-            <span className="hidden sm:inline text-[#4F617B]">·</span>
+            <span className="text-[#4F617B]">·</span>
 
             {/* Icon-only Horizontal & Vertical Fit Buttons */}
             <button
@@ -4201,10 +4233,20 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                 onWheel={(e) => {
                   if (e.ctrlKey || e.metaKey || e.altKey) {
                     e.preventDefault();
+                    const stageEl = fabricStageRef.current;
+                    if (stageEl) {
+                      const rect = stageEl.getBoundingClientRect();
+                      pendingZoomAnchorRef.current = {
+                        clientX: e.clientX,
+                        clientY: e.clientY,
+                        cx: (e.clientX - rect.left) / zoom,
+                        cy: (e.clientY - rect.top) / zoom,
+                      };
+                    }
                     setIsAutoZoom(false);
-                    const delta = e.deltaY < 0 ? 0.12 : -0.12;
+                    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
                     setZoom((prev) =>
-                      Math.max(0.2, Math.min(8.0, Math.round((prev + delta) * 100) / 100))
+                      Math.max(0.2, Math.min(8.0, Math.round(prev * factor * 100) / 100))
                     );
                   } else if (e.shiftKey) {
                     e.preventDefault();
@@ -4212,7 +4254,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                     setPan2D((prev) => ({ ...prev, x: prev.x + dx }));
                   }
                 }}
-                className={`px-1 pt-12 pb-16 overflow-auto bg-transparent flex justify-center touch-pan-x touch-pan-y ${
+                className={`px-1 pt-12 pb-16 overflow-auto bg-transparent block touch-pan-x touch-pan-y ${
                   isPanning2D ? 'cursor-grabbing select-none' : isShiftPressed ? 'cursor-grab' : ''
                 } ${
                   isFullscreen || externalFs
@@ -4221,6 +4263,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                 }`}
               >
                 <div
+                  className="mx-auto"
                   style={{
                     width: `${Math.round(fabricCanvasWidth * zoom)}px`,
                     height: `${Math.round(canvasHeight * zoom)}px`,
@@ -4228,13 +4271,14 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
                   }}
                 >
                   <div
+                    ref={fabricStageRef}
                     className="relative"
                     style={{
                       width: `${fabricCanvasWidth}px`,
                       height: `${canvasHeight}px`,
                       transform: `translate3d(${pan2D.x}px, ${pan2D.y}px, 0) scale(${zoom})`,
                       transformOrigin: 'top left',
-                      transition: isPanning2D ? 'none' : 'transform 0.12s ease-out',
+                      transition: 'none',
                     }}
                   >
                     <canvas
@@ -4335,6 +4379,7 @@ export const SimulationTab: React.FC<SimulationTabProps> = ({
               <div className="pointer-events-auto max-w-full">{canvasBottomOverlay}</div>
             </div>
           )}
+          </div>
         </div>
       </div>
 

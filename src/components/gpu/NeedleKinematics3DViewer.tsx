@@ -267,6 +267,7 @@ export const NeedleKinematics3DViewer: React.FC<NeedleKinematics3DViewerProps> =
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !gpuInfo.isSoftwareRenderer;
     controls.dampingFactor = 0.07;
+    controls.zoomToCursor = true;
     controls.minDistance = 2.8;
     controls.maxDistance = maxExtent * 5 + 80;
     controlsRef.current = controls;

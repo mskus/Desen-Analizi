@@ -22,19 +22,16 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
-  Focus,
   FolderOpen,
   HelpCircle,
   History,
   LayoutTemplate,
   Loader2,
   Lock,
-  Maximize2,
   Pencil,
   Redo2,
   Save,
   Search,
-  Star,
   Undo2,
   Upload,
   X,
@@ -77,13 +74,9 @@ interface CadTopBarProps {
   onApplyAdvisorFix?: (recommendation: AdvisorRecommendation, useSecondary?: boolean) => void;
   onApplyAllSafeFixes?: () => void;
   onOpenSafetySettings?: () => void;
-  viewFocusMode?: 'macro' | 'full';
-  onToggleViewFocusMode?: () => void;
   loupeEnabled?: boolean;
   onToggleLoupe?: () => void;
   onOpenHelpGuide?: () => void;
-  favoritePatterns?: PatternData[];
-  onToggleFavorite?: (pattern: PatternData) => void;
 }
 
 const MODULE_CONTEXT_TITLES: Partial<Record<ActiveTab, string>> = {
@@ -99,7 +92,7 @@ const MODULE_CONTEXT_TITLES: Partial<Record<ActiveTab, string>> = {
   logs: 'Sistem Logları',
 };
 
-type HeaderPopoverId = 'pattern' | 'favorites' | 'health' | 'save' | null;
+type HeaderPopoverId = 'pattern' | 'health' | 'save' | null;
 
 export const CadTopBar: React.FC<CadTopBarProps> = ({
   activeTab,
@@ -135,13 +128,9 @@ export const CadTopBar: React.FC<CadTopBarProps> = ({
   onApplyAdvisorFix,
   onApplyAllSafeFixes,
   onOpenSafetySettings,
-  viewFocusMode = 'full',
-  onToggleViewFocusMode,
   loupeEnabled = false,
   onToggleLoupe,
   onOpenHelpGuide,
-  favoritePatterns = [],
-  onToggleFavorite,
 }) => {
   const [openPopover, setOpenPopover] = useState<HeaderPopoverId>(null);
   const [isRenaming, setIsRenaming] = useState(false);
@@ -541,36 +530,9 @@ export const CadTopBar: React.FC<CadTopBarProps> = ({
               })}
             </div>
 
-            {/* Simulation Contextual Quick Tools: [Makro / Tüm Kumaş] & [Büyüteç (Loupe)] */}
-            <div className="hidden md:inline-flex items-center gap-1 shrink-0">
-              {onToggleViewFocusMode && (
-                <button
-                  type="button"
-                  onClick={onToggleViewFocusMode}
-                  aria-pressed={viewFocusMode === 'macro'}
-                  title={
-                    viewFocusMode === 'macro'
-                      ? 'Tüm Kumaş görünümüne dön (yatay tam sığdır)'
-                      : 'Makro odak görünümüne geç (ilmek detayı)'
-                  }
-                  className={`h-8 px-2 lg:px-2.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                    viewFocusMode === 'macro'
-                      ? 'bg-[#3D5A80] text-[#E0FBFC] border-[#98C1D9]/65'
-                      : 'bg-[#151B26] hover:bg-[#293241] text-[#C8D5E5] hover:text-white border-[#324056]'
-                  }`}
-                >
-                  {viewFocusMode === 'macro' ? (
-                    <Focus className="w-3.5 h-3.5 text-[#E0FBFC] shrink-0" />
-                  ) : (
-                    <Maximize2 className="w-3.5 h-3.5 text-[#98C1D9] shrink-0" />
-                  )}
-                  <span className="hidden lg:inline">
-                    {viewFocusMode === 'macro' ? 'Makro' : 'Tüm Kumaş'}
-                  </span>
-                </button>
-              )}
-
-              {onToggleLoupe && (
+            {/* Simulation Contextual Quick Tools: [Büyüteç (Loupe)] */}
+            {onToggleLoupe && (
+              <div className="hidden md:inline-flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={onToggleLoupe}
@@ -585,8 +547,8 @@ export const CadTopBar: React.FC<CadTopBarProps> = ({
                   <ZoomIn className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden lg:inline">Büyüteç</span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
 
             {pageQuickControls && (
               <div className="hidden 2xl:flex items-center gap-1.5 shrink-0">
@@ -699,122 +661,6 @@ export const CadTopBar: React.FC<CadTopBarProps> = ({
             <span className="hidden xl:inline">Rehber</span>
           </button>
         )}
-
-        {/* Gold-Toned Favorites Quick Dropdown */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => togglePopover('favorites')}
-            aria-expanded={openPopover === 'favorites'}
-            aria-haspopup="menu"
-            title="Favori Desenler"
-            className={`h-8 px-2 lg:px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 wk-press ${
-              openPopover === 'favorites' || currentPattern.isFavorite
-                ? 'bg-gradient-to-b from-amber-500/20 to-amber-700/15 border-amber-400/70 text-amber-200 hover:border-amber-300'
-                : 'bg-gradient-to-b from-amber-950/50 to-[#1D2432] border-amber-500/45 text-amber-300 hover:border-amber-400/75 hover:text-amber-200'
-            }`}
-          >
-            <Star
-              className={`w-3.5 h-3.5 shrink-0 ${
-                currentPattern.isFavorite
-                  ? 'text-amber-400 fill-amber-400'
-                  : 'text-amber-400 fill-amber-400/40'
-              }`}
-            />
-            <span className="hidden xl:inline">Favoriler</span>
-            <span className="font-mono text-[11px] text-amber-300 tabular-nums">
-              {favoritePatterns.length}
-            </span>
-          </button>
-
-          {openPopover === 'favorites' && (
-            <div className="absolute right-0 top-[calc(100%+6px)] w-72 sm:w-80 bg-[#1D2432]/96 backdrop-blur-md border border-amber-500/45 rounded-xl shadow-2xl overflow-hidden z-50 text-xs wk-animate-popover">
-              <div className="p-2.5 border-b border-[#253042] bg-gradient-to-r from-amber-950/35 to-[#151B26] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 font-bold text-amber-200">
-                  <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                  <span>Favori Desenler ({favoritePatterns.length})</span>
-                </div>
-                {onToggleFavorite && (
-                  <button
-                    type="button"
-                    onClick={() => onToggleFavorite(currentPattern)}
-                    className={`h-6.5 px-2 rounded-md text-[11px] font-semibold border cursor-pointer transition-colors inline-flex items-center gap-1 ${
-                      currentPattern.isFavorite
-                        ? 'bg-amber-950/70 border-amber-500/60 text-amber-200 hover:bg-amber-900/70'
-                        : 'bg-[#293241] border-amber-500/50 text-amber-300 hover:bg-amber-950/60'
-                    }`}
-                  >
-                    <Star
-                      className={`w-3 h-3 ${
-                        currentPattern.isFavorite ? 'fill-amber-400 text-amber-400' : 'text-amber-300'
-                      }`}
-                    />
-                    <span>{currentPattern.isFavorite ? 'Çıkar' : 'Bu Deseni Ekle'}</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="max-h-64 overflow-y-auto divide-y divide-[#253042]/60">
-                {favoritePatterns.map((pat) => {
-                  const isCurrent = pat.id === currentPattern.id;
-                  return (
-                    <div
-                      key={pat.id}
-                      className={`px-3 py-2 flex items-center justify-between gap-2 transition-colors ${
-                        isCurrent ? 'bg-amber-950/25' : 'hover:bg-[#253042]/70'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenPopover(null);
-                          if (!isCurrent) onSelectPattern?.(pat);
-                        }}
-                        className="flex-1 min-w-0 text-left cursor-pointer"
-                      >
-                        <div className="font-semibold text-[#F1F5F9] truncate flex items-center gap-1.5">
-                          <span className="truncate">{pat.title}</span>
-                          {isCurrent && (
-                            <span className="text-[10px] font-mono text-amber-300 shrink-0">Aktif</span>
-                          )}
-                        </div>
-                        <div className="text-[11px] font-mono text-[#8EA2BA] tabular-nums">
-                          {pat.machine?.gauge || 'E22'} · {pat.rows?.length || 0}K
-                          {pat.category ? ` · ${pat.category}` : ''}
-                        </div>
-                      </button>
-                      {onToggleFavorite && (
-                        <button
-                          type="button"
-                          onClick={() => onToggleFavorite(pat)}
-                          title="Favorilerden çıkar"
-                          className="p-1.5 rounded-md hover:bg-[#151B26] text-amber-400 cursor-pointer shrink-0"
-                        >
-                          <Star className="w-3.5 h-3.5 fill-amber-400" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-                {favoritePatterns.length === 0 && (
-                  <div className="px-4 py-5 text-center text-[#8EA2BA] space-y-2">
-                    <div>Henüz favori desen işaretlenmedi.</div>
-                    {onToggleFavorite && (
-                      <button
-                        type="button"
-                        onClick={() => onToggleFavorite(currentPattern)}
-                        className="h-7 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1.5"
-                      >
-                        <Star className="w-3 h-3 text-amber-400" />
-                        <span>Aktif Deseni Favorilere Ekle</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
 
         {onOpenCommandPalette && (
           <button

@@ -48,7 +48,6 @@ import { LandingPage } from './components/portal/LandingPage';
 import { PricingPage } from './components/portal/PricingPage';
 import { WikiPage } from './components/portal/WikiPage';
 import { AuthPortalScreen } from './components/auth/AuthPortalScreen';
-import { SiteLoginScreen } from './components/SiteLoginScreen';
 import { CommandPaletteModal } from './components/ui/CommandPaletteModal';
 import {
   StudioToastItem,
@@ -80,17 +79,11 @@ import {
   logPatternEditedDebounced,
   updatePresenceContext,
   removeCurrentPresenceDoc,
-  logLoginScreenViewed,
-  logLoginScreenAbandoned,
-  resetLoginAbandonGuard,
 } from './services/loggingService';
 import {
-  MIN_SITE_AUTH_EPOCH,
   clearAuthenticatedSession,
   clearBrowserCacheAndCookiesPreservingData,
   enforceEpochCleanupIfNeeded,
-  isSessionValidForEpoch,
-  saveAuthenticatedSession,
   subscribeToSiteSecurityEpoch,
   triggerGlobalForceLogout,
 } from './services/siteAuthService';
@@ -146,6 +139,7 @@ import {
   LogOut,
   MonitorDown,
   BookOpen,
+  Star,
   X,
 } from 'lucide-react';
 
@@ -254,15 +248,6 @@ function clampPatternToMaxGuideBars(pattern: PatternData, maxActiveBars = 2): Pa
 }
 
 export default function App() {
-  // Site-wide Master Password Gate (protects entire demo site with 19921992)
-  const [siteGateChecked, setSiteGateChecked] = useState(false);
-  const [siteGateUnlocked, setSiteGateUnlocked] = useState(false);
-  const [siteAuthEpoch, setSiteAuthEpoch] = useState<number>(MIN_SITE_AUTH_EPOCH);
-  const [siteGateNotice, setSiteGateNotice] = useState<string | null>(null);
-  const gateEnteredAtRef = useRef<number>(Date.now());
-  const gateFailedAttemptsRef = useRef<number>(0);
-  const gateViewedLoggedRef = useRef<boolean>(false);
-
   // Portal & Auth state
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -274,7 +259,7 @@ export default function App() {
   const [showIosInstallGuide, setShowIosInstallGuide] = useState<boolean>(false);
   const [showDesktopPwaGuide, setShowDesktopPwaGuide] = useState<boolean>(false);
   const [showPwaPopupModal, setShowPwaPopupModal] = useState<boolean>(false);
-  const [libraryScope, setLibraryScope] = useState<'all' | 'mine' | 'builtin'>('all');
+  const [libraryScope, setLibraryScope] = useState<'all' | 'mine' | 'builtin' | 'favorites'>('all');
   const [tableNotationMode, setTableNotationMode] = useState<'4_step' | '2_step'>('4_step');
   const [isStitchGuideOpen, setIsStitchGuideOpen] = useState<boolean>(false);
 
@@ -509,64 +494,27 @@ export default function App() {
     }
   }, [inCadWorkspace, canAccessCad]);
 
-  // Subscribe to global site security epoch & enforce master passcode gate
+  // Subscribe to global site security epoch for admin-triggered remote session invalidation
   useEffect(() => {
     let active = true;
     const unsub = subscribeToSiteSecurityEpoch(async (config) => {
       if (!active) return;
-      setSiteAuthEpoch(config.authEpoch);
       const didClean = await enforceEpochCleanupIfNeeded(config.authEpoch);
+      if (!active || !didClean) return;
+      clearAuthenticatedSession();
+      await signOutAccount().catch(() => {});
       if (!active) return;
-      const valid = await isSessionValidForEpoch(config.authEpoch);
-      if (!active) return;
-      if (valid) {
-        setSiteGateUnlocked(true);
-        setSiteGateNotice(null);
-      } else {
-        clearAuthenticatedSession();
-        setSiteGateUnlocked(false);
-        if (didClean || config.reason) {
-          setSiteGateNotice(
-            config.reason || 'Güvenlik güncellemesi nedeniyle oturum yenilendi. Lütfen ana şifre ile giriş yapın.'
-          );
-        }
-      }
-      setSiteGateChecked(true);
+      setInCadWorkspace(false);
+      setPortalView('landing');
+      setAuthNotice(
+        config.reason || 'Güvenlik güncellemesi nedeniyle oturum yenilendi. Lütfen tekrar giriş yapın.'
+      );
     });
     return () => {
       active = false;
       unsub();
     };
   }, []);
-
-  // Log master password screen view & warn if user leaves without entering the password
-  useEffect(() => {
-    if (!siteGateChecked || siteGateUnlocked) return;
-
-    gateEnteredAtRef.current = Date.now();
-    gateFailedAttemptsRef.current = 0;
-    resetLoginAbandonGuard();
-
-    if (!gateViewedLoggedRef.current) {
-      gateViewedLoggedRef.current = true;
-      logLoginScreenViewed().catch(() => {});
-    }
-
-    const handleAbandon = () => {
-      logLoginScreenAbandoned({
-        failedAttempts: gateFailedAttemptsRef.current,
-        enteredAtMs: gateEnteredAtRef.current,
-      });
-    };
-
-    window.addEventListener('beforeunload', handleAbandon);
-    window.addEventListener('pagehide', handleAbandon);
-
-    return () => {
-      window.removeEventListener('beforeunload', handleAbandon);
-      window.removeEventListener('pagehide', handleAbandon);
-    };
-  }, [siteGateChecked, siteGateUnlocked]);
 
   // Subscribe to public pricing catalog & site branding/SEO config
   useEffect(() => {
@@ -1175,9 +1123,6 @@ export default function App() {
     await clearBrowserCacheAndCookiesPreservingData();
     clearAuthenticatedSession();
     await signOutAccount();
-    gateViewedLoggedRef.current = false;
-    setSiteGateUnlocked(false);
-    setSiteGateNotice('Tüm oturumlar kapatıldı ve önbellek temizlendi. Ana şifre ile tekrar giriş yapabilirsiniz.');
     setInCadWorkspace(false);
     setPortalView('landing');
     setAuthNotice('Tüm oturumlar kapatıldı ve önbellek temizlendi. Tekrar giriş yapabilirsiniz.');
@@ -1614,24 +1559,6 @@ export default function App() {
     }
   }, [liveAdvisorReport, pushHistorySnapshot, pushToast]);
 
-  const handleToggleViewFocusMode = useCallback(() => {
-    const isCurrentlyMacro = simPrefs.viewFocusMode === 'macro';
-    if (isCurrentlyMacro) {
-      handleChangeSimPrefs({
-        viewFocusMode: 'full',
-        isAutoZoom: true,
-        gpu2dZoomFactor: 1,
-      });
-    } else {
-      handleChangeSimPrefs({
-        viewFocusMode: 'macro',
-        isAutoZoom: false,
-        zoom: 2.2,
-        gpu2dZoomFactor: 2.6,
-      });
-    }
-  }, [simPrefs.viewFocusMode, handleChangeSimPrefs]);
-
   const handleToggleLoupe = useCallback(() => {
     handleChangeSimPrefs({
       loupeEnabled: !(simPrefs.loupeEnabled ?? false),
@@ -1808,7 +1735,7 @@ export default function App() {
 
   const demoCountdownLabel = isDemoActive ? formatCountdown(demoRemainingMs) : undefined;
 
-  if (!siteGateChecked || !authReady) {
+  if (!authReady) {
     return (
       <div className="min-h-screen bg-[#151B26] text-[#A7B7CC] flex items-center justify-center font-sans text-xs">
         <div className="flex items-center gap-2.5 bg-[#1D2432] border border-[#324056] px-4 py-2.5 rounded-xl">
@@ -1816,47 +1743,6 @@ export default function App() {
           <span>WARPKNITT Studio başlatılıyor...</span>
         </div>
       </div>
-    );
-  }
-
-  // SITE-WIDE MASTER PASSWORD LOCK (19921992) — Blocks entire site while in demo
-  if (!siteGateUnlocked) {
-    return (
-      <SiteLoginScreen
-        noticeMessage={siteGateNotice}
-        onFailedAttempt={(failedCount, isLocked) => {
-          gateFailedAttemptsRef.current = failedCount;
-          logActivityEvent({
-            type: 'login_failed',
-            actionTitle: isLocked
-              ? 'UYARI: Çok Fazla Hatalı Ana Şifre Denemesi (Kilitlendi)'
-              : 'UYARI: Hatalı Ana Şifre Denemesi',
-            details: `Site ana şifre ekranında ${failedCount}. hatalı deneme yapıldı${
-              isLocked ? ' · Geçici kilit uygulandı' : ''
-            }`,
-            tabName: 'Şifre Ekranı',
-            severity: isLocked ? 'danger' : 'warning',
-            isWarning: true,
-            updatePresence: true,
-          }).catch(() => {});
-        }}
-        onAuthenticated={async () => {
-          await saveAuthenticatedSession(siteAuthEpoch);
-          resetLoginAbandonGuard();
-          gateViewedLoggedRef.current = false;
-          setSiteGateNotice(null);
-          setSiteGateUnlocked(true);
-          logActivityEvent({
-            type: 'login_success',
-            actionTitle: 'Site Ana Şifresi Doğrulandı',
-            details: 'Ana erişim şifresi ile platforma giriş yapıldı',
-            tabName: 'Şifre Ekranı',
-            severity: 'info',
-            isWarning: false,
-            updatePresence: true,
-          }).catch(() => {});
-        }}
-      />
     );
   }
 
@@ -2009,15 +1895,9 @@ export default function App() {
         onApplyAdvisorFix={handleApplyAdvisorFix}
         onApplyAllSafeFixes={handleApplyAllSafeFixes}
         onOpenSafetySettings={() => setIsSafetyModalOpen(true)}
-        viewFocusMode={simPrefs.viewFocusMode || 'full'}
-        onToggleViewFocusMode={handleToggleViewFocusMode}
         loupeEnabled={Boolean(simPrefs.loupeEnabled)}
         onToggleLoupe={handleToggleLoupe}
         onOpenHelpGuide={() => setIsGuideDrawerOpen(true)}
-        favoritePatterns={allPatterns.filter((p) => Boolean(p.isFavorite))}
-        onToggleFavorite={(pat) =>
-          handleUpdatePatternMetadata(pat, { isFavorite: !pat.isFavorite })
-        }
         pageQuickControls={(() => {
           const activeBarIds = GUIDE_BAR_ORDER.filter(
             (id) => currentPattern.guideBars?.[id]?.active
@@ -2219,7 +2099,23 @@ export default function App() {
           }
 
           if (activeTab === 'combs') {
-            return undefined;
+            const paletteBarIds = activeBarIds.length > 0 ? activeBarIds : (['GB1', 'GB2'] as GuideBarId[]);
+            return (
+              <div
+                className="h-6 px-2.5 rounded-lg bg-[#151B26] border border-[#324056] inline-flex items-center gap-1.5"
+                title={paletteBarIds
+                  .map((id) => `${id}: ${currentPattern.guideBars[id]?.color || '#98C1D9'}`)
+                  .join(' · ')}
+              >
+                {paletteBarIds.map((gbId) => (
+                  <span
+                    key={gbId}
+                    className="w-8 h-2 rounded-full shrink-0 border border-white/15"
+                    style={{ backgroundColor: currentPattern.guideBars[gbId]?.color || '#98C1D9' }}
+                  />
+                ))}
+              </div>
+            );
           }
 
           if (activeTab === 'analysis') {
@@ -2273,6 +2169,7 @@ export default function App() {
             const builtinIdSet = new Set(patternLibrary.map((p) => p.id));
             const builtinCount = allPatterns.filter((p) => builtinIdSet.has(p.id)).length;
             const mineCount = allPatterns.filter((p) => !builtinIdSet.has(p.id)).length;
+            const favoritesCount = allPatterns.filter((p) => Boolean(p.isFavorite)).length;
             return (
               <div className="inline-flex items-center gap-0.5 bg-[#151B26] border border-[#324056] rounded-lg p-0.5">
                 {(
@@ -2296,6 +2193,25 @@ export default function App() {
                     <span className="font-mono text-[10px] opacity-80 tabular-nums">({item.count})</span>
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => setLibraryScope('favorites')}
+                  className={`h-6 px-2 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors inline-flex items-center gap-1 ${
+                    libraryScope === 'favorites'
+                      ? 'bg-gradient-to-b from-amber-500/30 to-amber-700/25 border border-amber-400/70 text-amber-200'
+                      : 'text-amber-300/90 hover:text-amber-200 hover:bg-amber-950/40 border border-transparent'
+                  }`}
+                >
+                  <Star
+                    className={`w-3 h-3 shrink-0 ${
+                      libraryScope === 'favorites'
+                        ? 'text-amber-300 fill-amber-300'
+                        : 'text-amber-400 fill-amber-400/40'
+                    }`}
+                  />
+                  <span>Favori Desenler</span>
+                  <span className="font-mono text-[10px] opacity-85 tabular-nums">({favoritesCount})</span>
+                </button>
               </div>
             );
           }

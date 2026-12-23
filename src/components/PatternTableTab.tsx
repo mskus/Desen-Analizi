@@ -312,7 +312,8 @@ const StitchModeSvgIcon: React.FC<{
   color?: string;
   className?: string;
   animate?: boolean;
-}> = ({ mode, color = '#98C1D9', className = 'w-7 h-6', animate = false }) => {
+  large?: boolean;
+}> = ({ mode, color = '#98C1D9', className = 'w-7 h-6', animate = false, large = false }) => {
   const stroke = color;
   const muted = '#4F617B';
   const pathD = STITCH_PATH_BY_MODE[mode];
@@ -381,7 +382,7 @@ const StitchModeSvgIcon: React.FC<{
         d={pathD}
         stroke={stroke}
         strokeOpacity={animate ? 0.35 : 1}
-        strokeWidth={mode === 'inlay' ? '2.2' : '2'}
+        strokeWidth={large ? '1.5' : mode === 'inlay' ? '2.2' : '2'}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -392,7 +393,7 @@ const StitchModeSvgIcon: React.FC<{
           d={pathD}
           pathLength={16}
           stroke="#E0FBFC"
-          strokeWidth={mode === 'inlay' ? '2.4' : '2.1'}
+          strokeWidth={large ? '1.7' : mode === 'inlay' ? '2.4' : '2.1'}
           strokeLinecap="round"
           strokeLinejoin="round"
           className="wk-stitch-tracer"
@@ -3101,7 +3102,7 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-5xl max-h-[90vh] bg-[#1D2432] border border-[#3D5A80]/70 rounded-2xl shadow-2xl flex flex-col overflow-hidden wk-modal-scale"
+            className="w-full max-w-6xl max-h-[92vh] bg-[#1D2432] border border-[#3D5A80]/70 rounded-2xl shadow-2xl flex flex-col overflow-hidden wk-modal-scale"
           >
             {/* Modal Header */}
             <div className="px-5 py-3.5 bg-[#293241] border-b border-[#324056] flex flex-wrap items-center justify-between gap-3 shrink-0">
@@ -3197,30 +3198,20 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                     className="bg-[#151B26] border border-[#324056] hover:border-[#4F6688] rounded-xl p-4 flex flex-col justify-between gap-3 transition-colors"
                   >
                     <div className="space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-14 h-12 rounded-xl bg-[#10151F] border border-[#324056] flex items-center justify-center shrink-0">
-                            <StitchModeSvgIcon
-                              mode={mode}
-                              color="#98C1D9"
-                              className="w-11 h-9"
-                              animate={true}
-                            />
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <h3 className="text-sm font-bold text-[#F1F5F9] truncate">
+                              {meta.label}
+                            </h3>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${meta.badgeClass}`}
+                            >
+                              {meta.shortCode}
+                            </span>
                           </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <h3 className="text-sm font-bold text-[#F1F5F9] truncate">
-                                {meta.label}
-                              </h3>
-                              <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${meta.badgeClass}`}
-                              >
-                                {meta.shortCode}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-[#8EA2BA] mt-0.5">
-                              {meta.category}
-                            </div>
+                          <div className="text-[11px] text-[#8EA2BA] mt-0.5">
+                            {meta.category}
                           </div>
                         </div>
 
@@ -3231,6 +3222,16 @@ export const PatternTableTab: React.FC<PatternTableTabProps> = ({
                         >
                           {guideApplyBar === 'ALL' ? 'Tümüne Uygula' : `${guideApplyBar}'e Uygula`}
                         </button>
+                      </div>
+
+                      <div className="w-full h-40 sm:h-44 rounded-xl bg-[#0D121B] border border-[#253042] flex items-center justify-center overflow-hidden">
+                        <StitchModeSvgIcon
+                          mode={mode}
+                          color="#98C1D9"
+                          className="w-56 h-36 sm:w-64 sm:h-40"
+                          animate={true}
+                          large={true}
+                        />
                       </div>
 
                       <p className="text-xs text-[#C8D5E5] leading-relaxed">

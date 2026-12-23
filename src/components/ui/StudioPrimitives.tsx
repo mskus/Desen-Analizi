@@ -365,34 +365,27 @@ export const CadWorkspaceLayout: React.FC<CadWorkspaceLayoutProps> = ({
       {hasSidebar ? (
         <div className="flex flex-col lg:flex-row items-start gap-2.5">
           {collapsed ? (
-            <aside className="hidden lg:flex flex-col items-center py-2 px-1 w-9 shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px]">
-              <button
-                type="button"
-                onClick={() => setCollapsed(false)}
-                title={`${title} Panelini Aç`}
-                className="w-7 h-7 rounded-lg bg-[#293241] hover:bg-[#3D5A80] text-[#E0FBFC] flex items-center justify-center cursor-pointer transition-colors"
+            <button
+              type="button"
+              onClick={() => setCollapsed(false)}
+              title={`${title} Panelini Aç`}
+              aria-label={`${title} Panelini Aç`}
+              className="hidden lg:flex fixed left-3 top-[58px] z-30 w-8 h-8 rounded-lg bg-[#1D2432]/92 backdrop-blur-xs border border-[#324056] hover:bg-[#3D5A80] text-[#E0FBFC] shadow-lg items-center justify-center cursor-pointer transition-colors"
+            >
+              <svg
+                className="w-4 h-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               >
-                <svg
-                  className="w-4 h-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect width="18" height="18" x="3" y="3" rx="2" />
-                  <path d="M9 3v18" />
-                  <path d="m14 9 3 3-3 3" />
-                </svg>
-              </button>
-              <span
-                className="mt-4 text-[11px] font-semibold text-[#98C1D9] tracking-wide select-none"
-                style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
-              >
-                {title}
-              </span>
-            </aside>
+                <rect width="18" height="18" x="3" y="3" rx="2" />
+                <path d="M9 3v18" />
+                <path d="m14 9 3 3-3 3" />
+              </svg>
+            </button>
           ) : (
             <aside
               className={`hidden lg:flex lg:flex-col ${sidebarWidthClass} shrink-0 bg-[#1D2432] border border-[#324056] rounded-xl lg:h-[calc(100vh-64px)] lg:sticky lg:top-[56px] overflow-hidden`}

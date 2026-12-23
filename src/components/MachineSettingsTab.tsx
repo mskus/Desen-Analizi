@@ -3407,13 +3407,34 @@ export const MachineSettingsTab: React.FC<MachineSettingsTabProps> = ({
                                   <span style={{ backgroundColor: colors[3] }} />
                                 </span>
                               )}
-                              <span className="relative z-10 drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">
-                                {diagramData.repeatWidth <= 64
-                                  ? activeColorBars.length
-                                  : activeColorBars.length > 0
-                                  ? activeColorBars.length
-                                  : ''}
-                              </span>
+                              {(() => {
+                                const textStyle: React.CSSProperties | undefined =
+                                  colors.length === 1
+                                    ? (() => {
+                                        const hex = colors[0].replace('#', '');
+                                        const r = parseInt(hex.slice(0, 2), 16) || 0;
+                                        const g = parseInt(hex.slice(2, 4), 16) || 0;
+                                        const b = parseInt(hex.slice(4, 6), 16) || 0;
+                                        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                                        return { color: lum > 158 ? '#0F172A' : '#FFFFFF' };
+                                      })()
+                                    : colors.length >= 2
+                                    ? {
+                                        color: '#FFFFFF',
+                                        WebkitTextStroke: '2.2px rgba(11, 15, 23, 0.92)',
+                                        paintOrder: 'stroke fill',
+                                      }
+                                    : undefined;
+                                return (
+                                  <span className="relative z-10 leading-none" style={textStyle}>
+                                    {diagramData.repeatWidth <= 64
+                                      ? activeColorBars.length
+                                      : activeColorBars.length > 0
+                                      ? activeColorBars.length
+                                      : ''}
+                                  </span>
+                                );
+                              })()}
                             </div>
                           );
                         })}

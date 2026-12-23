@@ -53,8 +53,8 @@ const SCREEN_GUIDES: Record<
         icon: Box,
       },
       {
-        title: 'Makro Odak & 4x Büyüteç (Loupe)',
-        body: 'Üst bardaki Makro / Tüm Kumaş butonu ilmek detayı ile tam en görünümü arasında geçiş yapar. Büyüteç (L) imleç altını 4x büyütür.',
+        title: 'İmleç Odaklı Yakınlaştırma & 4x Büyüteç',
+        body: 'Yakınlaştırma imlecin bulunduğu noktaya odaklanır; sağ üstteki Yatay/Dikey Sığdır butonlarıyla kadrajı sıfırlayabilirsiniz. Büyüteç (L) imleç altını 4x büyütür.',
         tip: 'İpucu: Çift tıklama veya Yatay Tam Sığdır ile kadrajı sıfırlayın.',
         icon: ZoomIn,
       },

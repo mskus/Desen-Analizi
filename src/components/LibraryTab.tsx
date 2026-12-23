@@ -58,7 +58,7 @@ const SORT_OPTIONS: { id: SortOption; label: string }[] = [
   { id: 'courses', label: 'Kurs Sayısı (Çoktan Aza)' },
 ];
 
-type LibraryScopeOption = 'all' | 'mine' | 'builtin';
+export type LibraryScopeOption = 'all' | 'mine' | 'builtin' | 'favorites';
 
 const BUILTIN_IDS = new Set(patternLibrary.map((p) => p.id));
 
@@ -204,7 +204,8 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     const valid = Array.isArray(allPatterns) ? allPatterns.filter((p) => p && p.id) : [];
     const mine = valid.filter((p) => !BUILTIN_IDS.has(p.id)).length;
     const builtin = valid.filter((p) => BUILTIN_IDS.has(p.id)).length;
-    return { all: valid.length, mine, builtin };
+    const favorites = valid.filter((p) => Boolean(p.isFavorite)).length;
+    return { all: valid.length, mine, builtin, favorites };
   }, [allPatterns]);
 
   const filteredPatterns = useMemo(() => {
@@ -214,6 +215,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
       const isBuiltin = BUILTIN_IDS.has(pat.id);
       if (libraryScope === 'mine' && isBuiltin) return false;
       if (libraryScope === 'builtin' && !isBuiltin) return false;
+      if (libraryScope === 'favorites' && !pat.isFavorite) return false;
 
       const guideBars = pat.guideBars || {};
       const activeGbCount = Object.keys(guideBars).filter(
